@@ -7,6 +7,14 @@
 
 作業の途中であっても、確認できた情報や次に行うべき行動に応じて Agent Skills の description に記載の条件に合致するスキルを都度読み、スキルに記載の手順に従う。
 
+## 追加のコンテキスト
+
+{{ if eq .chezmoi.os "windows" -}}
+- {{ template "prompt/session-recall.md" "`& \"$env:ProgramFiles\\Git\\bin\\bash.exe\" \"$HOME\\.pi\\agent\\scripts\\session.sh\"`" }}使い方は `--help` を付けて実行すると表示される。
+{{- else -}}
+- {{ template "prompt/session-recall.md" "`~/.pi/agent/scripts/session.sh`" }}使い方は `--help` を付けて実行すると表示される。
+{{- end }}
+
 ## Mermaid による図解
 
 - 手順、分岐、状態遷移、時系列のやり取り、構造、データ関係を説明するとき、文章だけでは分かりにくい場合は、Mermaid の図を積極的に使う。
