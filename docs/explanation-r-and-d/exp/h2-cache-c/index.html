@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>同じ足し算なのに、なぜ遅い？ — キャッシュラインから読む C のメモリアクセス</title>
+<style>
+:root{--ink:#183044;--muted:#506576;--teal:#007f78;--pale:#e4f3ef;--paper:#fff;--line:#d6e2e8;--warm:#fff1df}*{box-sizing:border-box}body{margin:0;background:#f4f7fa;color:var(--ink);font:17px/1.9 system-ui,-apple-system,"Segoe UI","Yu Gothic",Meiryo,sans-serif}main{max-width:1050px;margin:auto;padding:52px 40px 90px}header{border-top:5px solid var(--teal);padding-top:24px;margin-bottom:44px}.eyebrow{font-size:13px;font-weight:750;letter-spacing:.14em;color:var(--teal)}h1{font-size:clamp(30px,4vw,47px);line-height:1.4;letter-spacing:-.035em;margin:16px 0 24px}h2{font-size:27px;line-height:1.5;margin:0 0 24px}h3{font-size:20px;line-height:1.6;margin:28px 0 12px}p{margin:14px 0}a{color:#006b77;text-underline-offset:3px;overflow-wrap:anywhere}strong{font-weight:750}.lead{font-size:20px;line-height:1.9;max-width:840px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:28px}.metric{background:var(--paper);border:1px solid var(--line);padding:20px 24px;border-radius:12px}.metric b{display:block;color:var(--teal);font-size:36px;line-height:1.4}.metric span{font-size:15px}.small,figcaption{font-size:14px;line-height:1.8;color:var(--muted)}section{margin-top:58px;padding-top:28px;border-top:1px solid var(--line)}.num{font-size:14px;color:var(--teal);display:block;letter-spacing:.1em;margin-bottom:8px}figure{margin:26px 0;background:white;border:1px solid var(--line);border-radius:12px;padding:24px;min-width:0}svg{display:block;margin:auto}figcaption{margin-top:20px}.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}.split>figure{margin-top:0}.note,.warning{padding:16px 22px;border-left:4px solid var(--teal);background:var(--pale);margin:24px 0}.warning{border-color:#a36120;background:var(--warm)}code{font-family:ui-monospace,Consolas,monospace;font-size:.88em;overflow-wrap:anywhere}p code,li code{background:#e7edf2;padding:2px 4px;border-radius:3px}pre{font-size:14px;line-height:1.65;background:#162e40;color:#e8f3f5;border-radius:9px;padding:20px;overflow:auto;tab-size:2;max-width:100%}pre code{font-size:inherit;overflow-wrap:normal}table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.65;margin:18px 0;background:white}th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#e7eff3;font-size:13px}td.number{font-variant-numeric:tabular-nums;white-space:nowrap}caption{caption-side:bottom;text-align:left;font-size:13px;color:var(--muted);padding:10px 0}ul,ol{padding-left:1.5em}li{margin:8px 0}.steps{list-style:none;padding:0;counter-reset:step}.steps li{position:relative;padding:12px 18px 12px 48px;background:white;border:1px solid var(--line);border-radius:7px;margin:10px 0;counter-increment:step}.steps li:before{content:counter(step);position:absolute;left:15px;font-weight:bold;color:var(--teal)}details{margin:20px 0;border:1px solid var(--line);border-radius:8px;padding:16px 20px;background:#fff}summary{cursor:pointer;font-weight:700}details pre{margin-bottom:0}.tag{display:inline-block;font-size:12px;padding:1px 8px;background:#e1ebe9;color:#2a655e;border-radius:4px;margin-right:6px}footer{margin-top:48px;font-size:14px;color:var(--muted)}.contents{font-size:14px;display:flex;gap:8px 22px;flex-wrap:wrap;margin-top:22px}.table-scroll{overflow-x:auto;max-width:100%}.nowrap{white-space:nowrap}@media(max-width:650px){body{font-size:16px;line-height:1.85}main{padding:28px 20px 60px}header{padding-top:18px;margin-bottom:32px}h1{font-size:31px}h2{font-size:24px}h3{font-size:19px}.lead{font-size:18px}.metrics{gap:10px}.metric{padding:14px 12px}.metric b{font-size:30px}.metric span{font-size:13px}.split{grid-template-columns:1fr;gap:12px}figure{padding:16px;margin:22px 0}.split>figure{margin:12px 0}.note,.warning{padding:14px 16px}th,td{padding:10px 8px}table{font-size:13px}section{margin-top:40px;padding-top:24px}pre{font-size:12px;padding:16px}details{padding:14px 12px}.contents{gap:8px 16px}}
+</style></head><body><main>
+<header>
+<div class="eyebrow">C / MEMORY ACCESS / CACHE LINES</div>
+<h1>同じ足し算なのに、<br>なぜ走査順だけで遅くなる？</h1>
+<p class="lead">CPU が欲しいのは１個の値。でもキャッシュが保持する単位は、その周囲を含む<strong>１本のライン</strong>。届いた隣の値をすぐ使うか、使う前に追い出してしまうかで、同じ足し算でも待ち時間が変わるんだ。</p>
+<div class="metrics"><div class="metric"><span>2048 × 2048 の整数配列</span><b>16.3 倍</b><span>列優先が行優先より長い実行時間</span></div><div class="metric"><span>32 B の個体から x だけ読む</span><b>7.2 倍</b><span>AoS が SoA より長い実行時間</span></div></div>
+<p class="small">このページの C コードを <code>gcc -O2</code> で動かした一例。どちらも合計値は一致した。倍率は CPU 共通の定数じゃないよ。<a href="#conditions">再現条件・全コード</a></p>
+<nav class="contents" aria-label="記事内"><a href="#line">ラインの仕組み</a><a href="#order">行と列</a><a href="#layout">AoS と SoA</a><a href="#stride">ストライド</a><a href="#improve">改善の判断</a></nav>
+</header>
+<section id="line"><span class="num">01 — FETCH A NEIGHBORHOOD</span><h2>「４バイト読む」と「４バイトだけ運ぶ」は違う</h2>
+<div class="split"><div><p>この実測機ではデータのキャッシュラインは <strong>64 B</strong>、<code>uint32_t</code> は <strong>4 B</strong>。整列した１ラインには16個入る。</p>
+<p>キャッシュは最近使ったメモリの一部を近くに保持する場所。要求した値が L1 データキャッシュにあれば、そこから読める。なければ、下位のキャッシュなどにあるラインを取得する。<strong>L1 ミス = DRAM まで取りに行く</strong>、ではない。</p>
+<ol class="steps"><li>アドレスを「どのラインか」と「ライン内の位置」に分ける。</li><li>その階層にラインがあればヒット。なければ下位から充填する。</li><li>入れ場所が足りなければ別のラインが追い出される。同じ値が後で必要なら再取得する。</li></ol>
+</div><figure><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="64バイトのキャッシュラインと16個の4バイト要素" viewBox="0 0 340 180" style="width:100%;max-width:480px;height:auto"><style>text{font-family:system-ui,sans-serif;fill:#183044;font-size:13px}.small{font-size:11px}.hot{fill:#007f78}.cold{fill:#e1e8ee}.light{fill:white}</style><text x="8" y="20" class="">64 B の１ライン = uint32_t 16個</text><rect x="8" y="34" width="37" height="30" rx="4" fill="#007f78"/><text x="19" y="54" class="light">0</text><text x="13" y="77" class="small">+0 B</text><rect x="48" y="34" width="37" height="30" rx="4" fill="#007f78"/><text x="59" y="54" class="light">1</text><text x="53" y="77" class="small">+4 B</text><rect x="88" y="34" width="37" height="30" rx="4" fill="#007f78"/><text x="99" y="54" class="light">2</text><text x="93" y="77" class="small">+8 B</text><rect x="128" y="34" width="37" height="30" rx="4" fill="#007f78"/><text x="139" y="54" class="light">3</text><text x="133" y="77" class="small">+12 B</text><rect x="168" y="34" width="37" height="30" rx="4" fill="#007f78"/><text x="179" y="54" class="light">4</text><text x="173" y="77" class="small">+16 B</text><rect x="208" y="34" width="37" height="30" rx="4" fill="#007f78"/><text x="219" y="54" class="light">5</text><text x="213" y="77" class="small">+20 B</text><rect x="248" y="34" width="37" height="30" rx="4" fill="#007f78"/><text x="259" y="54" class="light">6</text><text x="253" y="77" class="small">+24 B</text><rect x="288" y="34" width="37" height="30" rx="4" fill="#007f78"/><text x="299" y="54" class="light">7</text><text x="293" y="77" class="small">+28 B</text><rect x="8" y="85" width="37" height="30" rx="4" fill="#007f78"/><text x="19" y="105" class="light">8</text><text x="13" y="128" class="small">+32 B</text><rect x="48" y="85" width="37" height="30" rx="4" fill="#007f78"/><text x="59" y="105" class="light">9</text><text x="53" y="128" class="small">+36 B</text><rect x="88" y="85" width="37" height="30" rx="4" fill="#007f78"/><text x="99" y="105" class="light">10</text><text x="93" y="128" class="small">+40 B</text><rect x="128" y="85" width="37" height="30" rx="4" fill="#007f78"/><text x="139" y="105" class="light">11</text><text x="133" y="128" class="small">+44 B</text><rect x="168" y="85" width="37" height="30" rx="4" fill="#007f78"/><text x="179" y="105" class="light">12</text><text x="173" y="128" class="small">+48 B</text><rect x="208" y="85" width="37" height="30" rx="4" fill="#007f78"/><text x="219" y="105" class="light">13</text><text x="213" y="128" class="small">+52 B</text><rect x="248" y="85" width="37" height="30" rx="4" fill="#007f78"/><text x="259" y="105" class="light">14</text><text x="253" y="128" class="small">+56 B</text><rect x="288" y="85" width="37" height="30" rx="4" fill="#007f78"/><text x="299" y="105" class="light">15</text><text x="293" y="128" class="small">+60 B</text><text x="8" y="166" class="">要求が +0 B でも、保持の単位はこの64 B。</text></svg><figcaption>64 B 境界に整列した配置の模型。２段で描いた32 Bずつは、合わせて<strong>１ライン</strong>。C の実アドレス差と照合した。</figcaption></figure></div>
+<p>隣の値を続けて使う性質を<strong>空間的局所性</strong>、同じ値やラインを近い時刻にまた使う性質を<strong>時間的局所性</strong>と呼ぶ。ラインの取得コストを多くの計算で分担できると、待ちが減りやすい。</p>
+<div class="note"><strong>時間を決めるのは、足し算の数だけじゃない。</strong><br>どの階層から何回ラインを取得したか、取得の待ちをどれだけ重ねられたか、命令をどれだけ効率よく実行できたかが効く。CPU の先読みや同時実行があるので、「使える割合が1/16なら時間は16倍」とは計算できない。</div>
+</section>
+<section id="order"><span class="num">02 — REUSE BEFORE EVICTION</span><h2>行優先は、届いた16個をその場で使う</h2>
+<p>C の <code>uint32_t a[R][C]</code> は、右端の添字が隣へ進むと次の要素へ進む配置。この実験では同じ配置を一次元バッファで表し、行の先頭間隔を <code>pitch</code> 要素にしている。アドレスは次の式で追えるよ。</p>
+<pre><code>address(i, j) = base + 4 * (i * pitch + j)
+
+// 行優先：内側の j が進む → 4 B ずつ
+for (size_t i = 0; i &lt; rows; i++)
+  for (size_t j = 0; j &lt; cols; j++)
+    sum += a[i * pitch + j];
+
+// 列優先：内側の i が進む → 4*pitch B ずつ
+for (size_t j = 0; j &lt; cols; j++)
+  for (size_t i = 0; i &lt; rows; i++)
+    sum += a[i * pitch + j];</code></pre>
+<div class="split"><figure><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="4行16列の配列の行順と列順の最初の8アクセス" viewBox="0 0 340 400" style="width:100%;max-width:480px;height:auto"><style>text{font-family:system-ui,sans-serif;fill:#183044;font-size:13px}.small{font-size:11px}.hot{fill:#007f78}.cold{fill:#e1e8ee}.light{fill:white}</style><text x="8" y="20" class="">行順：同じラインを続けて使う</text><rect x="8" y="34" width="77" height="59" rx="5" fill="#d8efec"/><text x="13" y="50" class="small">1. a[0][0]</text><text x="13" y="68" class="">ライン 0</text><text x="13" y="83" class="small">+0 B</text><rect x="90" y="34" width="77" height="59" rx="5" fill="#d8efec"/><text x="95" y="50" class="small">2. a[0][1]</text><text x="95" y="68" class="">ライン 0</text><text x="95" y="83" class="small">+4 B</text><rect x="172" y="34" width="77" height="59" rx="5" fill="#d8efec"/><text x="177" y="50" class="small">3. a[0][2]</text><text x="177" y="68" class="">ライン 0</text><text x="177" y="83" class="small">+8 B</text><rect x="254" y="34" width="77" height="59" rx="5" fill="#d8efec"/><text x="259" y="50" class="small">4. a[0][3]</text><text x="259" y="68" class="">ライン 0</text><text x="259" y="83" class="small">+12 B</text><rect x="8" y="101" width="77" height="59" rx="5" fill="#d8efec"/><text x="13" y="117" class="small">5. a[0][4]</text><text x="13" y="135" class="">ライン 0</text><text x="13" y="150" class="small">+16 B</text><rect x="90" y="101" width="77" height="59" rx="5" fill="#d8efec"/><text x="95" y="117" class="small">6. a[0][5]</text><text x="95" y="135" class="">ライン 0</text><text x="95" y="150" class="small">+20 B</text><rect x="172" y="101" width="77" height="59" rx="5" fill="#d8efec"/><text x="177" y="117" class="small">7. a[0][6]</text><text x="177" y="135" class="">ライン 0</text><text x="177" y="150" class="small">+24 B</text><rect x="254" y="101" width="77" height="59" rx="5" fill="#d8efec"/><text x="259" y="117" class="small">8. a[0][7]</text><text x="259" y="135" class="">ライン 0</text><text x="259" y="150" class="small">+28 B</text><text x="8" y="185" class="">0 → 0 → 0 → 0 → 0 → 0 → 0 → 0</text><text x="8" y="218" class="">列順：４本を巡ってから再利用</text><rect x="8" y="232" width="77" height="59" rx="5" fill="#d8efec"/><text x="13" y="248" class="small">1. a[0][0]</text><text x="13" y="266" class="">ライン 0</text><text x="13" y="281" class="small">+0 B</text><rect x="90" y="232" width="77" height="59" rx="5" fill="#e7e2fa"/><text x="95" y="248" class="small">2. a[1][0]</text><text x="95" y="266" class="">ライン 1</text><text x="95" y="281" class="small">+0 B</text><rect x="172" y="232" width="77" height="59" rx="5" fill="#fff0d5"/><text x="177" y="248" class="small">3. a[2][0]</text><text x="177" y="266" class="">ライン 2</text><text x="177" y="281" class="small">+0 B</text><rect x="254" y="232" width="77" height="59" rx="5" fill="#dfeaf8"/><text x="259" y="248" class="small">4. a[3][0]</text><text x="259" y="266" class="">ライン 3</text><text x="259" y="281" class="small">+0 B</text><rect x="8" y="299" width="77" height="59" rx="5" fill="#d8efec"/><text x="13" y="315" class="small">5. a[0][1]</text><text x="13" y="333" class="">ライン 0</text><text x="13" y="348" class="small">+4 B</text><rect x="90" y="299" width="77" height="59" rx="5" fill="#e7e2fa"/><text x="95" y="315" class="small">6. a[1][1]</text><text x="95" y="333" class="">ライン 1</text><text x="95" y="348" class="small">+4 B</text><rect x="172" y="299" width="77" height="59" rx="5" fill="#fff0d5"/><text x="177" y="315" class="small">7. a[2][1]</text><text x="177" y="333" class="">ライン 2</text><text x="177" y="348" class="small">+4 B</text><rect x="254" y="299" width="77" height="59" rx="5" fill="#dfeaf8"/><text x="259" y="315" class="small">8. a[3][1]</text><text x="259" y="333" class="">ライン 3</text><text x="259" y="348" class="small">+4 B</text><text x="8" y="383" class="">0 → 1 → 2 → 3 → 0 → 1 → 2 → 3</text></svg><figcaption>4行×16列、64 B 整列の配置模型で、最初の８回を追ったもの。色はラインを区別する。これは<strong>アクセスの系列</strong>で、ミスの実測ではない。</figcaption></figure><div>
+<h3>大きな配列では、再利用までに遠回りする</h3>
+<p>2048列、パディングなしなら、行優先は <strong>4 B</strong>、列優先は <strong>8192 B</strong> ずつ進む。行優先は同じラインの16個を続けて読む。一方、列優先で隣の列に戻るのは、2048行を巡った後だ。</p>
+<p>列を１本読むだけで2048本のラインに触れる。この実測機の L1 データキャッシュは32 KiB、64 Bライン512本分なので、それらを全部同時には保持できない。しかも、後で説明する「入れ場所の偏り」もある。</p>
+<p><strong>配列全体で触る異なるラインの数は、どちらも262,144本。</strong>違うのは、次の利用までラインが残るかどうか。「列順はデータが16倍ある」わけじゃないんだ。</p>
+</div></div>
+<div class="table-scroll"><table><thead><tr><th scope="col">論理サイズ / 行間隔</th><th scope="col">行順</th><th scope="col">列順</th></tr></thead><tbody><tr><td>2048² / pitch 2048</td><td class="number">1.511<br><span class="small">1.458–1.683</span></td><td class="number">24.659<br><span class="small">24.493–26.685</span></td></tr><tr><td>2048² / pitch 2064</td><td class="number">1.357<br><span class="small">1.313–1.431</span></td><td class="number">3.503<br><span class="small">3.258–3.579</span></td></tr><tr><td>32² / pitch 32</td><td class="number">0.446<br><span class="small">0.438–0.605</span></td><td class="number">0.283<br><span class="small">0.278–0.308</span></td></tr></tbody><caption>大行列は ms、小行列の行だけ µs。上段は５試行の中央値、下段は最小〜最大。行順と列順は同じチェックサム。</caption></table></div>
+<p>32×32 は要素全体で4 KiB。この条件では列優先のほうが短かった。再利用する範囲が小さいと、大きな配列での不利がそのまま出るとは限らない。<strong>アクセス間隔だけでなく、作業中に触る集合の大きさも見る</strong>のがポイント。</p>
+<h3>8192 B を 8256 B にすると、なぜ変わった？</h3>
+<p>論理的には同じ2048×2048の配列のまま、各行末に16要素の余白を足すと、列優先は <strong>24.659 ms → 3.503 ms</strong> になった。加算回数も合計値も同じ。変えたのは行の先頭間隔だ。</p>
+<div class="split"><div><p>キャッシュは容量全体のどこにでもラインを置けるとは限らない。入れ場所は<strong>セット</strong>に分かれ、各セットに置ける本数が <strong>way 数</strong>。同じセットへ集中すると、全体には空きがあっても競合し得る。</p>
+<p>図の単純模型では L1 を64セット・8 way とし、ライン番号を64で割った余りをセット番号にする。8192 B は128ラインなので毎行同じセット。8256 B は129ラインなので１セットずつずれる。</p>
+<p>これはパディングを試す根拠になる。ただし<strong>7.0倍の改善がすべて L1 の競合解消による、と測定したわけではない</strong>。下位キャッシュ、アドレス変換、先読みなどの寄与は時間だけでは分離できない。</p></div><figure><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="64セットの単純模型で行間を変えた場合のセット分布" viewBox="0 0 340 326" style="width:100%;max-width:480px;height:auto"><style>text{font-family:system-ui,sans-serif;fill:#183044;font-size:13px}.small{font-size:11px}.hot{fill:#007f78}.cold{fill:#e1e8ee}.light{fill:white}</style><text x="8" y="20" class="">pitch 2048：行間 8192 B</text><text x="12" y="44" class="small">行0</text><rect x="8" y="55" width="36" height="39" rx="4" fill="#f7e4df"/><text x="20" y="80" class="">0</text><text x="52" y="44" class="small">行1</text><rect x="48" y="55" width="36" height="39" rx="4" fill="#f7e4df"/><text x="60" y="80" class="">0</text><text x="92" y="44" class="small">行2</text><rect x="88" y="55" width="36" height="39" rx="4" fill="#f7e4df"/><text x="100" y="80" class="">0</text><text x="132" y="44" class="small">行3</text><rect x="128" y="55" width="36" height="39" rx="4" fill="#f7e4df"/><text x="140" y="80" class="">0</text><text x="172" y="44" class="small">行4</text><rect x="168" y="55" width="36" height="39" rx="4" fill="#f7e4df"/><text x="180" y="80" class="">0</text><text x="212" y="44" class="small">行5</text><rect x="208" y="55" width="36" height="39" rx="4" fill="#f7e4df"/><text x="220" y="80" class="">0</text><text x="252" y="44" class="small">行6</text><rect x="248" y="55" width="36" height="39" rx="4" fill="#f7e4df"/><text x="260" y="80" class="">0</text><text x="292" y="44" class="small">行7</text><rect x="288" y="55" width="36" height="39" rx="4" fill="#f7e4df"/><text x="300" y="80" class="">0</text><text x="8" y="116" class="">セット番号（相対値・単純模型）</text><text x="8" y="140" class="">同じセットへ集中</text><text x="8" y="182" class="">pitch 2064：行間 8256 B</text><text x="12" y="206" class="small">行0</text><rect x="8" y="217" width="36" height="39" rx="4" fill="#d8efec"/><text x="20" y="242" class="">0</text><text x="52" y="206" class="small">行1</text><rect x="48" y="217" width="36" height="39" rx="4" fill="#d8efec"/><text x="60" y="242" class="">1</text><text x="92" y="206" class="small">行2</text><rect x="88" y="217" width="36" height="39" rx="4" fill="#d8efec"/><text x="100" y="242" class="">2</text><text x="132" y="206" class="small">行3</text><rect x="128" y="217" width="36" height="39" rx="4" fill="#d8efec"/><text x="140" y="242" class="">3</text><text x="172" y="206" class="small">行4</text><rect x="168" y="217" width="36" height="39" rx="4" fill="#d8efec"/><text x="180" y="242" class="">4</text><text x="212" y="206" class="small">行5</text><rect x="208" y="217" width="36" height="39" rx="4" fill="#d8efec"/><text x="220" y="242" class="">5</text><text x="252" y="206" class="small">行6</text><rect x="248" y="217" width="36" height="39" rx="4" fill="#d8efec"/><text x="260" y="242" class="">6</text><text x="292" y="206" class="small">行7</text><rect x="288" y="217" width="36" height="39" rx="4" fill="#d8efec"/><text x="300" y="242" class="">7</text><text x="8" y="278" class="">セット番号（相対値・単純模型）</text><text x="8" y="302" class="">１セットずつずれる</text></svg><figcaption>最初の８行の配置。セットの起点を0にした相対表示。64セット・8 way は実測機の CPUID 出力、<code>set = line mod 64</code> は説明用の単純模型。下位階層の配置や実ミス系列は表さない。</figcaption></figure></div>
+</section>
+<section id="layout"><span class="num">03 — PACK WHAT THE LOOP USES</span><h2>AoS と SoA：１ラインに「使う値」を何個詰める？</h2>
+<p><strong>AoS（Array of Structures）</strong>は個体ごとにフィールドをまとめる配置。<strong>SoA（Structure of Arrays）</strong>はフィールドごとに個体の値をまとめる配置。この実験は８フィールドをすべて <code>uint32_t</code> にして、配置の差を見た。</p>
+<pre><code>// AoS：x, f1, ... f7, x, f1, ... f7, ...
+typedef struct { uint32_t v[8]; } Particle;
+Particle *a;  // a[i].v[0] が個体 i の x
+
+// SoA：全個体の x、その後に全個体の f1、...
+uint32_t *b;  // b[k * n + i] が個体 i のフィールド k</code></pre>
+<div class="split"><figure><svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="xだけ使う処理におけるAoSとSoAのライン利用率" viewBox="0 0 340 367" style="width:100%;max-width:480px;height:auto"><style>text{font-family:system-ui,sans-serif;fill:#183044;font-size:13px}.small{font-size:11px}.hot{fill:#007f78}.cold{fill:#e1e8ee}.light{fill:white}</style><text x="8" y="20" class="">AoS：x と不要な７フィールド ×２個体</text><rect x="8" y="34" width="37" height="32" rx="4" fill="#007f78"/><text x="15" y="55" class="light">x</text><rect x="48" y="34" width="37" height="32" rx="4" fill="#e1e8ee"/><text x="55" y="55" class="">f1</text><rect x="88" y="34" width="37" height="32" rx="4" fill="#e1e8ee"/><text x="95" y="55" class="">f2</text><rect x="128" y="34" width="37" height="32" rx="4" fill="#e1e8ee"/><text x="135" y="55" class="">f3</text><rect x="168" y="34" width="37" height="32" rx="4" fill="#e1e8ee"/><text x="175" y="55" class="">f4</text><rect x="208" y="34" width="37" height="32" rx="4" fill="#e1e8ee"/><text x="215" y="55" class="">f5</text><rect x="248" y="34" width="37" height="32" rx="4" fill="#e1e8ee"/><text x="255" y="55" class="">f6</text><rect x="288" y="34" width="37" height="32" rx="4" fill="#e1e8ee"/><text x="295" y="55" class="">f7</text><rect x="8" y="79" width="37" height="32" rx="4" fill="#007f78"/><text x="15" y="100" class="light">x</text><rect x="48" y="79" width="37" height="32" rx="4" fill="#e1e8ee"/><text x="55" y="100" class="">f1</text><rect x="88" y="79" width="37" height="32" rx="4" fill="#e1e8ee"/><text x="95" y="100" class="">f2</text><rect x="128" y="79" width="37" height="32" rx="4" fill="#e1e8ee"/><text x="135" y="100" class="">f3</text><rect x="168" y="79" width="37" height="32" rx="4" fill="#e1e8ee"/><text x="175" y="100" class="">f4</text><rect x="208" y="79" width="37" height="32" rx="4" fill="#e1e8ee"/><text x="215" y="100" class="">f5</text><rect x="248" y="79" width="37" height="32" rx="4" fill="#e1e8ee"/><text x="255" y="100" class="">f6</text><rect x="288" y="79" width="37" height="32" rx="4" fill="#e1e8ee"/><text x="295" y="100" class="">f7</text><text x="8" y="146" class="">１ライン中、使うのは 8 B / 64 B</text><text x="8" y="167" class="">緑 = 読みたい x、灰 = 今回使わない値</text><text x="8" y="202" class="">SoA：x だけを16個</text><rect x="8" y="216" width="37" height="32" rx="4" fill="#007f78"/><text x="15" y="237" class="light">x</text><rect x="48" y="216" width="37" height="32" rx="4" fill="#007f78"/><text x="55" y="237" class="light">x</text><rect x="88" y="216" width="37" height="32" rx="4" fill="#007f78"/><text x="95" y="237" class="light">x</text><rect x="128" y="216" width="37" height="32" rx="4" fill="#007f78"/><text x="135" y="237" class="light">x</text><rect x="168" y="216" width="37" height="32" rx="4" fill="#007f78"/><text x="175" y="237" class="light">x</text><rect x="208" y="216" width="37" height="32" rx="4" fill="#007f78"/><text x="215" y="237" class="light">x</text><rect x="248" y="216" width="37" height="32" rx="4" fill="#007f78"/><text x="255" y="237" class="light">x</text><rect x="288" y="216" width="37" height="32" rx="4" fill="#007f78"/><text x="295" y="237" class="light">x</text><rect x="8" y="261" width="37" height="32" rx="4" fill="#007f78"/><text x="15" y="282" class="light">x</text><rect x="48" y="261" width="37" height="32" rx="4" fill="#007f78"/><text x="55" y="282" class="light">x</text><rect x="88" y="261" width="37" height="32" rx="4" fill="#007f78"/><text x="95" y="282" class="light">x</text><rect x="128" y="261" width="37" height="32" rx="4" fill="#007f78"/><text x="135" y="282" class="light">x</text><rect x="168" y="261" width="37" height="32" rx="4" fill="#007f78"/><text x="175" y="282" class="light">x</text><rect x="208" y="261" width="37" height="32" rx="4" fill="#007f78"/><text x="215" y="282" class="light">x</text><rect x="248" y="261" width="37" height="32" rx="4" fill="#007f78"/><text x="255" y="282" class="light">x</text><rect x="288" y="261" width="37" height="32" rx="4" fill="#007f78"/><text x="295" y="282" class="light">x</text><text x="8" y="328" class="">１ライン中、使うのは 64 B / 64 B</text><text x="8" y="349" class="">緑 = 読みたい x、灰 = 今回使わない値</text></svg><figcaption>64 B 整列の配置模型。<code>sizeof(Particle) == 32</code> を C で確認。x だけ読むループなら、AoS は１ラインに２個、SoA は16個の x が入る。</figcaption></figure><div>
+<h3>x だけなら、AoS の他の値が荷物になる</h3><p>個体数は2,097,152。AoS 全体は64 MiB、SoA の x 配列だけなら8 MiB。x だけを足す場合、ライン内の有用な割合は AoS で <strong>8/64 = 1/8</strong>、SoA で <strong>64/64 = 1</strong> になる。</p>
+<p>同じ数の x を読むのに、理想化した「異なるライン」の数は８倍違う。加えて、SoA は読みたい値の作業集合が小さくなる。実測の時間差は<strong>7.2倍</strong>だったけど、８倍になる法則ではない。</p>
+<div class="table-scroll"><table><thead><tr><th scope="col">使う値</th><th scope="col">AoS / ms</th><th scope="col">SoA / ms</th></tr></thead><tbody><tr><td>x だけ（１フィールド）</td><td class="number">3.687<br><span class="small">3.292–3.864</span></td><td class="number">0.509<br><span class="small">0.505–0.544</span></td></tr><tr><td>全８フィールド</td><td class="number">5.829<br><span class="small">5.759–6.131</span></td><td class="number">5.707<br><span class="small">5.577–5.757</span></td></tr></tbody><caption>上段は中央値、下段は最小〜最大。全８フィールドでは足し算も x だけの場合の８倍。各行の左右で合計値は一致。</caption></table></div>
+<p>全フィールドを読むと、今回は両者が近くなった。SoA はフィールド単位、AoS は個体単位で処理するため、この比較にはループ構造の違いもある。<strong>「SoA に直せば必ず速い」ではなく、よく回すループが何を使うかに合わせる</strong>、が判断の軸だよ。</p>
+</div></div>
+<p class="note">配置変換の時間はこの表に含めていない。SoA へ毎回コピーして１回だけ処理する場合、その変換コストを含めた全体で測る必要がある。この実験は「すでにその配置で保持されているデータ」を読む比較。</p>
+</section>
+<section id="stride"><span class="num">04 — SAME READ COUNT ≠ SAME FOOTPRINT</span><h2>ストライドを広げると、無駄だけでなく再利用も変わる</h2>
+<p><strong>ストライド</strong>は、連続するアクセスのアドレス間隔。64 MiB のバッファを次のようにリング状に巡り、読み取りと加算を毎回16,777,216回ずつ行った。</p>
+<pre><code>// n = 1&lt;&lt;24 要素。n は２のべき乗。
+size_t pos = 0;
+uint64_t sum = 0;
+for (size_t i = 0; i &lt; n; i++) {
+  sum += a[pos];
+  pos = (pos + step) &amp; (n - 1);
+}</code></pre>
+<div class="warning"><strong>この実験は、step を変えても「同じ総和」を計算するものではない。</strong><br>読み取り回数は同じでも、訪問する要素と繰り返し回数が変わる。例えば step=16 なら16要素おきの部分集合を16周する。ここではアクセス間隔の影響を調べ、同じ計算を速くする書き換えとは区別する。</div>
+<div class="table-scroll"><table><thead><tr><th scope="col">間隔</th><th scope="col">異なる要素数</th><th scope="col">ライン集合<br>（模型）</th><th scope="col">時間 / ms</th></tr></thead><tbody><tr><td>4 B</td><td>16,777,216</td><td>64 MiB</td><td class="number">9.57<br><span class="small">9.40–9.66</span></td></tr><tr><td>16 B</td><td>4,194,304</td><td>64 MiB</td><td class="number">15.70<br><span class="small">15.38–16.34</span></td></tr><tr><td>64 B</td><td>1,048,576</td><td>64 MiB</td><td class="number">38.13<br><span class="small">37.53–38.82</span></td></tr><tr><td>256 B</td><td>262,144</td><td>16 MiB</td><td class="number">73.21<br><span class="small">70.55–78.17</span></td></tr><tr><td>4,096 B</td><td>16,384</td><td>1 MiB</td><td class="number">91.72<br><span class="small">87.93–99.01</span></td></tr></tbody><caption>上段は中央値、下段は最小〜最大。全行16,777,216回読み取り。step は順に1 / 4 / 16 / 64 / 1024要素。</caption></table></div>
+<p class="small">「ライン集合」は64 B整列とアドレス系列から計算した、触れる異なるラインの総容量。実際の転送量やキャッシュに残る量ではない。異なる要素数は <code>n / gcd(n, step)</code>。</p>
+<p>4 B 間隔なら１ラインの16個を使える。64 B 間隔ならラインごとに１個だけ。この範囲では、同じ読み取り回数に対してラインを広く使うほど時間が増えた。</p>
+<p>さらに256 B、4096 Bへ広げても、１回あたりの有用な値は4 Bのまま。それでも時間が増えたので、<strong>「未使用バイトの割合」だけでは説明が足りない</strong>。4096 B 間隔では、触れるライン集合は1 MiBまで縮むのに、今回の中では最も遅かった。</p>
+<p>ここにはセットへの偏りや、TLB（仮想アドレスから物理アドレスへの変換結果を保持するキャッシュ）、先読みの得手不得手が関与し得る。たとえば64セットの単純模型なら4096 B間隔は同じセットを繰り返す。しかし、どの要因が何割かはこの測定では未分離。<strong>大きいストライドほど常に遅くなる、という予測にも使わない。</strong></p>
+</section>
+<section id="improve"><span class="num">05 — CHANGE THE ADDRESS STREAM, NOT THE ANSWER</span><h2>遅いパターンを見つけたら、何を変える？</h2>
+<p>まず、最内ループの添字からバイト間隔を計算する。次に「同じラインの次の値をいつ使うか」「その間に何本のラインへ寄り道するか」を追う。この２つから変更候補を選べるよ。</p>
+<h3>走査順を変えられるなら、連続する添字を内側へ</h3>
+<p>今回の整数の総和なら、行順へ交換して合計値を保てた。でも、前の要素を使って次の要素を更新する処理や入出力の順序には、そのまま適用できない。アクセスの都合より先に、データ依存と観測できる順序を守る。</p>
+<h3>全体の順序を単純に交換できなければ、小さく区切る</h3>
+<p>タイル化は小さな領域を処理してから次へ移り、領域内のラインを近い時刻に再利用する方法。ただしタイル内の順序変更も合法であることが条件。行列演算などの候補になるが、今回の単純な総和には、普通の行優先で十分だった。</p>
+<pre><code>// 今回検証した総和用の32×32タイル。
+// 端数のタイルでは rows / cols の境界を守る。
+for (size_t ii = 0; ii &lt; rows; ii += 32)
+  for (size_t jj = 0; jj &lt; cols; jj += 32)
+    for (size_t i = ii; i &lt; rows &amp;&amp; i &lt; ii+32; i++)
+      for (size_t j = jj; j &lt; cols &amp;&amp; j &lt; jj+32; j++)
+        sum += a[i*pitch+j];</code></pre>
+<p>2048×2048では、列優先 <strong>24.659 ms</strong> に対しタイル版は <strong>6.295 ms</strong>。改善はしたけど、行優先の <strong>1.511 ms</strong> には届かなかった。タイルには追加のループ・境界判定もあるから、「ブロック化したから最速」にはならない。</p>
+<h3>フィールドを飛ばすなら、熱いデータを集める</h3>
+<p>x の更新が中心なら SoA を候補にし、１個体の全状態をいつもまとめて使うなら AoS も候補にする。元の個体番号 i と、変換後の各フィールドの i を揃えよう。ABI やファイル形式、別のループも変わるなら、配置変更を単独の置き換えとは扱わない。</p>
+<h3>規則正しい大きな飛び方なら、間隔を少しずらして比べる</h3>
+<p>今回のような行末のパディングは、アドレスのセット分布を変える介入になる。ただし論理列数と物理的な <code>pitch</code> は別々に管理する。全アクセスを <code>i*pitch+j</code> に統一し、余白を足した後も <code>i*cols+j</code> のまま読むバグを避ける。余白にもメモリコストがあるので、最後は実際の処理全体で判断する。</p>
+<div class="warning"><strong>順序を変えていいかは、型によっても違う。</strong><br>このページの性能表は <code>uint32_t</code> を <code>uint64_t</code> に加算し、示したサイズでは総和が64 bitの範囲に収まるもの。浮動小数点の足し算は丸めがある。実際に <code>{{1e20f, -1e20f}, {3.14f, 0}}</code> を走査すると、行順は <strong>3.1400001</strong>、列順は <strong>0</strong> になった。数値計算では許容誤差や再現性の要求まで確認してから順序を変えてね。</div>
+<p>上の整数の変更は、空の行・列、1、15/16/17、31/32/33要素、長方形、<code>UINT32_MAX</code> を含む入力で比較した。行順・列順・パディング・端数付きタイル、および各フィールド数の AoS/SoA で、<strong>128ケースの差分は0件</strong>。これは検証した入力での一致であって、任意のアルゴリズムの順序交換を保証するものではない。</p>
+</section>
+<section id="conditions"><span class="num">NOTES — REPRODUCE & INTERPRET</span><h2>実測条件、コード、模型の境界</h2>
+<p><span class="tag">実物観測</span>AMD Ryzen 7 3800X、Windows x86-64、MinGW GCC 15.2.0。<code>gcc -O2 -std=c11</code>、追加の <code>-march=native</code> や <code>-ffast-math</code> は使っていない。CPUID で L1D=32 KiB / 8 way / 64セット、L2=512 KiB、L3=16 MiBの単位、いずれも64 Bラインを確認した。L3の表示は CPU 全体の合計を意味しない。</p>
+<p>入力は <code>(i*17+3)%1021</code> を基本に初期化。確保・初期化と配置変換を計時から除外した。各ケースで１回ウォームアップしてから５試行し、中央値と最小〜最大を表示。大きな行列と配置比較は１試行３回、小行列は2000回、ストライドは１回呼び出し、１回分へ換算した。<code>QueryPerformanceCounter</code> による経過時間を使用し、結果を volatile な出力先へ保存した。入力配列自体は volatile にしていない。</p>
+<p>単一スレッド、通常の動的確保、64 B整列。コア固定や周波数固定はせず、OSの割り込み等は残る。キャッシュを毎回空にする計測でもない。このため、他の環境の絶対時間や「DRAMだけの帯域」の予測には使えない。性能測定のカーネル呼び出しは計時内で、大きな入力が計160回、小行列が40,000回。各ケースの最小〜最大から計算すると、計時部分の合計は約1.89〜2.08秒の範囲で、コンパイル・初期化・検証等は含まない。</p>
+<p><span class="tag">一次資料確認</span>GCC 15.2 の <code>-O2</code> はループのベクトル化を有効にするが、<code>very-cheap</code> のコストモデルなどの条件がある。有効化は SIMD 化の保証ではない。このビルドの生成アセンブリでは主要な走査ループはスカラのロード・加算だった。別のビルドで差を見るなら、キャッシュに加えて生成コードも比べる必要がある。</p>
+<p><span class="tag">照合済み模型</span>ライン図・アクセス系列は C で出したアドレス差と一致する算術模型。整列した先頭、4 B要素、64 Bラインを仮定している。セット図の剰余規則は単純化であり、実CPUの全階層のマッピングや置換系列を測定していない。時間表は実物観測だが、ミス数・TLBミス数・DRAM転送量は未計測なので、それらを時間から確定しない。</p>
+<details><summary>単一ファイルから再現する C コード（Windows / MinGW）</summary><p class="small">以下を <code>bench.c</code> として保存。CPU 情報の照会は AMD 向けの CPUID 拡張リーフを使用。計時に Windows API、整列確保に MinGW の関数を使うため、そのままでは Linux 用ではない。</p><pre><code>gcc -O2 -std=c11 -Wall -Wextra bench.c -o bench.exe
+./bench.exe test   # 差分・アドレス・float 順序のテスト
+./bench.exe        # CSV の時間表。環境情報は標準エラー
+
+gcc -O2 -std=c11 -S bench.c -o bench.s</code></pre><pre><code>#include &lt;stdio.h&gt;
+#include &lt;stdint.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;string.h&gt;
+#include &lt;stddef.h&gt;
+#include &lt;inttypes.h&gt;
+#include &lt;windows.h&gt;
+#include &lt;cpuid.h&gt;
+
+/* gcc -O2 -std=c11 bench.c -o bench.exe */
+typedef struct { uint32_t v[8]; } Particle;
+static volatile uint64_t sink;
+static double now(void) { LARGE_INTEGER t,f; QueryPerformanceCounter(&amp;t); QueryPerformanceFrequency(&amp;f); return (double)t.QuadPart/f.QuadPart; }
+static void *alloc64(size_t n) { void *p=_aligned_malloc(n?n:64,64); if(!p) {fputs(&quot;allocation failed\n&quot;,stderr);exit(1);} return p; }
+static uint32_t value(size_t i) {return (uint32_t)((i*17+3)%1021);}
+__attribute__((noinline)) uint64_t row(const uint32_t *a,size_t r,size_t c,size_t pitch) {
+ uint64_t s=0; for(size_t i=0;i&lt;r;i++) for(size_t j=0;j&lt;c;j++) s+=a[i*pitch+j]; return s;
+}
+__attribute__((noinline)) uint64_t col(const uint32_t *a,size_t r,size_t c,size_t pitch) {
+ uint64_t s=0; for(size_t j=0;j&lt;c;j++) for(size_t i=0;i&lt;r;i++) s+=a[i*pitch+j]; return s;
+}
+__attribute__((noinline)) uint64_t tile(const uint32_t *a,size_t r,size_t c,size_t pitch) {
+ uint64_t s=0; const size_t b=32;
+ for(size_t ii=0;ii&lt;r;ii+=b) for(size_t jj=0;jj&lt;c;jj+=b)
+  for(size_t i=ii;i&lt;r &amp;&amp; i&lt;ii+b;i++) for(size_t j=jj;j&lt;c &amp;&amp; j&lt;jj+b;j++) s+=a[i*pitch+j];
+ return s;
+}
+__attribute__((noinline)) uint64_t aos(const Particle *a,size_t n,int fields) {
+ uint64_t s=0; for(size_t i=0;i&lt;n;i++) for(int k=0;k&lt;fields;k++) s+=a[i].v[k]; return s;
+}
+__attribute__((noinline)) uint64_t soa(const uint32_t *a,size_t n,int fields) {
+ uint64_t s=0; for(int k=0;k&lt;fields;k++) for(size_t i=0;i&lt;n;i++) s+=a[(size_t)k*n+i]; return s;
+}
+__attribute__((noinline)) uint64_t stride(const uint32_t *a,size_t n,size_t step) {
+ uint64_t s=0; size_t pos=0; for(size_t i=0;i&lt;n;i++) {s+=a[pos];pos=(pos+step)&amp;(n-1);} return s;
+}
+static int cmp(const void *a,const void *b) {double x=*(const double*)a,y=*(const double*)b;return (x&gt;y)-(x&lt;y);}
+/* Warm each case, then five trials, report per call. Volatile sink makes results observable. */
+#define TIME(NAME,EXPR,REPS) do { \
+ uint64_t v=(EXPR);sink=v; double t[5]; \
+ for(int trial=0;trial&lt;5;trial++) { double t0=now();for(int rep=0;rep&lt;(REPS);rep++) {v=(EXPR);sink=v;}t[trial]=(now()-t0)*1000/(REPS); } \
+ qsort(t,5,sizeof(double),cmp);printf(&quot;%s,%.6f,%.6f,%.6f,%&quot; PRIu64 &quot;\n&quot;,NAME,t[2],t[0],t[4],v); \
+} while(0)
+static void test(void) {
+ size_t dims[]={0,1,15,16,17,31,32,33};int cases=0;
+ for(size_t x=0;x&lt;8;x++) for(size_t y=0;y&lt;8;y++) {
+  size_t r=dims[x],c=dims[y],p=c+16;
+  uint32_t *a=alloc64(r*p*4),*b=alloc64(r*c*4);
+  for(size_t i=0;i&lt;r;i++) for(size_t j=0;j&lt;c;j++) a[i*p+j]=b[i*c+j]=((i+j)%3==0)?UINT32_MAX:value(i*c+j);
+  uint64_t ref=row(b,r,c,c);
+  if(ref!=row(a,r,c,p)||ref!=col(a,r,c,p)||ref!=tile(a,r,c,p)) {fprintf(stderr,&quot;matrix mismatch %zu %zu\n&quot;,r,c);exit(2);}
+  _aligned_free(a);_aligned_free(b);cases++;
+ }
+ for(size_t x=0;x&lt;8;x++) {
+  size_t n=dims[x];Particle *a=alloc64(n*sizeof *a);uint32_t *b=alloc64(n*32);
+  for(size_t i=0;i&lt;n;i++) for(int k=0;k&lt;8;k++) a[i].v[k]=b[(size_t)k*n+i]=(i%3==0)?UINT32_MAX:value(i*8+k);
+  for(int f=1;f&lt;=8;f++) if(aos(a,n,f)!=soa(b,n,f)) {fputs(&quot;layout mismatch\n&quot;,stderr);exit(2);}
+  _aligned_free(a);_aligned_free(b);cases+=8;
+ }
+ printf(&quot;DIFF_PASS %d cases\n&quot;,cases);
+ uint32_t matrix[4][16];
+ for(size_t i=0;i&lt;4;i++)for(size_t j=0;j&lt;16;j++)printf(&quot;MATRIX_ADDR %zu %zu %zu\n&quot;,i,j,(size_t)((uintptr_t)&amp;matrix[i][j]-(uintptr_t)&amp;matrix[0][0]));
+ for(size_t step=1;step&lt;=1024;step*=4) {uint32_t seq[64];for(size_t i=0;i&lt;64;i++)seq[i]=(uint32_t)i;printf(&quot;STRIDE_TEST %zu %&quot; PRIu64 &quot;\n&quot;,step,stride(seq,64,step));}
+ volatile float f[2][2]={{1e20f,-1e20f},{3.14f,0.0f}};float fr=0,fc=0;
+ for(int i=0;i&lt;2;i++)for(int j=0;j&lt;2;j++)fr+=f[i][j];
+ for(int j=0;j&lt;2;j++)for(int i=0;i&lt;2;i++)fc+=f[i][j];
+ printf(&quot;FLOAT_ORDER row=%.9g col=%.9g\n&quot;,(double)fr,(double)fc);
+ uint32_t *a=alloc64(64*4);for(size_t i=0;i&lt;20;i++)printf(&quot;ADDRESS %zu %zu %zu\n&quot;,i,((uintptr_t)&amp;a[i]-(uintptr_t)a)/64,((uintptr_t)&amp;a[i]-(uintptr_t)a)%64);_aligned_free(a);
+}
+int main(int argc,char **argv) {
+ if(argc&gt;1&amp;&amp;!strcmp(argv[1],&quot;test&quot;)) {test();return 0;}
+ { unsigned int a,b,c,d;char brand[49]={0};for(unsigned int i=0;i&lt;3;i++){__cpuid(0x80000002+i,a,b,c,d);memcpy(brand+16*i,&amp;a,4);memcpy(brand+16*i+4,&amp;b,4);memcpy(brand+16*i+8,&amp;c,4);memcpy(brand+16*i+12,&amp;d,4);}fprintf(stderr,&quot;CPU %s\n&quot;,brand);
+ for(unsigned int i=0;i&lt;8;i++){__cpuid_count(0x8000001d,i,a,b,c,d);if(!(a&amp;31))break;fprintf(stderr,&quot;cache level=%u type=%u line=%u ways=%u sets=%u bytes=%llu\n&quot;,(a&gt;&gt;5)&amp;7,a&amp;31,(b&amp;4095)+1,((b&gt;&gt;22)&amp;1023)+1,c+1,(unsigned long long)((b&amp;4095)+1)*(((b&gt;&gt;12)&amp;1023)+1)*(((b&gt;&gt;22)&amp;1023)+1)*(c+1));}
+ }
+ fprintf(stderr,&quot;sizeof uint32=%zu Particle=%zu field7offset=%zu\n&quot;,sizeof(uint32_t),sizeof(Particle),offsetof(Particle,v[7]));
+ if(argc&gt;1&amp;&amp;!strcmp(argv[1],&quot;env&quot;)) return 0;
+ puts(&quot;case,median_ms,min_ms,max_ms,checksum&quot;);
+ for(int small=0;small&lt;2;small++) {
+  size_t n=small?32:2048;size_t pitches[]={n,n+16};
+  for(int p=0;p&lt;2;p++) {
+   size_t pitch=pitches[p];uint32_t *a=alloc64(n*pitch*4);
+   for(size_t i=0;i&lt;n;i++)for(size_t j=0;j&lt;pitch;j++)a[i*pitch+j]=(j&lt;n)?value(i*n+j):0;
+   char name[80];int reps=small?2000:3;
+   snprintf(name,sizeof name,&quot;matrix_%zu_pitch%zu_row&quot;,n,pitch);TIME(name,row(a,n,n,pitch),reps);
+   snprintf(name,sizeof name,&quot;matrix_%zu_pitch%zu_col&quot;,n,pitch);TIME(name,col(a,n,n,pitch),reps);
+   if(!small&amp;&amp;!p){snprintf(name,sizeof name,&quot;matrix_%zu_pitch%zu_tile32&quot;,n,pitch);TIME(name,tile(a,n,n,pitch),reps);}
+   _aligned_free(a);
+  }
+ }
+ size_t n=1u&lt;&lt;21;Particle *a=alloc64(n*sizeof *a);uint32_t *b0=alloc64(n*32);
+ for(size_t i=0;i&lt;n;i++)for(int k=0;k&lt;8;k++)a[i].v[k]=b0[(size_t)k*n+i]=value(i*8+k);
+ TIME(&quot;aos_x&quot;,aos(a,n,1),3); TIME(&quot;soa_x&quot;,soa(b0,n,1),3);
+ TIME(&quot;aos_all&quot;,aos(a,n,8),3); TIME(&quot;soa_all&quot;,soa(b0,n,8),3);
+ _aligned_free(a);_aligned_free(b0);
+ n=1u&lt;&lt;24;uint32_t *s=alloc64(n*4);for(size_t i=0;i&lt;n;i++)s[i]=value(i);
+ size_t steps[]={1,4,16,64,1024};for(int k=0;k&lt;5;k++){char name[40];snprintf(name,sizeof name,&quot;stride_%zu&quot;,steps[k]);TIME(name,stride(s,n,steps[k]),1);}_aligned_free(s);
+ return 0;
+}
+</code></pre></details>
+<h3>参照した一次資料</h3><ul class="small"><li><a href="https://gcc.gnu.org/onlinedocs/gcc-15.2.0/gcc/Optimize-Options.html">GCC 15.2 — Optimize Options</a>：<code>-O2</code> の有効オプション、<code>-fvect-cost-model=very-cheap</code> の制約。</li><li><a href="https://gpuopen.com/download/gdc-2019-s2-amd-ryzen-processor-software-optimization.pdf">AMD / Ken Mitchell — AMD Ryzen Processor Software Optimization, GDC 2019</a>：印字スライド19のロード系・TLB・先読みの構成図、20のキャッシュ階層・64 Bラインの説明。Zen / Zen+ 向け資料であり、本文の Zen 2 実測機の容量値はこの資料ではなく CPUID に基づく。</li></ul>
+</section>
+</main></body></html>

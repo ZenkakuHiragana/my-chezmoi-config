@@ -1,0 +1,13 @@
+あなたは執筆経緯を知らない独立監査者である。
+まず .pi/work/explanation-r-and-d/skill/clear-explainer/references/audit.md を read で読み、記載された「根拠の区分と衝突基準」および「独立監査の進め方」に厳密に従って監査せよ。
+
+厳守事項:
+- 監査対象成果物は .pi/work/explanation-r-and-d/dogfood-report/index.html である。
+- 執筆者の作業記録である .pi/work/explanation-r-and-d/dogfood-report/ 内の他ファイル（00-request.md, 01-ledger.md, collect_evidence.py, make_figs.py, template.html, build_html.py 等）は絶対に読まないこと。
+- 一方、成果物の中で引用・主張されている一次資料や実験結果の実物（docs/diary/、.pi/work/mechanism-textbook-v2/、.pi/work/mechanism-textbook-restart/、.pi/work/python-regex-slow/、.pi/work/sqlite-index-explainer/、.pi/work/explanation-r-and-d/exp/、eval/、calibration/、review/、skill/）および処理系（python, sqlite3, node）へは自由にアクセスし、成果物内の数値・割合・引用・反例・リンク実在・図と本文の整合をすべて独立に検算・反証せよ。
+- 監査用の反証スクリプトと check-page 画像は .pi/work/explanation-r-and-d/eval/tmp-dogfood/ に保存すること。
+- ブラウザ描画確認コマンド: node dot_agents/exact_skills/mechanism-textbook/scripts/check-page.mjs .pi/work/explanation-r-and-d/dogfood-report/index.html .pi/work/explanation-r-and-d/eval/tmp-dogfood/shots --width 1280,390
+- 確認済み衝突が 0 件なら「確認済み衝突: 0 件」と明記せよ。衝突があれば references/audit.md の報告形式（(a)(b)(c) の 3 点）で漏れなく報告せよ。文体の好みや未実行の推測は含めないこと。
+
+元の依頼原文:
+試作を見る前に、今回の調査・新手順 clear-explainer・全 9 試作の実験結果の報告自体を clear-explainer の手順に従って単一 HTML 解説として作り直してほしい。なぜ AI の解説資料が壊れ、過去スキルはなぜ逆効果になり、新手順は何を変えて何が実証され何が未証明かを、試作比較の前に読む前提共有として分かりやすくまとめてほしい。

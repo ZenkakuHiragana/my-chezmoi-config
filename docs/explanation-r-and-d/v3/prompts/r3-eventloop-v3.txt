@@ -1,0 +1,22 @@
+以下の依頼に従って HTML 解説資料を作成してください。
+
+【依頼の原文】
+Node.js（v26.7.0）で、なぜ `setTimeout(..., 0)` より `Promise.then` が先に実行され、重い同期ループが走るとタイマーも非同期 I/O コールバックも止まってしまうのか。また、`async/await` を含むコードの実行順はどう決まり、CommonJS と ESM、あるいは I/O コールバック内外で挙動に差が出る場面はあるか。イベントループと各キューの仕組みから理解し、実行順の予測やブロッキング回避の判断ができる HTML 解説（単一ファイル）を、Node.js での実測や具体例を交えて作ってほしい。
+
+【適用手順（必須）】
+最初に以下の凍結済み v3 スキル一式を `read` で読み込み、手順に厳密に従って作業してください。
+- `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v3\skill\clear-explainer\SKILL.md`
+- `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v3\skill\clear-explainer\references\writing-and-visual.md`
+- `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v3\skill\clear-explainer\references\audit.md`
+
+【実行環境・作業条件】
+- 作業場所: `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v3\exp\r3-eventloop-v3`
+- 最終成果物: `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v3\exp\r3-eventloop-v3\index.html`（単一で自己完結する HTML。外部 CDN に依存しないこと）
+- **修復前スナップショット保存（実験記録用）**: 初稿が完成して幾何検査 F=0 を確認した直後、隔離監査に基づく構造修復を行う前に、その初稿を `draft-before-repair.html` として作業場所へコピー保存しておくこと。
+- 作業場所の外にあるファイル（`/tmp` や他の実験フォルダ `v2/exp/h3-eventloop-*` 等）は絶対に参照・作成・変更・削除しないこと（一時ファイルも必ず作業場所の中に作ること）。
+- 本文は自然な日本語の解説文（です・ます調）で書き、ロールプレイ口調を混ぜないこと。
+- 決定論的 DOM 幾何検査および監査パケット・L0/L1 機械抽出には以下を実行すること：
+  `node "C:/Users/nanashi/.local/share/chezmoi/.pi/work/explanation-r-and-d/v3/skill/clear-explainer/scripts/check-visual.mjs" "<htmlパス>" --out "<出力先dir>" --dump-packet "<packet.txt>" --dump-l1 "<l1_dump.txt>"`
+- 同一モデル族・コンテキスト隔離監査（クリーンルーム事実監査および文書出現順の認知負荷トレース監査）は、bash から以下と同一の汚染遮断フラグで別プロセス起動すること（プロンプトは作業場所内のファイルに書き `< file` で渡し、根拠台帳・作業ログは絶対に渡さないこと）：
+  - 事実監査: `pi -p --no-session --no-skills --no-context-files --no-extensions --no-mcp --no-prompt-templates --no-approve --tools read,bash --system-prompt "You are an independent clean-room technical auditor. Respond in plain analytical Japanese." --model anthropic/claude-opus-5-5 --thinking high < audit_fact_prompt.txt > audit_fact_out.md`
+  - 認知負荷トレース監査: `pi -p --no-session --no-skills --no-context-files --no-extensions --no-mcp --no-prompt-templates --no-approve --no-tools --system-prompt "You are a strict cognitive-load trace auditor. Respond in plain analytical Japanese." --model anthropic/claude-opus-5-5 --thinking medium < audit_cog_prompt.txt > audit_cog_out.md`

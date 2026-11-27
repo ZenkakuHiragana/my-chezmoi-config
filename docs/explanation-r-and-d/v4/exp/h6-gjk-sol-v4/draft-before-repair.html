@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SAT と GJK：辺の列挙から原点への探索へ</title>
+<style>
+:root{color-scheme:light;--ink:#202d37;--muted:#4f606c;--rule:#cbd5d9;--c:#146b64;--s:#704195}*{box-sizing:border-box}body{margin:0;background:#f7f9f8;color:var(--ink);font:17px/1.85 system-ui,"Yu Gothic",Meiryo,sans-serif}main{max-width:1120px;margin:auto;padding:48px 32px 70px}h1{font-size:clamp(29px,4.2vw,46px);line-height:1.4;letter-spacing:.015em;max-width:1000px;margin:0 0 22px}h2{font-size:28px;line-height:1.45;margin:0 0 24px}h3{font-size:21px;line-height:1.55;margin:28px 0 14px}p{margin:16px 0}section{margin-top:54px;padding-top:36px;border-top:1px solid var(--rule)}header>p{max-width:950px}.lead{font-size:19px}.panels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin:26px 0}.three{grid-template-columns:repeat(3,minmax(0,1fr))}figure{margin:0;background:#fff;border:1px solid var(--rule);border-radius:5px;padding:10px}svg{display:block;width:100%;height:auto}svg text{font:20px system-ui,"Yu Gothic",Meiryo,sans-serif;fill:#202d37;paint-order:stroke;stroke:#fff;stroke-width:4;stroke-linejoin:round}svg .labelA{fill:#24548b;font-weight:700}svg .labelB{fill:#855116;font-weight:700}svg .labelC{fill:#146b64;font-weight:700}.shapeA{fill:#dbe8f5;stroke:#24548b;stroke-width:2}.shapeB{fill:#eedfc9;fill-opacity:.65;stroke:#855116;stroke-width:2}.shapeC{fill:#e0f0eb;stroke:#146b64;stroke-width:2}.simplex{stroke:#704195;stroke-width:5;fill:none}.candidate{fill:#f4f2f7;stroke:#75697e;stroke-width:2;stroke-dasharray:7 5}.guide{stroke:#71828b;stroke-width:1.5;stroke-dasharray:5 5}.toward{stroke:#146b64;stroke-width:2;stroke-dasharray:5 4}.origin{fill:#202d37}.vertex{fill:#704195}.nearest{fill:#146b64;stroke:#fff;stroke-width:1.5}figcaption{font-size:15px;color:var(--muted);padding:5px 10px 9px}math{font-family:"Cambria Math","STIX Two Math",serif;font-size:1.1em}.equation{margin:20px 0;padding:16px 10px;background:#fff;overflow-x:auto;border-left:3px solid #9dbab5}code{font-family:Consolas,"Cascadia Mono",monospace;font-size:.91em}p code,li code,td code{background:#edf0f1;padding:2px 4px;border-radius:3px}pre{margin:20px 0;background:#f0f3f4;border:1px solid var(--rule);padding:22px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;font-size:15px}pre code{font-size:inherit}ul,ol{padding-left:1.5em}li{margin:8px 0}.note{border-left:3px solid #9aaeb9;padding:4px 0 4px 18px;margin:24px 0}.tablewrap{overflow-x:auto;margin:24px 0}table{border-collapse:collapse;width:100%;background:#fff;font-size:16px}th,td{padding:12px 14px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}th{background:#eaf0ef;font-weight:650}a{color:#24548b;text-underline-offset:3px}.small{font-size:15px;color:var(--muted)}.compact{max-width:630px;margin:24px auto}.summary{font-size:19px;font-weight:600}nav{display:flex;flex-wrap:wrap;gap:8px 24px;margin:24px 0;font-size:16px}strong{font-weight:720}@media(max-width:780px){.three{grid-template-columns:1fr}.three figure{max-width:530px;width:100%;margin:auto}}@media(max-width:620px){main{padding:28px 18px 48px}.panels{grid-template-columns:1fr}h2{font-size:25px}section{margin-top:38px;padding-top:28px}th,td{padding:10px}figure{padding:5px}pre{padding:14px;font-size:14px}}
+</style></head><body><main>
+<header><h1>SAT と GJK は、なぜ調べる方向の数が違うのか</h1>
+<p class="lead">SAT は、分離が起こり得る辺の法線を候補として調べます。GJK は、差集合の内側に小さなシンプレックスを作り、原点へ近づく方向だけを問い合わせます。違いは「全頂点を見なくなる」ことではなく、<strong>候補軸の列挙を、必要な極値点の適応的な探索へ置き換える</strong>ことです。</p>
+<div class="panels"><figure><svg viewBox="0 0 400 310" role="img" aria-label="重なっている正方形AとB"><text x="20" y="35" class="" text-anchor="start">元の空間：共通部分がある</text><polygon class="shapeA" points="70.000,235.000 200.000,235.000 200.000,105.000 70.000,105.000"/><polygon class="shapeB" points="167.500,235.000 297.500,235.000 297.500,105.000 167.500,105.000"/><text x="102.5" y="170" class="labelA" text-anchor="start">A</text><text x="245.5" y="170" class="labelB" text-anchor="start">B</text><text x="20" y="285" class="" text-anchor="start">塗りの重なりが共通部分です。</text></svg><figcaption>同じ点を共有するなら、閉集合として交差しています。</figcaption></figure><figure><svg viewBox="0 0 400 310" role="img" aria-label="ミンコフスキー差Cは原点を含む"><text x="20" y="35" class="" text-anchor="start">差の空間：原点が内側にある</text><polygon class="shapeC" points="82.500,266.000 342.500,266.000 342.500,74.000 82.500,74.000"/><text x="105" y="130" class="labelC" text-anchor="start">差集合 C</text><circle cx="310" cy="170" r="5" class="origin"/><text x="320" y="160" class="" text-anchor="start">原点</text><text x="20" y="285" class="" text-anchor="start">C 全体は説明用に描いています。</text></svg><figcaption>共通点の差はゼロなので、差集合に原点が現れます。</figcaption></figure></div>
+<p>ここでは接触も交差に含めます。GJK が使う点は各時点で最大 3 個ですが、<strong>問い合わせ総数が必ず 3 回以内になるわけではありません</strong>。また、頂点配列を単純走査するサポート写像は 1 回で全頂点を調べます。浮動小数点では厳密な接触と微小な隙間を分ける数値方針も必要です。</p>
+<nav aria-label="目次"><a href="#geometry">原点包含への変換</a><a href="#support">SAT と極値点</a><a href="#simplex">シンプレックスの更新</a><a href="#safe">境界と実装</a><a href="#measurement">実測と使い分け</a></nav></header>
+<section id="geometry"><h2>交差を「差集合が原点を含むか」に変える</h2>
+<p>多角形は辺だけでなく内部も含む集合として扱います。ミンコフスキー差は、片方からもう片方の<strong>あらゆる点の差</strong>を集めた集合です。集合の差し引きで要素を除去する操作ではありません。</p>
+<div class="equation"><math display="block"><mrow><mi>C</mi><mo>=</mo><mi>A</mi><mo>−</mo><mi>B</mi><mo>=</mo><mo>{</mo><mi>a</mi><mo>−</mo><mi>b</mi><mo>∣</mo><mi>a</mi><mo>∈</mo><mi>A</mi><mo>,</mo><mi>b</mi><mo>∈</mo><mi>B</mi><mo>}</mo></mrow></math></div>
+<p>共通点があれば、その点どうしを引くとゼロになります。逆に、差がゼロになる点の組があれば、その 2 点は同じ位置です。したがって、次の同値が成り立ちます。</p>
+<div class="equation"><math display="block"><mrow><mi>A</mi><mo>∩</mo><mi>B</mi><mo>≠</mo><mo>∅</mo><mo>⟺</mo><mn>0</mn><mo>∈</mo><mi>C</mi></mrow></math></div>
+<p>凸集合のミンコフスキー差も凸です。頂点だけを考える場合は、全頂点対の差をそのまま集合にするのではなく、<strong>それらの凸包</strong>が差集合になります。GJK はこの全体を構築しません。</p>
+<p>GJK が保持するシンプレックスは、差集合内の 1 点、線分、または三角形です。それが原点を含めば、差集合も必ず原点を含みます。一方、シンプレックスが原点を含まないだけでは分離を証明できません。まだ選んでいない差集合の部分が、原点まで延びている可能性があるからです。</p>
+<p class="summary">交差の証拠は小さな内側の図形で足ります。分離の証拠には、差集合全体の極値を使います。</p>
+</section>
+<section id="support"><h2>SAT は候補軸を列挙し、GJK は必要な方向の極値を得ます</h2>
+<h3>SAT の候補が「両方の多角形の辺法線」になる理由</h3>
+<p>方向 <math><mrow><mi>d</mi></mrow></math> への射影は点ごとの内積で求め、その最小値と最大値の間を区間にします。2 区間が離れていれば、その方向は分離軸です。閉集合の交差では、区間端の一致は接触です。</p>
+<div class="equation"><math display="block"><mrow><msub><mi>max</mi><mrow><mi>a</mi><mo>∈</mo><mi>A</mi></mrow></msub><mrow><mi>a</mi><mo>⋅</mo><mi>d</mi></mrow><mo>&lt;</mo><msub><mi>min</mi><mrow><mi>b</mi><mo>∈</mo><mi>B</mi></mrow></msub><mrow><mi>b</mi><mo>⋅</mo><mi>d</mi></mrow></mrow></math></div><p>または、両者を交換した不等式が成り立てば分離です。</p>
+<p>面積を持つ 2D 凸多角形では、差集合の辺方向は元の両多角形の辺方向から現れます。差集合の外に原点があるなら、少なくとも 1 本の辺の内側半平面の条件を原点が破ります。その辺の法線で分離を検出できます。したがって、任意角度を無限に調べず、両多角形の辺法線だけで十分です。</p>
+<p>頂点数をそれぞれ <math><mrow><mi>m</mi></mrow></math>、<math><mrow><mi>n</mi></mrow></math> とすると、素朴な候補数は最大 <math><mrow><mi>m</mi><mo>+</mo><mi>n</mi></mrow></math> です。平行な辺は同じ軸にまとめられます。最初の分離軸が見つかれば即終了できますが、<strong>交差を確定するには、残した候補をすべて通す</strong>必要があります。ここでの「頂点数に比例」は候補軸の数です。各軸で全頂点を射影すれば、総内積数は最悪 <math><mrow><mi>O</mi><mo>(</mo><msup><mrow><mo>(</mo><mi>m</mi><mo>+</mo><mi>n</mi><mo>)</mo></mrow><mn>2</mn></msup><mo>)</mo></mrow></math> になります。これは SAT のあらゆる実装の下界ではありません。</p>
+<h3>サポート写像は「方向を与えると、最も先にある点を返す」操作です</h3>
+<div class="equation"><math display="block"><mrow><msub><mi>s</mi><mi>A</mi></msub><mo>(</mo><mi>d</mi><mo>)</mo><mo>∈</mo><msub><mi>argmax</mi><mrow><mi>a</mi><mo>∈</mo><mi>A</mi></mrow></msub><mrow><mi>a</mi><mo>⋅</mo><mi>d</mi></mrow></mrow></math></div>
+<p>差を最大にするには、片方を最大、もう片方を最小にすればよいので、差集合のサポート点は次のように得られます。</p>
+<div class="equation"><math display="block"><mrow><msub><mi>s</mi><mi>C</mi></msub><mo>(</mo><mi>d</mi><mo>)</mo><mo>=</mo><msub><mi>s</mi><mi>A</mi></msub><mo>(</mo><mi>d</mi><mo>)</mo><mo>−</mo><msub><mi>s</mi><mi>B</mi></msub><mo>(</mo><mo>−</mo><mi>d</mi><mo>)</mo></mrow></math></div>
+<p><math><mrow><mi>A</mi></mrow></math> では <math><mrow><mi>d</mi></mrow></math> 方向、<math><mrow><mi>B</mi></mrow></math> では逆方向の極値を選びます。同率の頂点はどれでも極値ですが、実装では「最初の頂点」などに固定すると挙動を再現しやすくなります。原点からの距離が最大の頂点を選ぶのではありません。</p>
+<p>頂点配列の単純走査なら 1 回の問い合わせは <math><mrow><mi>m</mi><mo>+</mo><mi>n</mi></mrow></math> 回の頂点内積です。隣接情報を使う山登りや前フレームの極値の再利用で軽くできる場合もありますが、常に定数時間とはいえません。球やカプセルなど、極値が式で得られる形状にも同じ GJK の枠組みを使えます。</p>
+<h3>なぜ 1 点の極値で差集合全体を排除できるのか</h3>
+<p>いま選んだシンプレックスの原点への最近点を <math><mrow><mi>q</mi></mrow></math> とし、探索方向をその反対へ向けます。以下では方向を単位ベクトルにします。</p>
+<div class="equation"><math display="block"><mrow><mi>d</mi><mo>=</mo><mo>−</mo><mfrac><mi>q</mi><mrow><mo>‖</mo><mi>q</mi><mo>‖</mo></mrow></mfrac><mo>,</mo><mi>q</mi><mo>≠</mo><mn>0</mn></mrow></math></div>
+<p>この方向のサポート点を <math><mrow><mi>p</mi></mrow></math> とすると、差集合内のすべての点は、その点より手前にあります。</p>
+<div class="equation"><math display="block"><mrow><mi>x</mi><mo>⋅</mo><mi>d</mi><mo>≤</mo><mi>p</mi><mo>⋅</mo><mi>d</mi><mo>&lt;</mo><mn>0</mn><mo>(</mo><mi>x</mi><mo>∈</mo><mi>C</mi><mo>)</mo></mrow></math></div>
+<p>最大値でさえ負なら、差集合は原点を通る直線の負側だけにあり、原点を含めません。最大値がゼロのときは<strong>分離とは断定できません</strong>。原点が境界上にあるかもしれないので、点を追加して調べます。</p>
+</section>
+<section id="simplex"><h2>原点のボロノイ領域を選び、点・辺・三角形を更新する</h2>
+<p>ボロノイ領域とは、どの頂点・辺・内部が最近になるかで空間を分けた領域です。GJK では「原点が、いまのシンプレックスのどの領域にあるか」を調べ、最近点を作る部分だけを残します。探索方向を固定せず、その最近点から原点へ向け直すことが要点です。</p>
+<figure class="compact"><svg viewBox="0 0 400 310" role="img" aria-label="線分のボロノイ領域と原点への最近点"><rect x="20" y="65" width="80" height="205" fill="#f4f2f7"/><rect x="100" y="65" width="200" height="205" fill="#edf5f3"/><rect x="300" y="65" width="80" height="205" fill="#f4f2f7"/><text x="20" y="34" class="" text-anchor="start">線分のボロノイ領域</text><text x="60" y="90" class="" text-anchor="middle">u 側</text><text x="200" y="90" class="" text-anchor="middle">辺の領域</text><text x="340" y="90" class="" text-anchor="middle">v 側</text><line x1="100.000" y1="105.000" x2="100.000" y2="265.000" class="guide"/><line x1="300.000" y1="105.000" x2="300.000" y2="265.000" class="guide"/><line x1="100.000" y1="155.000" x2="300.000" y2="155.000" class="simplex"/><line x1="200.000" y1="210.000" x2="200.000" y2="155.000" class="toward"/><circle cx="100" cy="155" r="4" class="vertex"/><text x="100" y="140" class="" text-anchor="middle">u</text><circle cx="300" cy="155" r="4" class="vertex"/><text x="300" y="140" class="" text-anchor="middle">v</text><rect x="195" y="150" width="10" height="10" class="nearest"/><text x="214" y="143" class="" text-anchor="start">最近点 q</text><circle cx="200" cy="210" r="5" class="origin"/><text x="214" y="230" class="" text-anchor="start">原点</text><text x="20" y="297" class="" text-anchor="start">太線：線分　破線：探索方向</text></svg><figcaption>原点が辺の領域にあるとき、最近点は線分への垂足です。</figcaption></figure>
+<h3>線分：射影係数を区間内に制限する</h3>
+<p>線分の端点を <math><mrow><mi>u</mi></mrow></math>、<math><mrow><mi>v</mi></mrow></math> として、次の係数を求めます。分母がゼロになる重複点は、先に 1 点へ縮めます。</p>
+<div class="equation"><math display="block"><mrow><mi>e</mi><mo>=</mo><mi>v</mi><mo>−</mo><mi>u</mi><mo>,</mo><mi>t</mi><mo>=</mo><mfrac><mrow><mo>−</mo><mi>u</mi><mo>⋅</mo><mi>e</mi></mrow><mrow><mi>e</mi><mo>⋅</mo><mi>e</mi></mrow></mfrac></mrow></math></div><div class="equation"><math display="block"><mrow><mi>q</mi><mo>=</mo><mi>u</mi><mo>+</mo><mi>clamp</mi><mo>(</mo><mi>t</mi><mo>,</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>)</mo><mi>e</mi></mrow></math></div>
+<ul><li>係数が 0 以下なら、原点は端点 <math><mrow><mi>u</mi></mrow></math> の領域です。<math><mrow><mi>u</mi></mrow></math> だけを残します。</li><li>係数が 1 以上なら、端点 <math><mrow><mi>v</mi></mrow></math> だけを残します。</li><li>その間なら、線分を残し、垂足を <math><mrow><mi>q</mi></mrow></math> とします。次の方向は線分に垂直になります。</li></ul>
+<p><math><mrow><mi>q</mi><mo>=</mo><mn>0</mn></mrow></math> なら原点が端点上または線分上にあるので、厳密演算では交差が確定します。ゼロ方向を無理に正規化したり、適当な垂線で探索を続けたりする必要はありません。</p>
+<h3>三角形：内部判定の後、外側なら全 3 辺の最近点を比較する</h3>
+<div class="panels three"><figure><svg viewBox="0 0 400 310" role="img" aria-label="頂点の領域：u を残す"><text x="20" y="35" class="" text-anchor="start">頂点の領域：u を残す</text><polygon class="candidate" points="115.000,200.000 220.000,200.000 115.000,95.000"/><circle cx="115.0" cy="200.0" r="8" class="vertex"/><text x="97.0" y="226.0" class="" text-anchor="start">u</text><text x="232.0" y="226.0" class="" text-anchor="start">v</text><text x="127.0" y="83.0" class="" text-anchor="start">w</text><line x1="80.000" y1="235.000" x2="115.000" y2="200.000" class="toward"/><rect x="110.0" y="195.0" width="10" height="10" class="nearest"/><text x="127.0" y="185.0" class="" text-anchor="start">最近点 q</text><circle cx="80.0" cy="235.0" r="5" class="origin"/><text x="92.0" y="220.0" class="" text-anchor="start">原点</text><text x="20" y="293" class="" text-anchor="start">破線の輪郭：縮約前の三角形</text></svg><figcaption>最近点が頂点なら 1 点に縮めます。</figcaption></figure><figure><svg viewBox="0 0 400 310" role="img" aria-label="辺の領域：uv を残す"><text x="20" y="35" class="" text-anchor="start">辺の領域：uv を残す</text><polygon class="candidate" points="80.000,188.333 266.667,188.333 173.333,95.000"/><line x1="80.000" y1="188.333" x2="266.667" y2="188.333" class="simplex"/><text x="62.0" y="214.33333333333334" class="" text-anchor="start">u</text><text x="278.66666666666663" y="214.33333333333334" class="" text-anchor="start">v</text><text x="185.33333333333331" y="83.0" class="" text-anchor="start">w</text><line x1="173.333" y1="235.000" x2="173.333" y2="188.333" class="toward"/><rect x="168.33333333333331" y="183.33333333333334" width="10" height="10" class="nearest"/><text x="185.33333333333331" y="173.33333333333334" class="" text-anchor="start">最近点 q</text><circle cx="173.33333333333331" cy="235.0" r="5" class="origin"/><text x="185.33333333333331" y="220.0" class="" text-anchor="start">原点</text><text x="20" y="293" class="" text-anchor="start">破線の輪郭：縮約前の三角形</text></svg><figcaption>最近点が辺上ならその辺を残します。</figcaption></figure><figure><svg viewBox="0 0 400 310" role="img" aria-label="内部：原点を含む"><text x="20" y="35" class="" text-anchor="start">内部：原点を含む</text><polygon class="candidate" points="80.000,235.000 220.000,235.000 150.000,95.000"/><text x="62.0" y="261.0" class="" text-anchor="start">u</text><text x="232.0" y="261.0" class="" text-anchor="start">v</text><text x="162.0" y="83.0" class="" text-anchor="start">w</text><circle cx="150.0" cy="200.0" r="5" class="origin"/><text x="162.0" y="185.0" class="" text-anchor="start">原点 = 最近点</text><text x="20" y="293" class="" text-anchor="start">破線の輪郭：縮約前の三角形</text></svg><figcaption>境界も含めて交差が確定します。</figcaption></figure></div>
+<p>三角形には 3 頂点、3 辺、内部の計 7 領域があります。向き付き面積が非ゼロなら、各有向辺に対する原点の外積の符号を調べます。符号がすべて非負、またはすべて非正なら、原点は三角形の内部か境界にあります。</p>
+<div class="equation"><math display="block"><mrow><msub><mi>h</mi><mi>uv</mi></msub><mo>=</mo><mo>(</mo><mi>v</mi><mo>−</mo><mi>u</mi><mo>)</mo><mo>×</mo><mo>(</mo><mo>−</mo><mi>u</mi><mo>)</mo><mo>=</mo><mi>u</mi><mo>×</mo><mi>v</mi></mrow></math></div><p>同様に残り 2 辺も計算します。2D の外積は向き付き面積を表すスカラーです。</p>
+<p>外側なら、境界上に最近点があります。<strong>3 辺それぞれで線分の最近点を計算し、原点までの距離が最小の候補を選ぶ</strong>と、頂点領域も辺領域も同じ手順で処理できます。隣り合う 2 辺の候補が同じ端点に制限された場合は、その頂点の領域に当たります。保持する頂点は最大 2 個になり、新しいサポート点を足しても最大 3 個です。</p>
+<p>よくある高速版は、新しい頂点を中心とした内積・三重積の符号分岐で同じ領域を直接選びます。この資料の実装は、点の追加順に依存しない全 3 辺比較を使います。前提を確認せず「最新点と反対側の辺は検査不要」と省略するより、縮退時の挙動を追いやすいためです。</p>
+<p>3 点が厳密に共線なら、面積で割ってはいけません。三角形の内部判定を飛ばして同じ 3 辺比較へ進みます。3 本の線分の和集合はその共線凸包を覆うので、最も近い候補に縮約できます。ほぼ共線の場合は、浮動小数点の符号を信じず「判定保留」にする方針も必要です。</p>
+<h3>この更新で探索を進められる理由</h3>
+<p>最近点の性質から、シンプレックス上では原点へ向かう方向の射影が最近点の射影を越えません。新しい極値点の射影がそれを越えれば、最近点からその点へ少し進むことで距離を小さくできます。小さくできなければ現在の方向の最適性を調べる段階です。交差だけが目的なら、負のサポート値による分離証明を優先します。</p>
+<p>三角形を持つこと自体は、差集合全体の情報を得たという意味ではありません。2D では凸包内の点を最大 3 点の凸結合で表せるため、<strong>包含の証拠を保持する容量は 3 点で足りる</strong>のです。その証拠を見つけるまでに何点を問い合わせるかは、形状・初期方向・極値の選び方で変わります。</p>
+</section>
+<section id="safe"><h2>接触・共線・停滞を、単なる true / false に押し込めない</h2>
+<p>厳密な数学では、原点包含と厳密分離の 2 つです。浮動小数点実装では、確定できない停止を区別しなければなりません。以下の模型は <code>separated</code>、<code>hit-or-near</code>、<code>unknown</code> を返します。<code>hit-or-near</code> は接触の厳密証明ではなく、交差または距離許容差以内という運用上の結果です。</p>
+<div class="tablewrap"><table><thead><tr><th>状況</th><th>扱い</th><th>避ける処理</th></tr></thead><tbody>
+<tr><td>原点が頂点・線分上</td><td>最近距離ゼロなら交差です。</td><td>ゼロ方向の正規化</td></tr>
+<tr><td>サポート値がゼロ</td><td>接触の可能性を残し、シンプレックスを更新します。</td><td>ゼロを分離扱い</td></tr>
+<tr><td>重複点・厳密共線</td><td>ゼロ長辺を点へ、共線三角形を辺へ縮約します。</td><td>ゼロ面積やゼロ長による除算</td></tr>
+<tr><td>ほぼ共線</td><td>面積を辺長と長さ許容差で比較し、保留します。</td><td>向きの微小誤差から内部を断定</td></tr>
+<tr><td>同じサポート頂点対が再出現</td><td>保留して終了します。頂点対 ID を記録します。</td><td>停滞を分離と決めつける</td></tr>
+<tr><td>改善不足・反復上限</td><td>保留します。上限は安全弁であって幾何の証明ではありません。</td><td>無限ループ、上限到達時の false</td></tr>
+<tr><td>空・非有限・範囲外の入力</td><td>入力エラー相当の保留です。</td><td>衝突なしとして通す</td></tr>
+</tbody></table></div>
+<h3>許容差は長さとして定め、結果の意味も決めます</h3>
+<p>探索方向を単位化すると、サポート値も長さの単位になります。許容差を <math><mrow><mi>ε</mi></mrow></math> として、最近距離が <math><mrow><mi>ε</mi></mrow></math> 以下なら近接扱い、サポート値が <math><mrow><mo>−</mo><mi>ε</mi></mrow></math> より小さければ許容差を越えた分離、とします。面積の判定は <math><mrow><mi>ε</mi><mi>L</mi></mrow></math> と比較します。<math><mrow><mi>L</mi></mrow></math> は三角形の最長辺長です。長さと長さの二乗を、同じ数値のしきい値で比較しないことが重要です。</p>
+<p>例えば単位正方形どうしの隙間が <math><mrow><mn>0.000001</mn></mrow></math> の場合、許容差 <math><mrow><mn>0.00001</mn></mrow></math> は隙間を近接扱いにします。接触だけを交差としたい要求とは意味が異なります。内部の重なりだけを求める用途では、原点が差集合の境界か内部かを区別する追加判定が必要です。シンプレックスの辺上に原点があるだけでは、差集合の境界上とは限りません。</p>
+<p>大きな世界座標は両形状を共通の局所原点へ移し、共通の尺度で正規化してから扱うと丸め誤差を抑えられます。それでも、単に許容差をゼロにするだけでは厳密演算になりません。厳密な接触区別が必要なら、適応精度の幾何述語や整数・有理数による再判定などを用意します。</p>
+<h3>実行できる Node.js の教材実装</h3>
+<p>次のコードが実測に使った GJK 本体です。入力は凸集合を生成する点配列です。GJK 部分は頂点の周回順を要求しません。既定の許容差は <math><mrow><mn>0.000000001</mn></mrow></math>、反復上限は 64、初期方向は右向きです。同率の極値では最初の頂点を選びます。<code>tieLast</code> と <code>progress</code> は同点方針と改善不足の停止を切り替える検証用オプションです。</p>
+<p class="note">これは境界分岐を読むための小さな模型であり、任意の倍精度入力に対する数値頑健性を保証する実装ではありません。実測は中程度の座標で行いました。各座標の絶対値が 100 万を超える入力は拒否しますが、その範囲内の全スケールの正しさを保証するものでもありません。厳密述語・変換誤差の評価・本番の距離証明は省略しています。</p>
+<pre><code>// 教材用、閉集合の接触を含む。浮動小数点の厳密述語ではない。
+const dot = (a,b) =&gt; a[0]*b[0]+a[1]*b[1];
+const sub = (a,b) =&gt; [a[0]-b[0],a[1]-b[1]];
+const cross = (a,b) =&gt; a[0]*b[1]-a[1]*b[0];
+const norm = a =&gt; Math.hypot(...a);
+function support(A,B,d,stat,tieLast=false) {
+  function best(P,dir) {
+    let k=0, v=-Infinity;
+    for(let i=0;i&lt;P.length;i++) {
+      const x=dot(P[i],dir); stat.dots++;
+      if(x&gt;v || (tieLast &amp;&amp; x===v)) { v=x; k=i; }
+    }
+    return k;
+  }
+  stat.calls++;
+  const i=best(A,d), j=best(B,[-d[0],-d[1]]);
+  return {w:sub(A[i],B[j]),id:i+&#x27;,&#x27;+j};
+}
+function edge(U,V) {
+  const e=sub(V.w,U.w), z=dot(e,e);
+  const t=z===0 ? 0 : Math.max(0,Math.min(1,-dot(U.w,e)/z));
+  return {S:t===0?[U]:t===1?[V]:[U,V],
+    q:[U.w[0]+t*e[0],U.w[1]+t*e[1]]};
+}
+function reduce(S,eps) {
+  if(S.length===1) return {S,q:S[0].w};
+  if(S.length===2) return edge(...S);
+  const [a,b,c]=S.map(v=&gt;v.w);
+  const area=cross(sub(b,a),sub(c,a));
+  const L=Math.max(norm(sub(b,a)),norm(sub(c,b)),norm(sub(a,c)));
+  // 非ゼロだが極薄の三角形は、内外の判定を保留する。
+  if(area!==0 &amp;&amp; Math.abs(area)&lt;=eps*L) return {uncertain:true};
+  const h=[cross(a,b),cross(b,c),cross(c,a)];
+  if(area!==0 &amp;&amp; (h.every(v=&gt;v&gt;=0)||h.every(v=&gt;v&lt;=0)))
+    return {S,q:[0,0]};
+  // 外側、または厳密共線: 3辺の最近点を比較する。
+  return [[0,1],[1,2],[2,0]].map(([i,j])=&gt;edge(S[i],S[j]))
+    .reduce((u,v)=&gt;norm(u.q)&lt;=norm(v.q)?u:v);
+}
+function gjk(A,B,{eps=1e-9,maxIter=64,tieLast=false,progress=true}={}) {
+  const stat={calls:0,dots:0}, trace=[];
+  const out=(status,reason)=&gt;({status,reason,...stat,trace});
+  if(!Number.isFinite(eps)||eps&lt;0||!Number.isInteger(maxIter)||maxIter&lt;0||
+    !A.length||!B.length||[...A,...B].some(p=&gt;p.length!==2||!p.every(x=&gt;Number.isFinite(x)&amp;&amp;Math.abs(x)&lt;=1e6)))
+    return out(&#x27;unknown&#x27;,&#x27;invalid input&#x27;);
+  let S=[support(A,B,[1,0],stat,tieLast)], old=Infinity;
+  const seen=new Set([S[0].id]);
+  for(let k=0;k&lt;maxIter;k++) {
+    const R=reduce(S,eps);
+    if(R.uncertain) return out(&#x27;unknown&#x27;,&#x27;thin triangle&#x27;);
+    S=R.S; const q=R.q, r=norm(q);
+    trace.push({S:S.map(v=&gt;v.w),q,r});
+    if(!Number.isFinite(r)) return out(&#x27;unknown&#x27;,&#x27;overflow&#x27;);
+    if(r&lt;=eps) return out(&#x27;hit-or-near&#x27;,&#x27;simplex distance&#x27;);
+    const d=[-q[0]/r,-q[1]/r];
+    const p=support(A,B,d,stat,tieLast);
+    const h=dot(p.w,d);
+    if(!Number.isFinite(h)) return out(&#x27;unknown&#x27;,&#x27;overflow&#x27;);
+    if(h &lt; -eps) return out(&#x27;separated&#x27;,&#x27;support halfspace&#x27;);
+    if(seen.has(p.id)) return out(&#x27;unknown&#x27;,&#x27;duplicate&#x27;);
+    if(progress &amp;&amp; old-r&lt;=eps) return out(&#x27;unknown&#x27;,&#x27;no progress&#x27;);
+    seen.add(p.id); old=r; S.push(p);
+  }
+  return out(&#x27;unknown&#x27;,&#x27;iteration cap&#x27;);
+}
+// 例: gjk(A, B, {eps: 1e-9, maxIter: 64})
+</code></pre>
+<p><code>unknown</code> を受け取った呼び出し側は、面積を持つ凸多角形なら、数値方針を合わせた SAT で再判定するなどの経路へ進めます。厳密な閉集合交差の再判定と、許容距離以内という近接判定は別の仕様です。各 SAT 軸の区間を一律に広げる方法も、ユークリッド距離しきい値とは一般に同じになりません。点・線分まで入力に含めるなら、それ専用の幾何判定も必要です。</p>
+</section>
+<section id="measurement"><h2>実測：減るのは軸の列挙であり、頂点走査が消えるとは限りません</h2>
+<p>Node.js v26.7.0 で、ここに掲載した自作 GJK と、各辺法線に全頂点を射影する自作 SAT を実行しました。時間ではなく、<strong>実際に数えた頂点内積の回数</strong>を比較します。ループ内の最近点計算や方向の内積は含みません。したがって、この表は処理時間の倍率ではありません。</p>
+<p>両方の頂点数を同じにした半径 1 の正多角形を使い、片方を横 0.37、縦 0.21 だけ動かした重なりです。SAT は平行軸の重複排除や射影の再利用をせず、GJK のサポート写像も全頂点を走査します。</p>
+<div class="tablewrap"><table><thead><tr><th>片方の頂点数</th><th>SAT 検査軸</th><th>SAT 頂点内積</th><th>GJK 問い合わせ</th><th>GJK 頂点内積</th></tr></thead><tbody><tr><td>8</td><td>16</td><td>256</td><td>3</td><td>48</td></tr><tr><td>32</td><td>64</td><td>4,096</td><td>3</td><td>192</td></tr><tr><td>128</td><td>256</td><td>65,536</td><td>3</td><td>768</td></tr><tr><td>512</td><td>1,024</td><td>1,048,576</td><td>3</td><td>3,072</td></tr></tbody></table></div>
+<p>この配置では GJK はすべて 3 回で原点包含に到達しました。頂点数を 4 倍にすると SAT の頂点内積は 16 倍、GJK は 4 倍です。前者は「軸数 × 頂点数」、後者は「問い合わせ数 × 頂点数」が効いています。</p>
+<p>一方、横移動を 4、縦移動を 0.21 にした分離配置では、すべての頂点数で SAT は最初の 1 軸で終了し、GJK は 2 回の問い合わせを使いました。512 頂点なら、それぞれ 1,024 回と 2,048 回の頂点内積です。離れている場合や候補軸が少ない場合、SAT が有利になることも確認できます。</p>
+<h3>接触をまたぐ具体例</h3>
+<p>最初の図の正方形は一辺 2 です。横移動だけを変えると、次の結果になります。ここでも <code>hit-or-near</code> と厳密な交差は別に表示します。</p>
+<div class="tablewrap"><table><thead><tr><th>横移動</th><th>厳密な関係</th><th>許容差 10⁻⁹</th><th>許容差 10⁻⁵</th></tr></thead><tbody><tr><td>1.5</td><td>内部で重なる</td><td>hit-or-near</td><td>hit-or-near</td></tr><tr><td>2</td><td>辺で接触する</td><td>hit-or-near</td><td>hit-or-near</td></tr><tr><td>2.000001</td><td>微小な隙間がある</td><td>separated</td><td>hit-or-near</td></tr><tr><td>4</td><td>離れている</td><td>separated</td><td>separated</td></tr></tbody></table></div>
+<p>横移動 1.5 の例では、初回の右向きサポートは <math><mrow><mo>(</mo><mn>0.5</mn><mo>,</mo><mn>0</mn><mo>)</mo></mrow></math> です。原点へ向けた次の問い合わせは <math><mrow><mo>(</mo><mo>−</mo><mn>3.5</mn><mo>,</mo><mn>0</mn><mo>)</mo></mrow></math> を返します。その線分が原点を通るため、2 回で交差が確定します。三角形まで育つ前に終わる例です。横移動 2 では初回のサポート点が原点そのものになり、1 回で終わります。</p>
+<h3>独立した参照判定との照合</h3>
+<p>固定シードの整数点から作った凸包 1,200 組について、全頂点対の差を列挙し、その凸包に原点が入るかを外積符号で調べる参照器を用意しました。これは GJK の探索も SAT の候補軸列挙も使いません。SAT は 1,200 組で一致しました。</p>
+<p>GJK は形状の交換、頂点の逆順、同点時の先頭／末尾選択、改善不足停止の有効／無効を組み合わせて 14,400 回実行し、この試験では不一致も保留も 0 件、サポート問い合わせの最大は 6 回でした。辺・頂点の接触、点どうし、線分交差、共線の重なりと分離、重複頂点も別途照合しました。これは模型の有限試験結果であって、最悪反復数や全浮動小数点入力の保証ではありません。</p>
+<h3>SAT と GJK を選ぶ基準</h3>
+<div class="tablewrap"><table><thead><tr><th>判断軸</th><th>SAT が合う場面</th><th>GJK が合う場面</th></tr></thead><tbody>
+<tr><td>形状とデータ</td><td>辺が少なく、辺法線を直接得られる凸多角形</td><td>高速なサポート写像を共通インターフェースにできる凸形状</td></tr>
+<tr><td>欲しい結果</td><td>交差と、区間の重なりから得る貫通方向の候補</td><td>交差や距離、最近点の組。距離には収束判定と重み保存を追加</td></tr>
+<tr><td>繰り返し判定</td><td>前回の分離軸を最初に試せる</td><td>前回の極値・シンプレックスを再利用できる</td></tr>
+<tr><td>実装上の負担</td><td>候補が明快。接触の不等号を揃えやすい</td><td>縮約と数値的停止の設計が必要。保留経路を用意する</td></tr>
+</tbody></table></div>
+<p>GJK の交差判定だけでは貫通深さや接触面は求まりません。EPA や別の接触生成処理が必要です。SAT の最小軸を使う場合も、包含時の区間処理や接触点のクリッピングは別に設計します。非凸形状にそのまま適用すると、サポート写像は凸包を見てしまいます。どちらの手法も今回の交差対象は凸集合です。</p>
+<p class="summary">辺が少ない多角形なら SAT の明快さを、多種の凸形状や距離へ拡張するなら GJK の共通化を優先します。どちらも、接触の定義と保留時の処理を先に決めて選びます。</p>
+</section>
+<section id="references"><h2>出典と再現条件</h2>
+<ul><li><a href="https://github.com/erincatto/box2d/blob/v3.1.1/src/distance.c">Box2D v3.1.1 の距離計算ソース</a>：<code>b2FindSupport</code> の極値走査、<code>b2SolveSimplex2</code>・<code>b2SolveSimplex3</code> の領域判定、重複サポートによる循環回避を参照しました。本資料とは差の向きや返却仕様が異なります。</li><li><a href="https://box2d.org/files/ErinCatto_GJK_GDC2010.pdf">Erin Catto「Computing Distance using GJK」</a>：Box2D ソースから案内されている技術資料です。</li></ul>
+<p class="small">実測環境は Node.js v26.7.0 です。頂点内積の回数を数える決定論的測定で、商用エンジンや Box2D 本体のベンチマークではありません。正多角形の頂点角度は等間隔、初期方向は横正方向です。乱数は 32 bit 線形合同法、シードは <code>0x12345678</code>、係数は <code>1664525</code> と <code>1013904223</code> です。各形状は座標 −20 から 20 の整数点 10 個の凸包、片方の移動は各軸 −40 から 40 の整数です。退化集合の参照判定は点・線分を個別に扱いました。図は同じ幾何計算で得た点と最近点から生成しています。</p>
+</section></main></body></html>

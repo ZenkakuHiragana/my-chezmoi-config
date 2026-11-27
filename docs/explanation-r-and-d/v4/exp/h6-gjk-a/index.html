@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GJK はなぜ全部の辺を調べずに済むのか ― SAT との比較、縮退ケース、安全な実装</title>
+<style>
+  :root {
+    --fg: #1f2328; --muted: #5b636e; --bg: #fbfbfa; --card: #ffffff; --line: #d9dde3;
+    --accent: #1f6feb; --a: #2f6fdf; --b: #e07b1f; --ok: #1a7f37; --ng: #cf222e; --warn: #9a6700;
+    --code-bg: #f3f4f6;
+  }
+  * { box-sizing: border-box; }
+  html { font-size: 16px; }
+  body {
+    margin: 0; color: var(--fg); background: var(--bg);
+    font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+    line-height: 1.85; letter-spacing: 0.01em;
+  }
+  header { background: #13253f; color: #f2f5f9; padding: 2.4rem 1.2rem 2rem; }
+  header .inner, main { max-width: 980px; margin: 0 auto; }
+  header h1 { margin: 0 0 .6rem; font-size: 1.7rem; line-height: 1.45; }
+  header p { margin: .2rem 0; color: #c9d4e3; }
+  main { padding: 1rem 1.2rem 4rem; }
+  nav.toc { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .8rem 1.2rem; margin: 1.5rem 0; }
+  nav.toc ol { margin: .3rem 0; padding-left: 1.4rem; }
+  nav.toc a { color: var(--accent); text-decoration: none; }
+  h2 { margin-top: 3rem; padding-bottom: .3rem; border-bottom: 2px solid var(--line); font-size: 1.4rem; }
+  h3 { margin-top: 2rem; font-size: 1.15rem; }
+  p, li { max-width: 52rem; }
+  code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--code-bg); padding: .05em .35em; border-radius: 4px; font-size: .92em; }
+  pre { background: #0f1722; color: #e6edf3; padding: 1rem; border-radius: 8px; overflow-x: auto; line-height: 1.55; font-size: .86rem; }
+  pre code { background: none; padding: 0; color: inherit; }
+  .summary { background: #eef5ff; border: 1px solid #c4dbff; border-radius: 10px; padding: 1rem 1.3rem; }
+  .note { background: #fff8e6; border-left: 4px solid #e3b341; padding: .7rem 1rem; border-radius: 4px; margin: 1rem 0; }
+  .key { background: #eefbf1; border-left: 4px solid #3fb950; padding: .7rem 1rem; border-radius: 4px; margin: 1rem 0; }
+  .math { font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; font-size: 1.05em; }
+  .eq { display: block; text-align: center; margin: .8rem 0; font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; font-size: 1.1em; }
+  table { border-collapse: collapse; margin: 1rem 0; font-size: .9rem; background: var(--card); }
+  th, td { border: 1px solid var(--line); padding: .35rem .6rem; text-align: right; vertical-align: top; }
+  th { background: #f0f2f5; text-align: center; }
+  td.l, th.l { text-align: left; }
+  .tablewrap { overflow-x: auto; }
+  .good { color: var(--ok); font-weight: 600; }
+  .bad { color: var(--ng); font-weight: 600; }
+  .warnc { color: var(--warn); font-weight: 600; }
+  figure { margin: 1.4rem 0; }
+  figcaption { color: var(--muted); font-size: .9rem; margin-top: .3rem; }
+  svg text { font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif; }
+  .demo { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; }
+  .demo .canvases { display: flex; flex-wrap: wrap; gap: 12px; }
+  .demo canvas { border: 1px solid var(--line); border-radius: 6px; background: #fff; touch-action: none; max-width: 100%; }
+  .demo .controls { margin: .7rem 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .demo button, .demo select { font: inherit; font-size: .9rem; padding: .25rem .7rem; border-radius: 6px; border: 1px solid #b8c0cc; background: #f6f8fa; cursor: pointer; }
+  .demo button:hover { background: #eaeef2; }
+  .demo .status { font-size: .92rem; background: #f6f8fa; border-radius: 6px; padding: .6rem .8rem; min-height: 4.5rem; }
+  .demo .steptext { font-size: .95rem; margin-top: .5rem; min-height: 3.2rem; }
+  .cap { font-size: .85rem; color: var(--muted); }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .8rem 1rem; }
+  .card h4 { margin: .2rem 0 .4rem; }
+  footer { color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 3rem; }
+</style>
+</head>
+<body>
+<header>
+  <div class="inner">
+    <h1>GJK はなぜ「全部の辺」を調べずに交差判定できるのか</h1>
+    <p>2D 凸多角形の交差判定について、分離軸定理（SAT）と GJK を、サポート写像、ボロノイ領域による更新規則、縮退ケース、実測結果の順に見ていきます。</p>
+    <p>実測環境: Node.js v26.7.0 / win32 ・ 実装と計測スクリプトは同じフォルダの <code>src/</code> にあります</p>
+  </div>
+</header>
+<main>
+
+<div class="summary">
+  <p><strong>要点（先に結論）</strong></p>
+  <ul>
+    <li>SAT は、<em>前もって決まっている</em>候補軸（両多角形の辺法線、計 n+m 本）を一本ずつ検査します。「分離している」ことは 1 本見つければ示せますが、「重なっている」と言うには<em>すべての候補</em>で分離していないことを確かめる必要があります。素朴に実装すると、各軸で全頂点を射影するので O((n+m)²) になります。</li>
+    <li>GJK は、問いを「ミンコフスキー差 A − B が原点を含むか」に置き換えます。答えにはどちらの場合も<em>小さな証拠</em>があります。重なっている場合は「原点を囲む A − B 上の 3 点（三角形）」、分離している場合は「1 本の方向 d」です。2D ではカラテオドリの定理によって 3 点で足りることが保証されています。</li>
+    <li>GJK はこの証拠を、サポート写像 <span class="math">s(d) = argmax<sub>p</sub> p·d</span>（指定した方向でいちばん遠い点）への問い合わせを繰り返して探します。1 回の問い合わせで全頂点の情報がひとつの極値点にまとまり、次の方向は直前の答えから適応的に決まります。今回の実測では、サポート呼び出しは 1 回の判定あたり 2〜3 回ほどで、頂点数にはほとんど依存しませんでした。</li>
+    <li>実測（正多角形 400 ペア、重なりあり）では、n = 1024 のとき 1 判定あたり GJK が約 20.8 µs、素朴な SAT が約 10,393 µs でした。一方 n = 3〜4 では SAT のほうが速く、箱や三角形のように頂点の少ない形なら SAT で十分です。</li>
+    <li>安全に実装するには、次の点を押さえます。(1) 接触を「交差」に含める閉集合の約束を一貫させる、(2) 原点が頂点上・辺上にある場合を明示的に扱う、(3) 前進条件で縮退（3 点が一直線）を防ぐ、(4) 三重積を使わず 2D の垂線で方向を作る、(5) NaN を検出し、反復に上限を設けて「判定不能」を返せるようにする。</li>
+  </ul>
+</div>
+
+<nav class="toc">
+  <strong>目次</strong>
+  <ol>
+    <li><a href="#setup">問題設定と約束ごと</a></li>
+    <li><a href="#sat">SAT の仕組みと、軸が頂点数に比例して増える理由</a></li>
+    <li><a href="#minkowski">ミンコフスキー差への変換</a></li>
+    <li><a href="#support">サポート写像：極値点の選び方</a></li>
+    <li><a href="#loop">GJK のループと「小さな証拠」</a></li>
+    <li><a href="#voronoi">線分・三角形シンプレックスの更新規則（ボロノイ領域）</a></li>
+    <li><a href="#degenerate">境界条件・縮退・無限ループ対策</a></li>
+    <li><a href="#code">安全な実装（全文）</a></li>
+    <li><a href="#demo">インタラクティブデモ</a></li>
+    <li><a href="#measure">実測結果</a></li>
+    <li><a href="#choose">SAT と GJK の使い分け</a></li>
+    <li><a href="#repro">再現方法と限界</a></li>
+  </ol>
+</nav>
+
+<h2 id="setup">1. 問題設定と約束ごと</h2>
+<p>凸多角形 A（頂点 n 個）と B（頂点 m 個）が与えられ、両者が共有点をもつかどうかを判定します。頂点は配列 <code>[[x, y], ...]</code> で表し、凸であることは前提とします（凸でない形は、凸な部品に分解してから使います）。</p>
+<p>最初に決めておくべきなのは、<strong>接触（境界だけが触れている状態）を「交差」とみなすかどうか</strong>です。本稿では多角形を境界を含む閉集合として扱い、<strong>接触も交差に含めます</strong>。この約束は SAT の比較 <code>maxA &lt; minB</code>（等号のときは分離ではない）と、GJK の分離条件 <code>dot(p, d) &lt; 0</code>（等号のときは分離ではない）の両方で一貫させる必要があります。後で示すとおり、ここを <code>&lt;= 0</code> にすると、同じ「接触」でも頂点どうしなら分離、辺と頂点なら交差、と結果がばらつきます。</p>
+
+<h2 id="sat">2. SAT の仕組みと、軸が頂点数に比例して増える理由</h2>
+<p>分離軸定理は「2 つの凸集合が交わらないことと、両者の射影が重ならない直線（分離軸）が存在することは同値」という定理です。2D の凸多角形の場合、分離軸の候補は<strong>両多角形の各辺の法線だけ</strong>に限ってかまいません。分離しているなら、両者の間にある最も「狭い」隙間は、どちらかの辺に平行な直線で区切れるからです。</p>
+<pre><code>for 各辺の法線 n（A の n 本 + B の m 本）:
+    A の全頂点を n に射影して [minA, maxA] を求める   … n 回の内積
+    B の全頂点を n に射影して [minB, maxB] を求める   … m 回の内積
+    if maxA &lt; minB or maxB &lt; minA: return 分離       … 早期終了
+return 交差</code></pre>
+<p>この手続きには非対称性があります。</p>
+<ul>
+  <li><strong>分離の証明は 1 本で済みます。</strong>分離軸がひとつ見つかった時点で終了できます。</li>
+  <li><strong>交差の証明には全候補が必要です。</strong>「どの候補でも射影が重なる」ことを示すには、n+m 本すべてを調べるしかありません。調べていない軸が 1 本でも残っていれば、形を少し変えるだけでちょうどその軸が分離軸になる例を作れるからです。</li>
+</ul>
+<p>候補は形の辺から<em>事前に</em>決まっていて、どの軸が効いてくるかを途中の結果から絞り込む仕組みがありません。そのため検査する軸の数は頂点数に比例し、各軸で全頂点を射影すると、重なっている場合は <span class="math">(n+m)</span> 本 × <span class="math">(n+m)</span> 回 = O((n+m)²) 回の内積が必要になります。実測でも、重なっている場合の内積回数はちょうど <span class="math">(n+m)²</span>（例: n = m = 1024 で 4,194,304 回）になりました。</p>
+<div class="note">公平のために補足します。2D に限れば、辺法線を角度順に並べ、各多角形の極値頂点を単調に進めていく（回転キャリパー的な）方法で SAT を O(n+m) にすることもできます。ただし実装は複雑になり、一般的なライブラリやチュートリアルのコードは上の素朴な形がほとんどです。本稿の計測もこの素朴な形で行っています。</div>
+
+<h2 id="minkowski">3. ミンコフスキー差への変換</h2>
+<p>A と B のミンコフスキー差を次のように定義します。</p>
+<span class="eq">A − B = { a − b | a ∈ A, b ∈ B }</span>
+<p>A と B が共有点 x をもつなら、x − x = 0 が A − B に入ります。逆に 0 ∈ A − B なら、a − b = 0 となる a = b が存在します。したがって次が成り立ちます。</p>
+<span class="eq">A ∩ B ≠ ∅　⇔　原点 0 ∈ A − B</span>
+<p>2 つの図形の関係を問う問題が、<strong>ひとつの凸図形が原点を含むか</strong>という問題に変わりました。凸集合どうしのミンコフスキー差は凸で、凸多角形どうしなら頂点数が高々 n+m の凸多角形になります。また、B を t だけ平行移動すると A − B は −t だけ平行移動します。つまり「B を動かす」ことは「原点を A − B に対して動かす」ことと同じです（下のデモで確かめられます）。</p>
+<p>ここで重要なのは、<strong>GJK は A − B を一度も明示的に構築しない</strong>という点です。n·m 個の差をすべて作って凸包を取ると O(nm log(nm)) かかり、本末転倒です。GJK が使うのは、次に述べるサポート写像を通じた「必要な方向の極値点だけ」です。</p>
+
+<h2 id="support">4. サポート写像：極値点の選び方</h2>
+<p>凸図形 P の方向 d に対するサポート写像（support mapping）を、d 方向にいちばん遠い点として定義します。</p>
+<span class="eq">s<sub>P</sub>(d) = argmax<sub>p ∈ P</sub> p · d</span>
+<p>凸多角形なら、最大値は必ずどこかの頂点で達成されるので、頂点を走査して内積が最大のものを返せば十分です。ミンコフスキー差のサポート点は、各図形のサポート点から作れます。</p>
+<span class="eq">s<sub>A−B</sub>(d) = s<sub>A</sub>(d) − s<sub>B</sub>(−d)</span>
+<p>理由は簡単で、<span class="math">(a − b)·d = a·d + b·(−d)</span> を最大化するには、a·d と b·(−d) をそれぞれ独立に最大化すればよいからです。1 回の問い合わせのコストは、A と B の頂点を 1 回ずつ走査する O(n+m) です。</p>
+<h3>サポート点が教えてくれること（分離の証拠）</h3>
+<p>p = s<sub>A−B</sub>(d) とすると、A − B のすべての点 q について <span class="math">q·d ≤ p·d</span> が成り立ちます。もし <span class="math">p·d &lt; 0</span> なら、A − B は半平面 <span class="math">{x | x·d &lt; 0}</span> に完全に収まり、原点（x·d = 0）は外にあります。これは、<strong>d が A と B の分離軸である</strong>という証拠そのものです。つまり GJK の分離判定は、「SAT の候補リストに頼らず、その場で見つけた方向で分離を示す」ことに相当します。</p>
+<h3>同点（タイ）の扱い</h3>
+<p>辺が d に垂直な場合、最大値をとる頂点が 2 つ以上あります。分離判定に使うのは最大値 <span class="math">p·d</span> だけなので、どれを返しても正しさには影響しません。ただし、同じ入力に対して常に同じ点を返す決定的な実装（本稿では「最初に見つかった最大」）にしておくと、デバッグと再現がしやすくなります。</p>
+<div class="note">サポート写像は「方向を入れると点が返る」関数でありさえすればよいので、円（中心 + 半径·d/|d|）、カプセル、楕円、凸包などにも同じ GJK がそのまま使えます。辺の一覧を必要とする SAT との大きな違いです。</div>
+
+<h2 id="loop">5. GJK のループと「小さな証拠」</h2>
+<p>GJK は、A − B 上の点を 1〜3 個保持します。この点の集まりをシンプレックス（点・線分・三角形）と呼びます。流れは次のとおりです。</p>
+<ol>
+  <li>適当な方向 d（本稿では中心の差）でサポート点を取り、シンプレックスを {S₀} とする。次の方向は原点へ向かう <span class="math">d = −S₀</span>。</li>
+  <li>新しいサポート点 p = s(d) を取る。<span class="math">p·d &lt; 0</span> なら原点を越えられないので<strong>分離</strong>（d が分離軸）。</li>
+  <li>p をシンプレックスに加え、<strong>原点がどのボロノイ領域にあるか</strong>を調べる。原点を含む三角形ができていれば<strong>交差</strong>。そうでなければ、原点に最も近い部分（辺や頂点）だけを残し、そこから原点へ向かう方向を新しい d にする。</li>
+  <li>2 に戻る。</li>
+</ol>
+<h3>なぜ全部の辺を調べなくてよいのか</h3>
+<p>理由は、<strong>答えにはどちらの場合も小さな証拠がある</strong>からです。</p>
+<div class="grid2">
+  <div class="card"><h4>交差の証拠：3 点</h4>
+  <p>A − B 上の 3 点 <span class="math">(a<sub>i</sub> − b<sub>i</sub>)</span> がつくる三角形が原点を含めば、凸性によって三角形は A − B に含まれ、原点も A − B に入ります。逆に原点が A − B に入っているなら、<strong>カラテオドリの定理</strong>（2D の凸包の点は、高々 3 点の凸包に入る）により、そのような 3 頂点が必ず存在します。</p></div>
+  <div class="card"><h4>分離の証拠：1 方向</h4>
+  <p><span class="math">s(d)·d &lt; 0</span> となる方向 d が 1 本あれば、分離は確定です。SAT のように候補を全部調べて「分離軸がない」ことを確かめる必要はありません。</p></div>
+</div>
+<p>SAT が「事前に決めた候補をすべて否定して」交差を示すのに対し、GJK は<strong>証拠そのものを探しにいきます</strong>。サポート写像の 1 回の問い合わせは全頂点を走査しますが、その結果は「この方向でいちばん遠い点」というひとつの答えにまとまり、次にどちらを見ればよいかを教えてくれます。SAT の各軸は互いに独立した問いで、ある軸の結果は次にどの軸を見るべきかを教えてくれません。</p>
+<p>コストで比べると、GJK は「サポート呼び出し回数 k × (n+m)」です。今回の実測では k は重なりありで平均 3、分離で 2 でした（初期点を含む）。素朴な SAT は重なりありで (n+m)² です。さらに、サポート写像自体も、前回のサポート頂点から隣の頂点へ山登りする（hill climbing）ことで、凸多角形なら O(log n)、時間的なまとまり（コヒーレンス）がある物理シミュレーションでは実質 O(1) に近づけられます。本稿の計測は最も単純な線形走査で行っています。</p>
+
+<h3>具体例のトレース</h3>
+<p>A = <code>[[0,0],[4,0],[5,3],[1,4]]</code>、B = <code>[[3,2],[7,2],[6,6]]</code> の場合の実際のトレースです（<code>src/experiments.mjs</code> の出力）。</p>
+<div class="tablewrap"><table><tr><th>#</th><th class="l">段階</th><th>方向 d</th><th>点</th><th>p·d</th><th class="l">判断</th></tr><tr><td>0</td><td class="l">初期化</td><td>(-2.833, -1.583)</td><td>S₀ = (-6, -6)</td><td>―</td><td class="l">次の方向 d = −S₀</td></tr><tr><td>1</td><td class="l">サポート</td><td>(6, 6)</td><td>(2, 1)</td><td>18</td><td class="l">p·d ≥ 0：原点を越えた</td></tr><tr><td></td><td class="l">更新</td><td>(-7, 8)</td><td class="l" colspan="2">シンプレックス (-6, -6) (2, 1)</td><td class="l">線分ケース：原点は辺 AB の帯の中 → AB の垂線（原点側）を次の d に</td></tr><tr><td>2</td><td class="l">サポート</td><td>(-7, 8)</td><td>(-6, 2)</td><td>58</td><td class="l">p·d ≥ 0：原点を越えた</td></tr><tr><td></td><td class="l">更新</td><td>―</td><td class="l" colspan="2">シンプレックス (-6, -6) (2, 1) (-6, 2)</td><td class="l">三角形の内部 → 交差</td></tr></table></div>
+<p>結果: <strong>交差</strong>（終了理由 <code>inside-triangle</code>）。各サポート点は A の頂点 − B の頂点です。たとえば S₀ = (−6, −6) は A の (0, 0) と B の (6, 6) の差です。</p>
+<figure>
+<svg viewBox="0 0 900 250" width="900" height="250" role="img" aria-label="トレースの図" style="max-width:100%;height:auto;background:#fff;border:1px solid #d9dde3;border-radius:6px"><line x1="8" y1="222" x2="8" y2="13" stroke="#f0f2f5"/><line x1="30" y1="222" x2="30" y2="13" stroke="#f0f2f5"/><line x1="52" y1="222" x2="52" y2="13" stroke="#f0f2f5"/><line x1="74" y1="222" x2="74" y2="13" stroke="#f0f2f5"/><line x1="96" y1="222" x2="96" y2="13" stroke="#f0f2f5"/><line x1="118" y1="222" x2="118" y2="13" stroke="#f0f2f5"/><line x1="140" y1="222" x2="140" y2="13" stroke="#f0f2f5"/><line x1="162" y1="222" x2="162" y2="13" stroke="#f0f2f5"/><line x1="184" y1="222" x2="184" y2="13" stroke="#f0f2f5"/><line x1="206" y1="222" x2="206" y2="13" stroke="#f0f2f5"/><line x1="8" y1="222" x2="217" y2="222" stroke="#f0f2f5"/><line x1="8" y1="200" x2="217" y2="200" stroke="#f0f2f5"/><line x1="8" y1="178" x2="217" y2="178" stroke="#f0f2f5"/><line x1="8" y1="156" x2="217" y2="156" stroke="#f0f2f5"/><line x1="8" y1="134" x2="217" y2="134" stroke="#f0f2f5"/><line x1="8" y1="112" x2="217" y2="112" stroke="#f0f2f5"/><line x1="8" y1="90" x2="217" y2="90" stroke="#f0f2f5"/><line x1="8" y1="68" x2="217" y2="68" stroke="#f0f2f5"/><line x1="8" y1="46" x2="217" y2="46" stroke="#f0f2f5"/><line x1="8" y1="24" x2="217" y2="24" stroke="#f0f2f5"/><polygon points="30,200 118,200 140,134 52,112" fill="rgba(47,111,223,0.18)" stroke="#2f6fdf" stroke-width="2"/><polygon points="96,156 184,156 162,68" fill="rgba(224,123,31,0.2)" stroke="#e07b1f" stroke-width="2"/><text x="63" y="167" font-size="14">A</text><text x="144.4" y="129.6" font-size="14">B</text><text x="10" y="22" font-size="13" fill="#57606a">元の空間</text><line x1="470" y1="120" x2="790" y2="120" stroke="#d0d7de"/><line x1="630" y1="248" x2="630" y2="8" stroke="#d0d7de"/><polygon points="518,152 534,216 598,216 646,152 662,104 598,88 534,88" fill="rgba(110,119,129,0.16)" stroke="#6e7781" stroke-width="1.5"/><polygon points="534,216 662,104 534,88" fill="rgba(26,127,55,0.18)" stroke="#1a7f37" stroke-width="2.5"/><circle cx="534" cy="216" r="4.5" fill="#1a7f37"/><text x="540" y="210" font-size="13" fill="#0d4a20">S₀ (-6, -6)</text><circle cx="662" cy="104" r="4.5" fill="#1a7f37"/><text x="668" y="98" font-size="13" fill="#0d4a20">S₁ (2, 1)</text><circle cx="534" cy="88" r="4.5" fill="#1a7f37"/><text x="540" y="82" font-size="13" fill="#0d4a20">S₂ (-6, 2)</text><path d="M624,120 h12 M630,114 v12" stroke="#cf222e" stroke-width="2.5"/><text x="636" y="136" font-size="12" fill="#cf222e">原点</text><text x="460" y="22" font-size="13" fill="#57606a">ミンコフスキー差 A − B（頂点 7 個）</text></svg>
+<figcaption>図 1：左は元の空間（青が A、橙が B）、右はミンコフスキー差 A − B（灰色）と、GJK がたどったシンプレックス。3 回のサポート呼び出しで原点を囲む三角形 S₀S₁S₂ ができ、交差が確定しています。A − B の頂点 7 個のうち、使ったのは 3 個だけです。</figcaption>
+</figure>
+
+<h2 id="voronoi">6. 線分・三角形シンプレックスの更新規則（ボロノイ領域）</h2>
+<p>シンプレックスの各要素（頂点・辺・内部）には、「そこが原点に最も近くなる点の集まり」であるボロノイ領域があります。GJK は原点がどの領域にあるかを調べ、その要素だけを残します。ここで効いてくるのが、<strong>新しい点 A はいつも直前の方向 d で原点を越えて（または原点の高さちょうどに）見つかっている</strong>という事実です（越えていなければ、その時点で分離と判定して終了しています）。この事実から、多くの領域は調べる前に除外できます。</p>
+<p>以下では、A を最新の点、AO = −A（A から原点へのベクトル）、AB = B − A とします。</p>
+
+<h3>線分ケース（点 B → 新しい点 A）</h3>
+<figure>
+<svg viewBox="0 0 460 270" width="460" height="270" role="img" aria-label="線分ケースのボロノイ領域">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/></marker>
+    <clipPath id="clip1"><rect x="0" y="0" width="460" height="270"/></clipPath>
+  </defs>
+  <g clip-path="url(#clip1)">
+    <rect x="0" y="0" width="460" height="270" fill="#eceef1"/>
+    <polygon points="40,-70 280,-120 380,360 140,410" fill="#e6f6ea"/>
+    <line x1="40" y1="-70" x2="140" y2="410" stroke="#8c959f" stroke-dasharray="5 4"/>
+    <line x1="280" y1="-120" x2="380" y2="360" stroke="#8c959f" stroke-dasharray="5 4"/>
+    <line x1="90" y1="170" x2="330" y2="120" stroke="#1f2328" stroke-width="2.5"/>
+    <circle cx="90" cy="170" r="5" fill="#1f2328"/><circle cx="330" cy="120" r="5" fill="#1f2328"/>
+    <text x="70" y="195" font-size="15">B（古い点）</text>
+    <text x="336" y="112" font-size="15">A（新しい点）</text>
+    <circle cx="190" cy="70" r="5" fill="#cf222e"/><text x="198" y="66" font-size="15" fill="#cf222e">原点 O</text>
+    <line x1="210" y1="145" x2="199" y2="92" stroke="#1a7f37" stroke-width="2.5" marker-end="url(#arr)"/>
+    <text x="214" y="112" font-size="13" fill="#1a7f37">新しい d（AB の垂線）</text>
+    <text x="10" y="40" font-size="13" fill="#57606a">頂点 B の領域</text>
+    <text x="10" y="58" font-size="13" fill="#57606a">（不可能）</text>
+    <text x="365" y="210" font-size="13" fill="#57606a">頂点 A の領域</text>
+    <text x="365" y="228" font-size="13" fill="#57606a">（O = A の時だけ）</text>
+    <text x="150" y="235" font-size="14" fill="#1a7f37">辺 AB の領域（原点は必ずここ）</text>
+  </g>
+</svg>
+<figcaption>図 2：線分ケース。点線は各端点で AB に垂直な線で、その間の帯が辺 AB のボロノイ領域です。</figcaption>
+</figure>
+<p>直前の方向は <span class="math">d = −B</span> で、新しい点 A は <span class="math">A·d ≥ 0</span>、つまり <span class="math">A·B ≤ 0</span> を満たします。この条件から次の 2 つが言えます。</p>
+<ul>
+  <li><strong>頂点 B の領域にはない：</strong>そこにあるには <span class="math">(O − B)·(A − B) ≤ 0</span>、すなわち <span class="math">|B|² ≤ A·B ≤ 0</span> が必要で、これは B = O のときしか成り立ちません（その場合は最初の段階で終了しています）。</li>
+  <li><strong>頂点 A の領域にはない（O = A の場合を除く）：</strong>同様に <span class="math">|A|² ≤ A·B ≤ 0</span> が必要で、A = O のときだけです。</li>
+</ul>
+<p>したがって、原点は辺 AB の帯の中にあります。次の方向は「AB に垂直で原点側を向くベクトル」です。2D では、外積 <span class="math">c = AB × AO</span> の符号で左右どちらの垂線を使うかを決めるだけで済みます（<span class="math">c &gt; 0</span> なら <span class="math">(−AB<sub>y</sub>, AB<sub>x</sub>)</span>）。<strong>c = 0 なら原点は直線 AB 上にあり、上の議論から線分 AB 上</strong>です。このときは原点が A − B の中にあるので、接触（交差）と判定して終了します。</p>
+
+<h3>三角形ケース（辺 BC → 新しい点 A）</h3>
+<figure>
+<svg viewBox="0 0 460 300" width="460" height="300" role="img" aria-label="三角形ケースのボロノイ領域">
+  <rect x="0" y="0" width="460" height="300" fill="#eceef1"/>
+  <rect x="100" y="70" width="220" height="150" fill="#ffffff"/>
+  <polygon points="200,70 100,220 320,220" fill="#e6f6ea" stroke="#1f2328" stroke-width="2.5"/>
+  <line x1="100" y1="0" x2="100" y2="300" stroke="#8c959f" stroke-dasharray="5 4"/>
+  <line x1="320" y1="0" x2="320" y2="300" stroke="#8c959f" stroke-dasharray="5 4"/>
+  <line x1="0" y1="70" x2="460" y2="70" stroke="#8c959f" stroke-dasharray="2 4"/>
+  <circle cx="200" cy="70" r="5" fill="#1f2328"/><circle cx="100" cy="220" r="5" fill="#1f2328"/><circle cx="320" cy="220" r="5" fill="#1f2328"/>
+  <text x="208" y="62" font-size="15">A（新しい点）</text>
+  <text x="74" y="242" font-size="15">B</text><text x="326" y="242" font-size="15">C</text>
+  <text x="104" y="105" font-size="13" fill="#0b5cad">辺 AB の外側</text>
+  <text x="240" y="105" font-size="13" fill="#0b5cad">辺 AC の外側</text>
+  <text x="168" y="185" font-size="14" fill="#1a7f37">内部 → 交差</text>
+  <text x="120" y="268" font-size="13" fill="#57606a">辺 BC の外側・頂点 B / C の領域：直前の段階で除外</text>
+  <text x="330" y="60" font-size="12" fill="#57606a">A の高さ（A·d = 原点の高さ以上）</text>
+  <text x="6" y="40" font-size="12" fill="#57606a">直前の d は ↑ 方向</text>
+</svg>
+<figcaption>図 3：三角形ケース。原点がありうるのは白い長方形の中（辺 BC の帯の中で、BC より上、A の高さ以下）だけです。そこを AB と AC の外側、および三角形の内部に分けます。</figcaption>
+</figure>
+<p>直前の線分ケースで、原点は辺 BC の帯の中、しかも BC から d の側に<strong>真に</strong>離れた位置にあると分かっています（BC 上なら終了済み）。新しい点 A は <span class="math">A·d ≥ 0</span> を満たします。そのため、次の領域は調べる必要がありません。</p>
+<ul>
+  <li><strong>辺 BC の外側：</strong>原点は BC から d の側にあるので、ありえません。</li>
+  <li><strong>頂点 B・C の領域：</strong>線分ケースで帯の中にあると分かっているので、ありえません。</li>
+  <li><strong>頂点 A の領域：</strong>原点の BC への射影を X とすると、<span class="math">(O − A)·(X − A) = |O − A|² + t·(A·d̂) ≥ |O − A|²</span>（t は原点と BC の距離、d̂ は d の単位ベクトル）となります。頂点 A の領域にあるには、これが 0 以下でなければなりません。したがって O = A のときしかありえません。</li>
+</ul>
+<p>残るのは「辺 AB の外側」「辺 AC の外側」「内部」の 3 つです。判定には各辺の<strong>外向き法線</strong>を使います。三角形の向き <span class="math">z = AB × AC</span> が正（反時計回り）なら、AB の外向き法線は右垂線 <span class="math">(AB<sub>y</sub>, −AB<sub>x</sub>)</span>、AC の外向き法線は左垂線 <span class="math">(−AC<sub>y</sub>, AC<sub>x</sub>)</span> です。z が負なら左右を入れ替えます。</p>
+<pre><code>nAB・AO &gt; 0  → 原点は AB の外側：C を捨てて [B, A]、d = nAB
+nAC・AO &gt; 0  → 原点は AC の外側：B を捨てて [C, A]、d = nAC
+どちらでもない → 原点は三角形の内部または辺上：交差</code></pre>
+<p>「辺上」（<span class="math">nAB·AO = 0</span> など）を内部側に含めているのは、閉集合の約束に従うためです。三角形の辺も A − B に含まれるので、原点がちょうど辺上にあれば接触として正しく交差と判定されます。</p>
+<div class="key">本稿の実装では、理論上は到達しない「頂点 A の領域」の分岐も、浮動小数点誤差に備えて残しています。合計 10 万件以上のテストで、この分岐と後述の「縮退三角形」の分岐には一度も入りませんでした（実測結果の「終了理由」の内訳を参照）。理論どおりの結果です。</div>
+
+<h2 id="degenerate">7. 境界条件・縮退・無限ループ対策</h2>
+<p>GJK の考え方はシンプルですが、境界ちょうどのケースで破綻しやすいアルゴリズムでもあります。ひとつずつ、どこで何が起き、どう扱えばよいかを整理します。</p>
+
+<h3>7.1 原点が頂点上にある（頂点どうしの接触）</h3>
+<p>A − B の頂点が原点に一致する場合です。最初のサポート点 S₀ がちょうど原点だと、次の方向 <span class="math">d = −S₀</span> が<strong>ゼロベクトル</strong>になります。すると <code>support([0,0])</code> は任意の頂点を返し、以降の方向も意味を失います。安全版では、S₀ = 0 の時点、または線分・三角形ケースで <span class="math">|AO| = 0</span> になった時点で、ただちに「交差（接触）」を返します。実測では、頂点接触 20,000 件すべてがこの経路（<code>origin-at-vertex-A</code>）で正しく判定されました。</p>
+
+<h3>7.2 原点が辺上にある（辺と頂点の接触）</h3>
+<p>線分ケースで <span class="math">AB × AO = 0</span> になるか、三角形ケースで <span class="math">nAB·AO = 0</span> になる場合です。線分ケースでは、6 章の議論により「直線上なら線分上」が保証されるので、接触として交差を返します。三角形ケースでは等号を内部側に含めます。実測では、辺の中点に原点を置いた 20,000 件すべてが正しく判定されました。</p>
+
+<h3>7.3 3 点が一直線に並ぶ（縮退三角形）</h3>
+<p>三角形 ABC が潰れていると、向き z = 0 になって外向き法線が決まりません。チュートリアルでよく見る三重積 <span class="math">(AC × AB) × AB</span> で垂線を作る実装では、このとき垂線がゼロベクトルになります。すると両方の内積が 0 になって「内部」と判定され、<strong>偽陽性</strong>になります。</p>
+<p>しかし、厳密な算術のもとでは、この縮退は<strong>起こりません</strong>。直前の方向 d は BC の法線なので <span class="math">B·d = C·d &lt; 0</span>（原点は BC から d の側に真に離れている）であり、新しい点は <span class="math">A·d ≥ 0</span> を満たします。よって A は直線 BC 上にありえません。浮動小数点ではこの差がほぼ 0 になりうるため、安全版では次の 2 段構えにしています。</p>
+<ul>
+  <li><strong>前進条件：</strong>新しい点が既存のシンプレックスより d 方向に（許容誤差を超えて）真に遠くなければ、シンプレックスに加えない。</li>
+  <li><strong>防御的な処理：</strong>それでも |z| が許容誤差以下になったら、3 点のうち最も長い線分に縮めて線分ケースをやり直す。</li>
+</ul>
+
+<h3>7.4 前進しない・同じ点が戻ってくる</h3>
+<p>前進条件 <span class="math">p·d − max<sub>q∈S</sub> q·d ≤ tol</span> が成り立つのに、分離条件 <span class="math">p·d &lt; −tol</span> は成り立たない場合を考えます。このとき <span class="math">max q·d ≥ −2·tol</span> となり、原点はシンプレックスから許容誤差程度しか離れていません。安全版ではこれを「境界上の接触」とみなして交差を返します（<code>no-progress-on-boundary</code>）。厳密算術（tol = 0）ではこの分岐に入らないことも、7.3 と同じ議論から分かります。近接ケースの実測 40,000 件では、159 件がこの経路で終了しました。</p>
+
+<h3>7.5 三重積の数値範囲（オーバーフロー・アンダーフロー）</h3>
+<p>三重積 <span class="math">(a × b) × c = b(a·c) − a(b·c)</span> で作った方向は、座標のスケールを s とすると大きさが s³ のオーダーになり、それと AO の内積は s⁴ になります。倍精度浮動小数点の範囲（約 1e±308）を考えると、s ≈ 1e±77 あたりから危険になります。2D 専用の垂線 <span class="math">(−v<sub>y</sub>, v<sub>x</sub>)</span> を使えば方向の大きさは s のままで、内積も s² で済みます。これは SAT と同じオーダーです。実測（後述の表）では、三重積版はスケール 1e−90 以下と 1e80 以上で誤判定し始めました。一方、安全版は SAT と同じ 1e−160〜1e150 の範囲で正しく判定しました。</p>
+
+<h3>7.6 NaN と反復上限（無限ループ防止）</h3>
+<p>座標が大きすぎて内積が Infinity になると、<code>Infinity − Infinity = NaN</code> が生じます。NaN との比較はすべて false になるので、分離条件も前進条件も成立せず、ループが止まらなくなります。今回の計測でも、NaN 検出を入れる前の版では、スケール 1e160 以上で 300 件中 129〜147 件が<strong>反復上限（64 回）に到達して止まりました</strong>。上限がなければ無限ループになっていたケースです。現在の安全版は、<code>Number.isFinite</code> で非有限値を検出し、すぐに「判定不能（<code>hit: null</code>）」を返します。</p>
+<p>反復上限は、正常系では結果に影響しない保険です。今回のどのテストでも、正常な入力での最大反復回数は 8 回でした。上限に達した場合や非有限値が出た場合は、「判定不能」として呼び出し側に知らせ、SAT にフォールバックするか、保守的に交差とみなすかを呼び出し側で決めるのが安全です。</p>
+<div class="note">終了性について補足します。距離計算版の GJK（原点に最も近いシンプレックス上の点 v を求める版）では |v| が単調に減少することから有限回での停止が示されています（Gilbert, Johnson, Keerthi, 1988）。本稿の真偽判定版でも、前進条件によって同じ点が再び加わることはありませんが、単純な単調量による停止証明は自明ではありません。実装上は、反復上限を「必ず入れる保険」として扱うのが妥当です。</div>
+
+<h3>7.7 許容誤差の意味</h3>
+<p>安全版の許容誤差は相対値（<code>eps = 1e-12</code>）で、比較ごとに <span class="math">eps·|d|·|p|</span> のように関係するベクトルの大きさを掛けて使います。距離に換算すると、座標の大きさ程度 × 1e−12 です。実測では、この帯の内側（符号付き距離が約 1e−11 以下）で、真には離れているケースを「接触」と判定することがありました。帯の外側では、誤判定は 0 件でした。つまり安全版は、<strong>判断のつかない微小な隙間を「接触」側に倒す</strong>設計になっています。衝突判定ではたいてい望ましい性質ですが、CAD のように厳密さが必要な用途では、整数座標や頑健な幾何述語（適応精度の orient2d など）を使うべきです。</p>
+
+<h3>7.8 チェックリスト</h3>
+<div class="tablewrap"><table>
+<tr><th class="l">状況</th><th class="l">素朴な実装で起きること</th><th class="l">安全版の扱い</th></tr>
+<tr><td class="l">S₀ = 原点</td><td class="l">d = 0 になり、以降の方向が無意味になる</td><td class="l">即座に交差（接触）を返す</td></tr>
+<tr><td class="l">原点が線分上</td><td class="l">三重積が 0 → d = 0</td><td class="l">外積 = 0 を検出して交差を返す</td></tr>
+<tr><td class="l">原点が三角形の辺上</td><td class="l">比較の等号の向き次第で結果が揺れる</td><td class="l">等号は内部側（閉集合）</td></tr>
+<tr><td class="l">3 点が一直線</td><td class="l">垂線 = 0 → 偽陽性</td><td class="l">前進条件で予防し、念のため線分に縮める</td></tr>
+<tr><td class="l">前進しない</td><td class="l">同じ点を繰り返し追加する</td><td class="l">境界上の接触として終了</td></tr>
+<tr><td class="l">巨大・微小な座標</td><td class="l">s³〜s⁴ でオーバーフロー・アンダーフロー</td><td class="l">2D 垂線で s² に抑える</td></tr>
+<tr><td class="l">NaN / Infinity</td><td class="l">比較がすべて false になり、ループが止まらない</td><td class="l">isFinite で検出し「判定不能」を返す</td></tr>
+<tr><td class="l">想定外の長いループ</td><td class="l">無限ループ</td><td class="l">反復上限 → 「判定不能」</td></tr>
+<tr><td class="l">接触の約束</td><td class="l"><code>&lt;= 0</code> だと頂点接触と辺接触で結果が不一致</td><td class="l"><code>&lt; −tol</code> で一貫して閉集合</td></tr>
+</table></div>
+
+<h2 id="code">8. 安全な実装（全文）</h2>
+<p>実測とデモで実際に使っているコードです（<code>src/gjk-core.js</code> の該当部分。比較用の素朴版と SAT は省略しています）。<code>hit</code> は <code>true</code>（交差・接触）、<code>false</code>（分離）、<code>null</code>（判定不能）の 3 値です。</p>
+<pre><code>// ===== GJK / SAT core (2D, convex polygons as arrays of [x, y]) =====
+// This file is used both by Node experiments and (inlined) by index.html.
+
+export function dot(a, b) { return a[0] * b[0] + a[1] * b[1]; }
+export function sub(a, b) { return [a[0] - b[0], a[1] - b[1]]; }
+export function neg(a) { return [-a[0], -a[1]]; }
+export function cross(a, b) { return a[0] * b[1] - a[1] * b[0]; }
+export function len(a) { return Math.hypot(a[0], a[1]); }
+export function centroid(P) {
+  let x = 0, y = 0;
+  for (const p of P) { x += p[0]; y += p[1]; }
+  return [x / P.length, y / P.length];
+}
+
+// ---- support mapping ----
+// support_P(d) = argmax_{p in P} p . d   (linear scan; counts dot products)
+export function supportPoly(P, d, counter) {
+  let best = 0, bv = dot(P[0], d);
+  for (let i = 1; i &lt; P.length; i++) {
+    const v = dot(P[i], d);
+    if (v &gt; bv) { bv = v; best = i; }
+  }
+  if (counter) counter.dots += P.length;
+  return P[best];
+}
+// support of Minkowski difference A - B : s_A(d) - s_B(-d)
+export function supportMD(A, B, d, counter) {
+  const a = supportPoly(A, d, counter);
+  const b = supportPoly(B, neg(d), counter);
+  if (counter) counter.supportCalls++;
+  return { p: sub(a, b), a, b };
+}
+
+// ---- safe boolean GJK ----
+// Returns { hit: true | false | null, reason, iterations, ... }
+//   hit === null means "undetermined" (iteration cap hit) -&gt; caller should fall back.
+// Closed-set convention: touching (origin on boundary of A-B) counts as hit.
+export function gjkIntersect(A, B, opt = {}) {
+  const maxIter = opt.maxIter ?? 64;
+  const eps = opt.eps ?? 1e-12;          // relative tolerance
+  const counter = opt.counter ?? { dots: 0, supportCalls: 0 };
+  const trace = opt.trace ? [] : null;
+  const log = (step) =&gt; { if (trace) trace.push(step); };
+
+  let d = sub(centroid(A), centroid(B));
+  if (d[0] === 0 &amp;&amp; d[1] === 0) d = [1, 0];
+  let s0 = supportMD(A, B, d, counter);
+  let S = [s0.p];                       // simplex, newest point last
+  log({ kind: 'init', d, simplex: S.slice() });
+  if (S[0][0] === 0 &amp;&amp; S[0][1] === 0) {
+    return done(true, 'origin-is-a-vertex', 0);
+  }
+  d = neg(S[0]);
+
+  for (let iter = 1; iter &lt;= maxIter; iter++) {
+    const sp = supportMD(A, B, d, counter);
+    const p = sp.p;
+    const pd = dot(p, d);
+    const tol = eps * len(d) * (len(p) + 1e-300);
+    log({ kind: 'support', d, p, pd });
+    // (0) numeric guard: overflow / NaN -&gt; give up explicitly (caller falls back)
+    if (!Number.isFinite(pd) || !Number.isFinite(tol)) return done(null, 'non-finite', iter);
+    // (1) separation: support point does not reach past the origin along d
+    if (pd &lt; -tol) return done(false, 'separating-axis-found', iter, { axis: d });
+    // (2) progress: new point must be strictly farther along d than the simplex
+    let sMax = -Infinity;
+    for (const q of S) sMax = Math.max(sMax, dot(q, d));
+    if (pd - sMax &lt;= tol) {
+      // no progress while pd &gt;= -tol  =&gt; origin lies on the boundary (within tol)
+      return done(true, 'no-progress-on-boundary', iter);
+    }
+    S.push(p);
+    const r = doSimplex(S, eps);
+    log({ kind: 'update', region: r.region, simplex: r.S.slice(), d: r.d });
+    if (r.contains) return done(true, r.region, iter);
+    S = r.S; d = r.d;
+  }
+  return done(null, 'max-iterations', maxIter);
+
+  function done(hit, reason, iterations, extra = {}) {
+    return { hit, reason, iterations, simplex: S, counter, trace, ...extra };
+  }
+}
+
+// Voronoi-region update. S: [.., A] with A the newest point.
+export function doSimplex(S, eps = 1e-12) {
+  if (S.length === 2) return lineCase(S[1], S[0], eps);
+  return triangleCase(S[2], S[1], S[0], eps);
+}
+
+function leftPerp(v) { return [-v[1], v[0]]; }
+function rightPerp(v) { return [v[1], -v[0]]; }
+
+function lineCase(A, B, eps) {
+  const AB = sub(B, A), AO = neg(A);
+  const lAO = len(AO);
+  if (lAO === 0) return { contains: true, region: 'origin-at-vertex-A', S: [A] };
+  if (dot(AB, AO) &lt;= 0) {
+    // Voronoi region of vertex A (theoretically unreachable, kept for safety)
+    return { contains: false, region: 'vertex-A', S: [A], d: AO };
+  }
+  const c = cross(AB, AO);
+  if (Math.abs(c) &lt;= eps * len(AB) * lAO) {
+    // origin on segment AB (collinear): touching
+    return { contains: true, region: 'origin-on-segment', S: [B, A] };
+  }
+  // perpendicular of AB pointing to the origin side (no triple product)
+  const d = c &gt; 0 ? leftPerp(AB) : rightPerp(AB);
+  return { contains: false, region: 'edge-AB', S: [B, A], d };
+}
+
+function triangleCase(A, B, C, eps) {
+  const AB = sub(B, A), AC = sub(C, A), AO = neg(A);
+  const lAO = len(AO);
+  if (lAO === 0) return { contains: true, region: 'origin-at-vertex-A', S: [C, B, A] };
+  const z = cross(AB, AC);
+  if (Math.abs(z) &lt;= eps * len(AB) * len(AC)) {
+    // degenerate (collinear) triangle: keep the longest segment and redo the line case
+    const cand = [[A, B], [A, C], [B, C]];
+    cand.sort((u, v) =&gt; len(sub(v[1], v[0])) - len(sub(u[1], u[0])));
+    const [P, Q] = cand[0];
+    const r = lineCase(Q, P, eps);
+    return { ...r, region: 'degenerate-triangle-&gt;' + r.region };
+  }
+  // outward normals of edges AB and AC (pointing away from the third vertex)
+  const nAB = z &gt; 0 ? rightPerp(AB) : leftPerp(AB);
+  const nAC = z &gt; 0 ? leftPerp(AC) : rightPerp(AC);
+  const dAB = dot(nAB, AO), dAC = dot(nAC, AO);
+  if (dAB &gt; eps * len(nAB) * lAO) {
+    if (dot(AB, AO) &gt; 0) return { contains: false, region: 'edge-AB', S: [B, A], d: nAB };
+    return { contains: false, region: 'vertex-A', S: [A], d: AO };
+  }
+  if (dAC &gt; eps * len(nAC) * lAO) {
+    if (dot(AC, AO) &gt; 0) return { contains: false, region: 'edge-AC', S: [C, A], d: nAC };
+    return { contains: false, region: 'vertex-A', S: [A], d: AO };
+  }
+  return { contains: true, region: 'inside-triangle', S: [C, B, A] };
+}
+
+</code></pre>
+
+<h2 id="demo">9. インタラクティブデモ</h2>
+<div class="demo">
+  <div class="controls">
+    <label>プリセット:
+      <select id="preset">
+        <option value="overlap">重なり（本文の例）</option>
+        <option value="separate">分離</option>
+        <option value="vtouch">頂点どうしが接触</option>
+        <option value="etouch">辺の上に頂点が接触</option>
+        <option value="near">わずかに離れている（約 0.004）</option>
+        <option value="deep">深く重なる</option>
+      </select>
+    </label>
+    <button id="first">⏮ 最初</button>
+    <button id="prev">◀ 前へ</button>
+    <button id="next">次へ ▶</button>
+    <button id="last">最後 ⏭</button>
+  </div>
+  <div class="canvases">
+    <div><canvas id="world" width="460" height="360"></canvas><div class="cap">元の空間：橙の B をドラッグで移動できます（0.25 刻みでスナップ）</div></div>
+    <div><canvas id="mink" width="460" height="360"></canvas><div class="cap">ミンコフスキー差 A − B：赤い十字が原点、緑が現在のシンプレックス、矢印が探索方向 d</div></div>
+  </div>
+  <div class="steptext" id="steptext"></div>
+  <div class="status" id="status"></div>
+</div>
+<p>B をドラッグすると、右側の A − B が原点に対して動きます（B を t 動かすと A − B は −t 動く）。0.25 刻みのスナップで、頂点接触や辺接触の位置にもぴったり置けます。結果欄には、安全版 GJK、三重積を使う素朴版 GJK、SAT の判定を並べて表示しています。</p>
+
+<h2 id="measure">10. 実測結果</h2>
+<p>すべて <code>node src/experiments.mjs</code> の出力（<code>results.json</code>）から、この HTML の生成時に表を作っています。乱数は固定シードです。</p>
+
+<h3>10.1 正しさ：厳密な座標での一致率</h3>
+<p>整数座標の凸多角形をランダムに作り、(a) ランダムな配置、(b) A − B の頂点に原点が来る配置（頂点接触）、(c) A − B の辺の中点に原点が来る配置（辺接触）を、それぞれ 20,000 件ずつ生成しました。座標は整数か半整数なので、内積の計算はすべて倍精度で厳密です。基準は SAT（接触は交差）です。</p>
+<div class="tablewrap"><table><tr><th class="l">配置</th><th>件数</th><th>SAT で交差</th><th>安全版 不一致</th><th>安全版 判定不能</th><th>安全版 最大反復</th><th>素朴版 &lt; 0 不一致</th><th>素朴版 &lt;= 0 不一致</th></tr><tr><td class="l">ランダム配置</td><td>20,000</td><td>11,525</td><td class="good">0</td><td>0</td><td>6</td><td class="good">0</td><td class="bad">55</td></tr><tr><td class="l">頂点接触（原点が A−B の頂点）</td><td>20,000</td><td>20,000</td><td class="good">0</td><td>0</td><td>6</td><td class="good">0</td><td class="bad">20,000</td></tr><tr><td class="l">辺接触（原点が A−B の辺の中点）</td><td>20,000</td><td>20,000</td><td class="good">0</td><td>0</td><td>6</td><td class="good">0</td><td class="bad">250</td></tr></table></div><p>安全版の終了理由の内訳（10.1 と 10.2 の合計 100,000 件）：<code>inside-triangle</code> 56,355 件、<code>separating-axis-found</code> 23,431 件、<code>origin-at-vertex-A</code> 20,039 件、<code>origin-on-segment</code> 16 件、<code>no-progress-on-boundary</code> 159 件。<code>vertex-A</code> と <code>degenerate-triangle</code> の分岐には一度も入っていません。</p>
+<p>安全版と <code>&lt; 0</code> の素朴版は全件一致しました。<code>&lt;= 0</code> の素朴版は、頂点接触をすべて「分離」と判定する一方で、辺接触ではごく一部しか「分離」と判定しません。同じ接触でも経路によって答えが変わり、「接触は分離扱い」という約束としても一貫していないことが分かります。</p>
+
+<h3>10.2 浮動小数点：境界すれすれのケース</h3>
+<p>正多角形どうしについて、原点を A − B の境界の近く（距離 1e−16〜1e−6 をランダムに選ぶ）に置いた 40,000 件です。基準は A − B の各辺に対する符号付き距離で、その絶対値で帯に分けて集計しました。</p>
+<div class="tablewrap"><table><tr><th class="l">|符号付き距離| の帯</th><th>件数</th><th>安全版 不一致</th><th>うち「接触」と判定</th><th>素朴版 不一致</th><th>うち「接触」と判定</th></tr><tr><td class="l">≤ 1e-15</td><td>5,075</td><td class="bad">2,134</td><td>2,100</td><td class="bad">661</td><td>577</td></tr><tr><td class="l">1e-15 〜 1e-13</td><td>7,997</td><td class="bad">2,935</td><td>2,935</td><td class="bad">27</td><td>27</td></tr><tr><td class="l">1e-13 〜 1e-11</td><td>8,060</td><td class="bad">192</td><td>192</td><td class="bad">2</td><td>2</td></tr><tr><td class="l">1e-11 〜 1e-9</td><td>7,918</td><td class="good">0</td><td>0</td><td class="good">0</td><td>0</td></tr><tr><td class="l">1e-9 〜 1e-7</td><td>7,887</td><td class="good">0</td><td>0</td><td class="good">0</td><td>0</td></tr><tr><td class="l">1e-7 〜 ∞</td><td>3,063</td><td class="good">0</td><td>0</td><td class="good">0</td><td>0</td></tr></table></div><p>判定不能は安全版 0 件・素朴版 0 件、最大反復回数は安全版 8 回・素朴版 8 回でした。</p>
+<p>符号付き距離が 1e−11 を超える帯では、どちらの実装も誤判定 0 件でした。それより内側では、安全版の不一致は（基準値の丸め誤差自体が支配的な 1e−15 以下の帯を除いて）すべて「真には離れているのに接触と判定」でした。7.7 で述べた、許容誤差の帯の内側を接触側に倒す設計どおりの結果です。素朴版は許容誤差をもたないため帯の内側でも不一致が少なく見えますが、どちらに転ぶかは丸め誤差次第です。</p>
+
+<h3>10.3 座標スケールと数値範囲</h3>
+<p>重なり／分離がはっきりしているペア 300 件を 10<sup>k</sup> 倍して判定し、スケール 1 での答えと比べた誤判定の件数です（隣り合う同じ結果の行はまとめています）。</p>
+<div class="tablewrap"><table><tr><th class="l">スケール 10<sup>k</sup></th><th>SAT 誤判定</th><th>安全版 誤判定</th><th>安全版 判定不能</th><th>素朴版 誤判定</th><th>（偽陽性 / 偽陰性）</th></tr><tr><td class="l">k = -200 〜 -170</td><td class="bad">142</td><td class="bad">142</td><td class="">0</td><td class="bad">142</td><td>142 / 0</td></tr><tr><td class="l">k = -160 〜 -90</td><td class="good">0</td><td class="good">0</td><td class="">0</td><td class="bad">26</td><td>26 / 0</td></tr><tr><td class="l">k = -80 〜 70</td><td class="good">0</td><td class="good">0</td><td class="">0</td><td class="good">0</td><td>0 / 0</td></tr><tr><td class="l">k = 80 〜 100</td><td class="good">0</td><td class="good">0</td><td class="">0</td><td class="bad">31</td><td>9 / 22</td></tr><tr><td class="l">k = 110 〜 150</td><td class="good">0</td><td class="good">0</td><td class="">0</td><td class="bad">26</td><td>26 / 0</td></tr><tr><td class="l">k = 160 〜 200</td><td class="bad">136</td><td class="good">0</td><td class="warnc">300</td><td class="bad">82</td><td>56 / 26</td></tr></table></div><p>対象は 300 ペアです。k は −200 から 200 まで 10 刻みで調べました。</p>
+<p>どの実装も、極端に小さいスケール（≤ 1e−170）では値が 0 にアンダーフローして全件「交差」になります。これは SAT も同じで、倍精度の限界です。三重積版はそれよりずっと手前（1e−90 以下、1e80 以上）で誤判定を始めます。安全版は、SAT が破綻する 1e160 以上でも誤った答えは返さず、「判定不能」を返しています。</p>
+
+<h3>10.4 コスト：頂点数に対するスケーリング</h3>
+<p>同じ頂点数 n の正多角形 2 つ（半径 1、回転はランダム）について、中心距離 0〜1.6（重なりあり）と 2.4〜3.4（分離）のペアを各 400 件作りました。µs は 1 判定あたりの平均時間で、ウォームアップ後に繰り返し実行して計測しています（実装は配列を多く確保する素直な JavaScript なので、絶対値より傾きに注目してください）。</p>
+<figure>
+<svg viewBox="0 0 700 380" width="700" height="380" role="img" aria-label="スケーリングのグラフ" style="max-width:100%;height:auto;background:#fff;border:1px solid #d9dde3;border-radius:6px"><line x1="70" y1="330" x2="530" y2="330" stroke="#eef0f3"/><text x="62" y="334" font-size="12" text-anchor="end">0.1</text><line x1="70" y1="278.33333333333337" x2="530" y2="278.33333333333337" stroke="#eef0f3"/><text x="62" y="282.33333333333337" font-size="12" text-anchor="end">1</text><line x1="70" y1="226.66666666666669" x2="530" y2="226.66666666666669" stroke="#eef0f3"/><text x="62" y="230.66666666666669" font-size="12" text-anchor="end">10</text><line x1="70" y1="175" x2="530" y2="175" stroke="#eef0f3"/><text x="62" y="179" font-size="12" text-anchor="end">100</text><line x1="70" y1="123.33333333333334" x2="530" y2="123.33333333333334" stroke="#eef0f3"/><text x="62" y="127.33333333333334" font-size="12" text-anchor="end">1000</text><line x1="70" y1="71.66666666666666" x2="530" y2="71.66666666666666" stroke="#eef0f3"/><text x="62" y="75.66666666666666" font-size="12" text-anchor="end">10000</text><line x1="70" y1="20" x2="530" y2="20" stroke="#eef0f3"/><text x="62" y="24" font-size="12" text-anchor="end">100000</text><line x1="98.17400108895615" y1="20" x2="98.17400108895615" y2="330" stroke="#f3f4f6"/><text x="98.17400108895615" y="348" font-size="12" text-anchor="middle">3</text><line x1="118.16377298411871" y1="20" x2="118.16377298411871" y2="330" stroke="#f3f4f6"/><text x="118.16377298411871" y="348" font-size="12" text-anchor="middle">4</text><line x1="166.3275459682374" y1="20" x2="166.3275459682374" y2="330" stroke="#f3f4f6"/><text x="166.3275459682374" y="348" font-size="12" text-anchor="middle">8</text><line x1="214.4913189523561" y1="20" x2="214.4913189523561" y2="330" stroke="#f3f4f6"/><text x="214.4913189523561" y="348" font-size="12" text-anchor="middle">16</text><line x1="262.65509193647483" y1="20" x2="262.65509193647483" y2="330" stroke="#f3f4f6"/><text x="262.65509193647483" y="348" font-size="12" text-anchor="middle">32</text><line x1="310.81886492059346" y1="20" x2="310.81886492059346" y2="330" stroke="#f3f4f6"/><text x="310.81886492059346" y="348" font-size="12" text-anchor="middle">64</text><line x1="358.9826379047122" y1="20" x2="358.9826379047122" y2="330" stroke="#f3f4f6"/><text x="358.9826379047122" y="348" font-size="12" text-anchor="middle">128</text><line x1="407.14641088883087" y1="20" x2="407.14641088883087" y2="330" stroke="#f3f4f6"/><text x="407.14641088883087" y="348" font-size="12" text-anchor="middle">256</text><line x1="455.3101838729496" y1="20" x2="455.3101838729496" y2="330" stroke="#f3f4f6"/><text x="455.3101838729496" y="348" font-size="12" text-anchor="middle">512</text><line x1="503.4739568570683" y1="20" x2="503.4739568570683" y2="330" stroke="#f3f4f6"/><text x="503.4739568570683" y="348" font-size="12" text-anchor="middle">1024</text><text x="300" y="370" font-size="13" text-anchor="middle">各多角形の頂点数 n</text><text x="16" y="175" font-size="13" text-anchor="middle" transform="rotate(-90 16 175)">µs / 判定</text><polyline fill="none" stroke="#cf222e" stroke-width="2.5" stroke-dasharray="" points="98.2,309.1 118.2,299.5 166.3,268.5 214.5,240.5 262.7,215.7 310.8,189.3 359.0,161.0 407.1,131.9 455.3,103.5 503.5,70.8"/><circle cx="98.2" cy="309.1" r="3" fill="#cf222e"/><circle cx="118.2" cy="299.5" r="3" fill="#cf222e"/><circle cx="166.3" cy="268.5" r="3" fill="#cf222e"/><circle cx="214.5" cy="240.5" r="3" fill="#cf222e"/><circle cx="262.7" cy="215.7" r="3" fill="#cf222e"/><circle cx="310.8" cy="189.3" r="3" fill="#cf222e"/><circle cx="359.0" cy="161.0" r="3" fill="#cf222e"/><circle cx="407.1" cy="131.9" r="3" fill="#cf222e"/><circle cx="455.3" cy="103.5" r="3" fill="#cf222e"/><circle cx="503.5" cy="70.8" r="3" fill="#cf222e"/><line x1="545" y1="40" x2="575" y2="40" stroke="#cf222e" stroke-width="2.5" stroke-dasharray=""/><text x="582" y="44" font-size="12">SAT（重なり）</text><polyline fill="none" stroke="#cf222e" stroke-width="2.5" stroke-dasharray="6 4" points="98.2,327.9 118.2,324.5 166.3,315.3 214.5,301.8 262.7,282.6 310.8,251.0 359.0,232.9 407.1,208.6 455.3,179.0 503.5,151.4"/><circle cx="98.2" cy="327.9" r="3" fill="#cf222e"/><circle cx="118.2" cy="324.5" r="3" fill="#cf222e"/><circle cx="166.3" cy="315.3" r="3" fill="#cf222e"/><circle cx="214.5" cy="301.8" r="3" fill="#cf222e"/><circle cx="262.7" cy="282.6" r="3" fill="#cf222e"/><circle cx="310.8" cy="251.0" r="3" fill="#cf222e"/><circle cx="359.0" cy="232.9" r="3" fill="#cf222e"/><circle cx="407.1" cy="208.6" r="3" fill="#cf222e"/><circle cx="455.3" cy="179.0" r="3" fill="#cf222e"/><circle cx="503.5" cy="151.4" r="3" fill="#cf222e"/><line x1="545" y1="64" x2="575" y2="64" stroke="#cf222e" stroke-width="2.5" stroke-dasharray="6 4"/><text x="582" y="68" font-size="12">SAT（分離）</text><polyline fill="none" stroke="#1f6feb" stroke-width="2.5" stroke-dasharray="" points="98.2,288.5 118.2,286.8 166.3,283.3 214.5,277.8 262.7,269.9 310.8,257.1 359.0,243.6 407.1,234.0 455.3,224.8 503.5,210.3"/><circle cx="98.2" cy="288.5" r="3" fill="#1f6feb"/><circle cx="118.2" cy="286.8" r="3" fill="#1f6feb"/><circle cx="166.3" cy="283.3" r="3" fill="#1f6feb"/><circle cx="214.5" cy="277.8" r="3" fill="#1f6feb"/><circle cx="262.7" cy="269.9" r="3" fill="#1f6feb"/><circle cx="310.8" cy="257.1" r="3" fill="#1f6feb"/><circle cx="359.0" cy="243.6" r="3" fill="#1f6feb"/><circle cx="407.1" cy="234.0" r="3" fill="#1f6feb"/><circle cx="455.3" cy="224.8" r="3" fill="#1f6feb"/><circle cx="503.5" cy="210.3" r="3" fill="#1f6feb"/><line x1="545" y1="88" x2="575" y2="88" stroke="#1f6feb" stroke-width="2.5" stroke-dasharray=""/><text x="582" y="92" font-size="12">GJK（重なり）</text><polyline fill="none" stroke="#1f6feb" stroke-width="2.5" stroke-dasharray="6 4" points="98.2,306.4 118.2,303.1 166.3,300.4 214.5,293.6 262.7,284.2 310.8,267.1 359.0,252.2 407.1,244.4 455.3,227.5 503.5,213.5"/><circle cx="98.2" cy="306.4" r="3" fill="#1f6feb"/><circle cx="118.2" cy="303.1" r="3" fill="#1f6feb"/><circle cx="166.3" cy="300.4" r="3" fill="#1f6feb"/><circle cx="214.5" cy="293.6" r="3" fill="#1f6feb"/><circle cx="262.7" cy="284.2" r="3" fill="#1f6feb"/><circle cx="310.8" cy="267.1" r="3" fill="#1f6feb"/><circle cx="359.0" cy="252.2" r="3" fill="#1f6feb"/><circle cx="407.1" cy="244.4" r="3" fill="#1f6feb"/><circle cx="455.3" cy="227.5" r="3" fill="#1f6feb"/><circle cx="503.5" cy="213.5" r="3" fill="#1f6feb"/><line x1="545" y1="112" x2="575" y2="112" stroke="#1f6feb" stroke-width="2.5" stroke-dasharray="6 4"/><text x="582" y="116" font-size="12">GJK（分離）</text><text x="545" y="160" font-size="12" fill="#57606a">傾き（n=16→1024）</text><text x="545" y="180" font-size="12" fill="#cf222e">SAT 重なり 1.82</text><text x="545" y="200" font-size="12" fill="#cf222e">SAT 分離 1.61</text><text x="545" y="220" font-size="12" fill="#1f6feb">GJK 重なり 0.72</text><text x="545" y="240" font-size="12" fill="#1f6feb">GJK 分離 0.86</text></svg>
+<figcaption>図 4：1 判定あたりの時間（両対数）。n = 16 → 1024 の時間の傾きは、SAT（重なり）1.82、GJK（重なり）0.72 でした。判定 1 回あたりの固定費があるため、理論値（SAT は 2、GJK は 1）より小さめに出ています。内積の回数で見ると、傾きはそれぞれ 2.00 と 1.00 で、O(n²) と O(n) そのものです。</figcaption>
+</figure>
+<div class="tablewrap"><table><tr><th rowspan="2">n</th><th colspan="5">重なりあり</th><th colspan="5">分離</th></tr>
+<tr><th>GJK 反復</th><th>GJK 内積</th><th>SAT 軸</th><th>SAT 内積</th><th>µs（GJK / SAT）</th><th>GJK 反復</th><th>GJK 内積</th><th>SAT 軸</th><th>SAT 内積</th><th>µs（GJK / SAT）</th></tr><tr><td>3</td><td>2.02</td><td>18</td><td>5.7</td><td>34</td><td>0.64 / 0.25</td><td>1.00</td><td>12</td><td>1.4</td><td>8</td><td>0.29 / 0.11</td></tr><tr><td>4</td><td>2.05</td><td>24</td><td>8.0</td><td>64</td><td>0.69 / 0.39</td><td>1.00</td><td>16</td><td>1.4</td><td>11</td><td>0.33 / 0.13</td></tr><tr><td>8</td><td>2.00</td><td>48</td><td>16.0</td><td>256</td><td>0.80 / 1.55</td><td>1.00</td><td>32</td><td>1.7</td><td>27</td><td>0.37 / 0.19</td></tr><tr><td>16</td><td>2.00</td><td>96</td><td>32.0</td><td>1,024</td><td>1.03 / 5.40</td><td>1.00</td><td>64</td><td>2.2</td><td>70</td><td>0.51 / 0.35</td></tr><tr><td>32</td><td>2.00</td><td>192</td><td>64.0</td><td>4,096</td><td>1.46 / 16.3</td><td>1.00</td><td>128</td><td>3.2</td><td>204</td><td>0.77 / 0.83</td></tr><tr><td>64</td><td>2.00</td><td>384</td><td>128</td><td>16,384</td><td>2.58 / 53.0</td><td>1.00</td><td>256</td><td>5.1</td><td>656</td><td>1.65 / 3.38</td></tr><tr><td>128</td><td>2.00</td><td>768</td><td>256</td><td>65,536</td><td>4.70 / 187</td><td>1.00</td><td>512</td><td>9.1</td><td>2,326</td><td>3.21 / 7.56</td></tr><tr><td>256</td><td>2.00</td><td>1,536</td><td>512</td><td>262,144</td><td>7.20 / 682</td><td>1.00</td><td>1,024</td><td>17.0</td><td>8,703</td><td>4.54 / 22.4</td></tr><tr><td>512</td><td>2.00</td><td>3,072</td><td>1024</td><td>1,048,576</td><td>10.9 / 2419</td><td>1.00</td><td>2,048</td><td>32.3</td><td>33,073</td><td>9.62 / 83.5</td></tr><tr><td>1024</td><td>2.00</td><td>6,144</td><td>2048</td><td>4,194,304</td><td>20.8 / 10393</td><td>1.00</td><td>4,096</td><td>57.4</td><td>117,581</td><td>17.9 / 287</td></tr></table></div><p>GJK と SAT の判定結果は全ケースで一致しました（一致率 100%）。反復・内積・軸は 400 ペアの平均です。</p>
+<p>GJK の反復回数は n によらずほぼ一定（重なりありで 2、分離で 1）でした。増えているのは、サポート写像の線形走査の分（内積 = サポート回数 × 2n）だけです。SAT は重なりありで常に 2n 本の軸を全部検査し、内積は (2n)² 回になります。分離の場合は早期終了するので平均の軸数は少なくなりますが、それでも n とともに増えます。n = 3, 4 では SAT のほうが速く、交差判定 1 回あたりの固定費（初期化や分岐）が小さいことが効いています。</p>
+
+<h2 id="choose">11. SAT と GJK の使い分け</h2>
+<div class="tablewrap"><table>
+<tr><th class="l">観点</th><th class="l">SAT</th><th class="l">GJK</th></tr>
+<tr><td class="l">必要な形の情報</td><td class="l">辺（法線）の一覧</td><td class="l">サポート写像だけ（円・カプセル・凸包にもそのまま使える）</td></tr>
+<tr><td class="l">コスト（素朴な実装）</td><td class="l">重なりで O((n+m)²)、分離は早期終了</td><td class="l">O(k·(n+m))、k は小さな定数（実測 2〜3）。山登りで更に削減可能</td></tr>
+<tr><td class="l">頂点が少ない形（箱・三角形）</td><td class="l"><span class="good">単純で速い</span>（実測 n ≤ 4 で SAT が速い）</td><td class="l">固定費のぶん不利</td></tr>
+<tr><td class="l">頂点が多い形</td><td class="l"><span class="bad">急激に遅くなる</span></td><td class="l"><span class="good">ほぼ線形</span></td></tr>
+<tr><td class="l">めり込みの深さと方向（MTV）</td><td class="l"><span class="good">最小重なりの軸からそのまま得られる</span></td><td class="l">別途 EPA などが必要</td></tr>
+<tr><td class="l">最近点・距離</td><td class="l">得られない</td><td class="l">距離計算版の GJK で得られる</td></tr>
+<tr><td class="l">時間的コヒーレンス</td><td class="l">前回の分離軸をキャッシュして最初に試す</td><td class="l">前回のシンプレックスや方向 d で再開（warm start）</td></tr>
+<tr><td class="l">実装の落とし穴</td><td class="l">少ない（比較の等号の約束くらい）</td><td class="l">多い（7 章のチェックリスト）</td></tr>
+<tr><td class="l">3D への拡張</td><td class="l">辺 × 辺の外積軸が加わり、候補が爆発的に増える</td><td class="l">四面体シンプレックスまで拡張するだけで、考え方は同じ</td></tr>
+</table></div>
+<p>判断の目安は次のとおりです。</p>
+<ul>
+  <li><strong>箱・少数頂点の多角形だけを扱い、衝突応答に MTV が必要</strong>なら SAT が素直です。前回の分離軸を最初に試すキャッシュを入れれば、分離している大多数のペアは 1 軸で終わります。</li>
+  <li><strong>頂点数の多い凸包、円やカプセルなどが混在する、あるいは距離も欲しい</strong>なら GJK が向いています。めり込み情報が必要なら EPA と組み合わせます。</li>
+  <li>どちらの場合も、AABB などのブロードフェーズで候補ペアを先に絞るのが前提です。精密な判定（ナローフェーズ）にかかるのは、残ったごく一部のペアだけです。</li>
+  <li>GJK を使う場合は、「判定不能（<code>null</code>）」を返せる設計にして、そのときは SAT にフォールバックするか保守的に交差とみなす、という二段構えにすると安全です。</li>
+</ul>
+
+<h2 id="repro">12. 再現方法と限界</h2>
+<pre><code>cd h6-gjk-a
+node src/experiments.mjs   # results.json を生成（数十秒）
+node src/build.mjs         # results.json と src/gjk-core.js から index.html を生成</code></pre>
+<ul>
+  <li>計測環境: Node.js v26.7.0（win32 / x64）、計測日時 2026-11-26T18:05:56.385Z。時間は環境によって変わります。比べるべきは比率と傾きです。</li>
+  <li>SAT は素朴な O((n+m)²) 実装、GJK のサポート写像は線形走査です。どちらにも高速化の余地があり（2.・5. 章の補足を参照）、本稿の数値は「素直に書いた場合」の比較です。</li>
+  <li>境界すれすれのケースの基準値（符号付き距離）も浮動小数点で計算しているので、1e−15 以下の帯の判定は基準自体が不確かです。</li>
+  <li>本稿の GJK は真偽判定版です。距離・最近点・めり込み深さは扱っていません。</li>
+</ul>
+
+<footer>
+  参考: E. G. Gilbert, D. W. Johnson, S. S. Keerthi, "A fast procedure for computing the distance between complex objects in three-dimensional space", IEEE Journal of Robotics and Automation, 1988. / C. Ericson, "Real-Time Collision Detection", 2004（SAT と GJK の章）。本文中の数値はすべて同フォルダの計測スクリプトで得たものです。
+</footer>
+</main>
+
+<script>
+/* ===== inlined from src/gjk-core.js ===== */
+// ===== GJK / SAT core (2D, convex polygons as arrays of [x, y]) =====
+// This file is used both by Node experiments and (inlined) by index.html.
+
+function dot(a, b) { return a[0] * b[0] + a[1] * b[1]; }
+function sub(a, b) { return [a[0] - b[0], a[1] - b[1]]; }
+function neg(a) { return [-a[0], -a[1]]; }
+function cross(a, b) { return a[0] * b[1] - a[1] * b[0]; }
+function len(a) { return Math.hypot(a[0], a[1]); }
+function centroid(P) {
+  let x = 0, y = 0;
+  for (const p of P) { x += p[0]; y += p[1]; }
+  return [x / P.length, y / P.length];
+}
+
+// ---- support mapping ----
+// support_P(d) = argmax_{p in P} p . d   (linear scan; counts dot products)
+function supportPoly(P, d, counter) {
+  let best = 0, bv = dot(P[0], d);
+  for (let i = 1; i < P.length; i++) {
+    const v = dot(P[i], d);
+    if (v > bv) { bv = v; best = i; }
+  }
+  if (counter) counter.dots += P.length;
+  return P[best];
+}
+// support of Minkowski difference A - B : s_A(d) - s_B(-d)
+function supportMD(A, B, d, counter) {
+  const a = supportPoly(A, d, counter);
+  const b = supportPoly(B, neg(d), counter);
+  if (counter) counter.supportCalls++;
+  return { p: sub(a, b), a, b };
+}
+
+// ---- safe boolean GJK ----
+// Returns { hit: true | false | null, reason, iterations, ... }
+//   hit === null means "undetermined" (iteration cap hit) -> caller should fall back.
+// Closed-set convention: touching (origin on boundary of A-B) counts as hit.
+function gjkIntersect(A, B, opt = {}) {
+  const maxIter = opt.maxIter ?? 64;
+  const eps = opt.eps ?? 1e-12;          // relative tolerance
+  const counter = opt.counter ?? { dots: 0, supportCalls: 0 };
+  const trace = opt.trace ? [] : null;
+  const log = (step) => { if (trace) trace.push(step); };
+
+  let d = sub(centroid(A), centroid(B));
+  if (d[0] === 0 && d[1] === 0) d = [1, 0];
+  let s0 = supportMD(A, B, d, counter);
+  let S = [s0.p];                       // simplex, newest point last
+  log({ kind: 'init', d, simplex: S.slice() });
+  if (S[0][0] === 0 && S[0][1] === 0) {
+    return done(true, 'origin-is-a-vertex', 0);
+  }
+  d = neg(S[0]);
+
+  for (let iter = 1; iter <= maxIter; iter++) {
+    const sp = supportMD(A, B, d, counter);
+    const p = sp.p;
+    const pd = dot(p, d);
+    const tol = eps * len(d) * (len(p) + 1e-300);
+    log({ kind: 'support', d, p, pd });
+    // (0) numeric guard: overflow / NaN -> give up explicitly (caller falls back)
+    if (!Number.isFinite(pd) || !Number.isFinite(tol)) return done(null, 'non-finite', iter);
+    // (1) separation: support point does not reach past the origin along d
+    if (pd < -tol) return done(false, 'separating-axis-found', iter, { axis: d });
+    // (2) progress: new point must be strictly farther along d than the simplex
+    let sMax = -Infinity;
+    for (const q of S) sMax = Math.max(sMax, dot(q, d));
+    if (pd - sMax <= tol) {
+      // no progress while pd >= -tol  => origin lies on the boundary (within tol)
+      return done(true, 'no-progress-on-boundary', iter);
+    }
+    S.push(p);
+    const r = doSimplex(S, eps);
+    log({ kind: 'update', region: r.region, simplex: r.S.slice(), d: r.d });
+    if (r.contains) return done(true, r.region, iter);
+    S = r.S; d = r.d;
+  }
+  return done(null, 'max-iterations', maxIter);
+
+  function done(hit, reason, iterations, extra = {}) {
+    return { hit, reason, iterations, simplex: S, counter, trace, ...extra };
+  }
+}
+
+// Voronoi-region update. S: [.., A] with A the newest point.
+function doSimplex(S, eps = 1e-12) {
+  if (S.length === 2) return lineCase(S[1], S[0], eps);
+  return triangleCase(S[2], S[1], S[0], eps);
+}
+
+function leftPerp(v) { return [-v[1], v[0]]; }
+function rightPerp(v) { return [v[1], -v[0]]; }
+
+function lineCase(A, B, eps) {
+  const AB = sub(B, A), AO = neg(A);
+  const lAO = len(AO);
+  if (lAO === 0) return { contains: true, region: 'origin-at-vertex-A', S: [A] };
+  if (dot(AB, AO) <= 0) {
+    // Voronoi region of vertex A (theoretically unreachable, kept for safety)
+    return { contains: false, region: 'vertex-A', S: [A], d: AO };
+  }
+  const c = cross(AB, AO);
+  if (Math.abs(c) <= eps * len(AB) * lAO) {
+    // origin on segment AB (collinear): touching
+    return { contains: true, region: 'origin-on-segment', S: [B, A] };
+  }
+  // perpendicular of AB pointing to the origin side (no triple product)
+  const d = c > 0 ? leftPerp(AB) : rightPerp(AB);
+  return { contains: false, region: 'edge-AB', S: [B, A], d };
+}
+
+function triangleCase(A, B, C, eps) {
+  const AB = sub(B, A), AC = sub(C, A), AO = neg(A);
+  const lAO = len(AO);
+  if (lAO === 0) return { contains: true, region: 'origin-at-vertex-A', S: [C, B, A] };
+  const z = cross(AB, AC);
+  if (Math.abs(z) <= eps * len(AB) * len(AC)) {
+    // degenerate (collinear) triangle: keep the longest segment and redo the line case
+    const cand = [[A, B], [A, C], [B, C]];
+    cand.sort((u, v) => len(sub(v[1], v[0])) - len(sub(u[1], u[0])));
+    const [P, Q] = cand[0];
+    const r = lineCase(Q, P, eps);
+    return { ...r, region: 'degenerate-triangle->' + r.region };
+  }
+  // outward normals of edges AB and AC (pointing away from the third vertex)
+  const nAB = z > 0 ? rightPerp(AB) : leftPerp(AB);
+  const nAC = z > 0 ? leftPerp(AC) : rightPerp(AC);
+  const dAB = dot(nAB, AO), dAC = dot(nAC, AO);
+  if (dAB > eps * len(nAB) * lAO) {
+    if (dot(AB, AO) > 0) return { contains: false, region: 'edge-AB', S: [B, A], d: nAB };
+    return { contains: false, region: 'vertex-A', S: [A], d: AO };
+  }
+  if (dAC > eps * len(nAC) * lAO) {
+    if (dot(AC, AO) > 0) return { contains: false, region: 'edge-AC', S: [C, A], d: nAC };
+    return { contains: false, region: 'vertex-A', S: [A], d: AO };
+  }
+  return { contains: true, region: 'inside-triangle', S: [C, B, A] };
+}
+
+// ---- naive "tutorial style" GJK (triple products, no guards) for comparison ----
+function triple(a, b, c) { // (a x b) x c = b(a.c) - a(b.c)
+  const ac = dot(a, c), bc = dot(b, c);
+  return [b[0] * ac - a[0] * bc, b[1] * ac - a[1] * bc];
+}
+function gjkNaive(A, B, opt = {}) {
+  const maxIter = opt.maxIter ?? 1000;
+  const counter = opt.counter ?? { dots: 0, supportCalls: 0 };
+  const strict = opt.strict ?? true;   // true: "dot < 0" means separated
+  let d = [1, 0];
+  let S = [supportMD(A, B, d, counter).p];
+  d = neg(S[0]);
+  for (let iter = 1; iter <= maxIter; iter++) {
+    const a = supportMD(A, B, d, counter).p;
+    const ad = dot(a, d);
+    if (strict ? ad < 0 : ad <= 0) return { hit: false, iterations: iter };
+    S.push(a);
+    if (S.length === 2) {
+      const [b, aa] = S, AB = sub(b, aa), AO = neg(aa);
+      d = triple(AB, AO, AB);
+    } else {
+      const [c, b, aa] = S, AB = sub(b, aa), AC = sub(c, aa), AO = neg(aa);
+      const abPerp = triple(AC, AB, AB), acPerp = triple(AB, AC, AC);
+      if (dot(abPerp, AO) > 0) { S = [b, aa]; d = abPerp; }
+      else if (dot(acPerp, AO) > 0) { S = [c, aa]; d = acPerp; }
+      else return { hit: true, iterations: iter };
+    }
+  }
+  return { hit: null, iterations: maxIter };
+}
+
+// ---- SAT (edge normals of both polygons) ----
+function satIntersect(A, B, opt = {}) {
+  const counter = opt.counter ?? { dots: 0, axes: 0 };
+  const polys = [A, B];
+  for (const P of polys) {
+    for (let i = 0; i < P.length; i++) {
+      const e = sub(P[(i + 1) % P.length], P[i]);
+      const n = [-e[1], e[0]];
+      counter.axes++;
+      let minA = Infinity, maxA = -Infinity, minB = Infinity, maxB = -Infinity;
+      for (const p of A) { const v = dot(p, n); if (v < minA) minA = v; if (v > maxA) maxA = v; }
+      for (const p of B) { const v = dot(p, n); if (v < minB) minB = v; if (v > maxB) maxB = v; }
+      counter.dots += A.length + B.length;
+      if (maxA < minB || maxB < minA) return { hit: false, axis: n, counter };
+    }
+  }
+  return { hit: true, counter };
+}
+
+// ---- helpers ----
+function convexHull(points) {
+  const P = points.map(p => [p[0], p[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (P.length < 3) return P;
+  const lower = [], upper = [];
+  for (const p of P) {
+    while (lower.length >= 2 && cross(sub(lower[lower.length - 1], lower[lower.length - 2]), sub(p, lower[lower.length - 2])) <= 0) lower.pop();
+    lower.push(p);
+  }
+  for (let i = P.length - 1; i >= 0; i--) {
+    const p = P[i];
+    while (upper.length >= 2 && cross(sub(upper[upper.length - 1], upper[upper.length - 2]), sub(p, upper[upper.length - 2])) <= 0) upper.pop();
+    upper.push(p);
+  }
+  upper.pop(); lower.pop();
+  return lower.concat(upper);
+}
+function minkowskiDiff(A, B) {
+  const pts = [];
+  for (const a of A) for (const b of B) pts.push(sub(a, b));
+  return convexHull(pts);
+}
+
+/* ===== demo ===== */
+(function () {
+  const A = [[0, 0], [4, 0], [5, 3], [1, 4]];
+  const Bbase = [[0, 0], [4, 0], [3, 4]];
+  const presets = {
+    overlap: [3, 2], separate: [8, 1], vtouch: [5, 3], etouch: [3, 3.5],
+    near: [3 + 0.001, 3.5 + 0.004], deep: [1, 0.5],
+  };
+  let t = presets.overlap.slice();
+  let trace = [], result = null, step = 0;
+  const world = document.getElementById('world'), mink = document.getElementById('mink');
+  const wc = world.getContext('2d'), mc = mink.getContext('2d');
+  const W = { s: 26, ox: 70, oy: 300 };              // world -> canvas
+  const M = { s: 18, ox: 230, oy: 180 };             // minkowski -> canvas
+  const regionJa = {
+    'edge-AB': '原点は辺 AB の外側 → C を捨てて線分 [B, A] を残す',
+    'edge-AC': '原点は辺 AC の外側 → B を捨てて線分 [C, A] を残す',
+    'vertex-A': '原点は頂点 A の領域 → 点 A だけを残す',
+    'inside-triangle': '原点は三角形の内部（または辺上）→ 交差',
+    'origin-on-segment': '原点が線分上にある → 接触（交差）',
+    'origin-at-vertex-A': '原点が頂点に一致 → 接触（交差）',
+  };
+  const reasonJa = {
+    'separating-axis-found': 'サポート点が原点を越えない方向 d が見つかった（d が分離軸）',
+    'inside-triangle': '原点を含む三角形が見つかった',
+    'origin-on-segment': '原点が A − B 上の線分の上にある（接触）',
+    'origin-at-vertex-A': '原点が A − B の頂点に一致（接触）',
+    'origin-is-a-vertex': '最初のサポート点が原点（接触）',
+    'no-progress-on-boundary': '前進できず、原点は境界上（許容誤差内）',
+    'max-iterations': '反復上限に到達（判定不能）',
+    'non-finite': '数値が有限でない（判定不能）',
+  };
+  const Bpoly = () => Bbase.map(p => [p[0] + t[0], p[1] + t[1]]);
+  const fmt = (v) => '(' + v.map(x => (Math.abs(x - Math.round(x)) < 1e-9 ? Math.round(x) : x.toFixed(3))).join(', ') + ')';
+  function run() {
+    const B = Bpoly();
+    result = gjkIntersect(A, B, { trace: true });
+    trace = result.trace;
+    step = trace.length;      // show final state by default
+    draw();
+  }
+  function stateAt(k) {       // simplex & direction after k trace entries
+    let S = [], d = null, p = null, text = '';
+    for (let i = 0; i < k; i++) {
+      const e = trace[i];
+      if (e.kind === 'init') { S = e.simplex; d = neg(e.simplex[0]); p = null; text = '初期方向 ' + fmt(e.d) + ' のサポート点 S₀ = ' + fmt(e.simplex[0]) + '。次は原点へ向かう d = −S₀。'; }
+      else if (e.kind === 'support') { p = e.p; d = e.d; text = '方向 d = ' + fmt(e.d) + ' のサポート点 p = ' + fmt(e.p) + '、p·d = ' + (+e.pd.toPrecision(6)) + (e.pd < 0 ? '（負：原点を越えない → 分離）' : '（原点を越えた → シンプレックスに追加）'); }
+      else if (e.kind === 'update') {
+        text = (S.length === 1 && e.region === 'edge-AB')
+          ? '線分ケース：原点は辺 AB の帯の中にある → AB に垂直で原点側を向く方向を次の d にする'
+          : (S.length === 2 && regionJa[e.region] ? '三角形ケース：' : '') + (regionJa[e.region] || e.region);
+        S = e.simplex; p = null; d = e.d || null;
+      }
+    }
+    return { S, d, p, text };
+  }
+  function toW(p) { return [W.ox + p[0] * W.s, W.oy - p[1] * W.s]; }
+  function toM(p) { return [M.ox + p[0] * M.s, M.oy - p[1] * M.s]; }
+  function poly(ctx, P, map, fill, stroke, lw) {
+    ctx.beginPath();
+    P.forEach((p, i) => { const q = map(p); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
+    ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 2; ctx.stroke(); }
+  }
+  function grid(ctx, map, s, w, h, o) {
+    ctx.strokeStyle = '#eef0f3'; ctx.lineWidth = 1;
+    for (let x = -30; x <= 30; x++) { const a = map([x, -30]), b = map([x, 30]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+    for (let y = -30; y <= 30; y++) { const a = map([-30, y]), b = map([30, y]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+    ctx.strokeStyle = '#c9ced6';
+    const a = map([-30, 0]), b = map([30, 0]), c = map([0, -30]), d = map([0, 30]);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.moveTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.stroke();
+  }
+  function arrow(ctx, from, to, color) {
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(from[0], from[1]); ctx.lineTo(to[0], to[1]); ctx.stroke();
+    const ang = Math.atan2(to[1] - from[1], to[0] - from[0]);
+    ctx.beginPath(); ctx.moveTo(to[0], to[1]);
+    ctx.lineTo(to[0] - 11 * Math.cos(ang - 0.4), to[1] - 11 * Math.sin(ang - 0.4));
+    ctx.lineTo(to[0] - 11 * Math.cos(ang + 0.4), to[1] - 11 * Math.sin(ang + 0.4));
+    ctx.closePath(); ctx.fill();
+  }
+  function draw() {
+    const B = Bpoly();
+    // world
+    wc.clearRect(0, 0, world.width, world.height);
+    grid(wc, toW);
+    poly(wc, A, toW, 'rgba(47,111,223,0.18)', '#2f6fdf', 2);
+    poly(wc, B, toW, 'rgba(224,123,31,0.20)', '#e07b1f', 2);
+    wc.fillStyle = '#1f2328'; wc.font = '14px sans-serif';
+    wc.fillText('A', toW([1.6, 1.6])[0], toW([1.6, 1.6])[1]);
+    const cb = centroid(B); wc.fillText('B', toW(cb)[0] - 4, toW(cb)[1] + 4);
+    wc.fillText('B の平行移動 t = ' + fmt(t), 10, 20);
+    // minkowski
+    mc.clearRect(0, 0, mink.width, mink.height);
+    grid(mc, toM);
+    const pts = []; for (const a of A) for (const b of B) pts.push(sub(a, b));
+    const H = convexHull(pts);
+    poly(mc, H, toM, 'rgba(110,119,129,0.18)', '#6e7781', 1.5);
+    mc.fillStyle = '#8c959f'; for (const p of pts) { const q = toM(p); mc.fillRect(q[0] - 1.5, q[1] - 1.5, 3, 3); }
+    const st = stateAt(step);
+    if (st.S.length >= 2) poly(mc, st.S, toM, st.S.length === 3 ? 'rgba(26,127,55,0.18)' : null, '#1a7f37', 2.5);
+    st.S.forEach((p, i) => { const q = toM(p); mc.fillStyle = '#1a7f37'; mc.beginPath(); mc.arc(q[0], q[1], 5, 0, 7); mc.fill(); mc.fillStyle = '#0d4a20'; mc.font = '13px sans-serif'; mc.fillText(i === st.S.length - 1 ? 'A(新)' : (i === 0 && st.S.length === 3 ? 'C' : 'B'), q[0] + 7, q[1] - 6); });
+    if (st.p) { const q = toM(st.p); mc.strokeStyle = '#8250df'; mc.lineWidth = 2; mc.beginPath(); mc.arc(q[0], q[1], 8, 0, 7); mc.stroke(); }
+    if (st.d && (st.d[0] || st.d[1])) {
+      const L = Math.hypot(st.d[0], st.d[1]); const o = toM([0, 0]);
+      arrow(mc, o, [o[0] + 60 * st.d[0] / L, o[1] - 60 * st.d[1] / L], '#cf222e');
+      mc.fillStyle = '#cf222e'; mc.font = '13px sans-serif'; mc.fillText('d', o[0] + 66 * st.d[0] / L, o[1] - 66 * st.d[1] / L);
+    }
+    const o = toM([0, 0]); mc.strokeStyle = '#cf222e'; mc.lineWidth = 2.5;
+    mc.beginPath(); mc.moveTo(o[0] - 7, o[1]); mc.lineTo(o[0] + 7, o[1]); mc.moveTo(o[0], o[1] - 7); mc.lineTo(o[0], o[1] + 7); mc.stroke();
+    mc.fillStyle = '#1f2328'; mc.font = '13px sans-serif';
+    mc.fillText('A − B（頂点 ' + H.length + ' 個）  ステップ ' + step + ' / ' + trace.length, 10, 20);
+    // text
+    document.getElementById('steptext').textContent = step === 0 ? '「次へ」でトレースを 1 段ずつ進められます。' : 'ステップ ' + step + '：' + st.text;
+    const sat = satIntersect(A, B).hit, nv = gjkNaive(A, B).hit;
+    const lab = (h) => h === true ? '<span class="bad">交差（接触を含む）</span>' : h === false ? '<span class="good">分離</span>' : '<span class="warnc">判定不能</span>';
+    document.getElementById('status').innerHTML =
+      '安全版 GJK：' + lab(result.hit) + '　理由：' + (reasonJa[result.reason] || result.reason) + '（反復 ' + result.iterations + ' 回、サポート呼び出し ' + result.counter.supportCalls + ' 回）<br>' +
+      '素朴版 GJK（三重積）：' + lab(nv) + '　／　SAT：' + lab(sat) + '（候補軸は ' + (A.length + B.length) + ' 本）';
+  }
+  // drag
+  let dragging = false, grab = null;
+  function evPos(ev) { const r = world.getBoundingClientRect(); const sx = world.width / r.width, sy = world.height / r.height; return [((ev.clientX - r.left) * sx - W.ox) / W.s, (W.oy - (ev.clientY - r.top) * sy) / W.s]; }
+  world.addEventListener('pointerdown', (ev) => { dragging = true; const p = evPos(ev); grab = [p[0] - t[0], p[1] - t[1]]; world.setPointerCapture(ev.pointerId); });
+  world.addEventListener('pointermove', (ev) => { if (!dragging) return; const p = evPos(ev); t = [Math.round((p[0] - grab[0]) * 4) / 4, Math.round((p[1] - grab[1]) * 4) / 4]; run(); });
+  world.addEventListener('pointerup', () => { dragging = false; });
+  document.getElementById('preset').addEventListener('change', (e) => { t = presets[e.target.value].slice(); run(); step = 0; draw(); });
+  document.getElementById('first').onclick = () => { step = 0; draw(); };
+  document.getElementById('prev').onclick = () => { step = Math.max(0, step - 1); draw(); };
+  document.getElementById('next').onclick = () => { step = Math.min(trace.length, step + 1); draw(); };
+  document.getElementById('last').onclick = () => { step = trace.length; draw(); };
+  run(); step = 0; draw();
+})();
+</script>
+</body>
+</html>

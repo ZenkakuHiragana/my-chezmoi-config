@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Python の re が「ある入力だけ」急に遅くなる理由と、危ないパターンの見分け方・直し方</title>
+<style>
+:root {
+  --fg: #1d232b; --muted: #5a6573; --bg: #ffffff; --soft: #f4f6f9; --line: #d9dee5;
+  --accent: #b4232f; --ok: #1f6f43; --blue: #2457a6;
+  --k0: #fde2b8; --k1: #cfe6ff; --k2: #d8f0d0; --k3: #f3d4ee;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; color: var(--fg); background: var(--bg);
+  font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+  line-height: 1.8; font-size: 16.5px; }
+main { max-width: 780px; margin: 0 auto; padding: 28px 20px 80px; }
+h1 { font-size: 1.65rem; line-height: 1.4; margin: 0.2em 0 0.6em; }
+h2 { font-size: 1.32rem; line-height: 1.45; margin: 2.4em 0 0.6em; padding-top: 0.6em; border-top: 2px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 1.8em 0 0.4em; }
+p { margin: 0.7em 0; }
+code { font-family: ui-monospace, "Cascadia Code", Consolas, "SFMono-Regular", Menlo, monospace; font-size: 0.92em;
+  background: var(--soft); padding: 0.05em 0.3em; border-radius: 4px; overflow-wrap: anywhere; }
+pre { background: #1f2430; color: #e8ecf2; padding: 14px 16px; border-radius: 8px; overflow-x: auto; line-height: 1.55; font-size: 0.86rem; }
+pre code { background: none; padding: 0; color: inherit; overflow-wrap: normal; font-size: 1em; }
+pre.out { background: var(--soft); color: var(--fg); border: 1px solid var(--line); }
+.tablewrap { overflow-x: auto; margin: 1em 0; }
+table { border-collapse: collapse; font-size: 0.92rem; min-width: 100%; }
+th, td { border-bottom: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+th { background: var(--soft); font-weight: 600; }
+td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+td.bad { color: var(--accent); font-weight: 600; }
+td.good { color: var(--ok); font-weight: 600; }
+figure { margin: 1.6em 0; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 10px; line-height: 1.65; }
+.lead { font-size: 1.05rem; }
+.note { font-size: 0.92rem; color: var(--muted); }
+.callout { border-left: 4px solid var(--accent); background: #fbf1f2; padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 1.2em 0; }
+.callout.ok { border-left-color: var(--ok); background: #eff7f2; }
+.q { font-weight: 700; }
+/* 図 1 */
+svg.chart { width: 100%; max-width: 600px; margin: 0 auto; height: auto; display: block; font-family: inherit; }
+svg .grid { stroke: #e5e9ef; stroke-width: 1; }
+svg .tick { fill: #5a6573; font-size: 15px; }
+svg .axis { fill: #1d232b; font-size: 15px; }
+svg .val { fill: var(--accent); font-size: 15px; font-weight: 600; }
+svg .lab { font-size: 16px; font-weight: 600; }
+svg .lab-fail { fill: var(--accent); }
+svg .lab-ok { fill: var(--ok); }
+svg .s-fail { fill: none; stroke: var(--accent); stroke-width: 2.5; }
+svg .s-ok { fill: none; stroke: var(--ok); stroke-width: 2.5; }
+svg .s-poss { fill: none; stroke: #4c9a6e; stroke-width: 2; stroke-dasharray: 6 4; }
+svg .s-fail-pt { fill: var(--accent); }
+svg .s-ok-pt { fill: var(--ok); }
+svg .s-poss-pt { fill: #fff; stroke: #4c9a6e; stroke-width: 2; }
+/* 図 2・3 */
+.routes-h { font-weight: 600; margin: 0.4em 0 0.5em; }
+.routelist { list-style: none; margin: 0 0 1.2em; padding: 0; }
+.routelist li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 5px 0; border-bottom: 1px dashed #e3e7ec; }
+.routelist .no { width: 1.8em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.85rem; }
+.routelist .cells { display: inline-flex; }
+.routelist .desc { font-size: 0.86rem; color: var(--fg); flex: 1 1 260px; line-height: 1.5; }
+.c { display: inline-block; flex: none; width: 1.9em; height: 1.9em; line-height: 1.9em; text-align: center;
+  font-family: ui-monospace, Consolas, monospace; font-size: 0.95rem; border-top: 2px solid transparent; border-bottom: 2px solid transparent; }
+.c.chunk { border-color: #7a5a1a; }
+.c.chunk.first { border-left: 2px solid #7a5a1a; border-radius: 6px 0 0 6px; }
+.c.chunk.last { border-right: 2px solid #7a5a1a; border-radius: 0 6px 6px 0; }
+.c.k0 { background: var(--k0); } .c.k1 { background: var(--k1); } .c.k2 { background: var(--k2); } .c.k3 { background: var(--k3); }
+.c.rest { color: #9aa3ae; background: #f3f4f6; border: 1px solid #e3e6ea; }
+.c.skip { color: #c2c8cf; }
+.c.eat { background: var(--k1); border: 1px solid #7aa6d8; }
+.c.probe { background: #fff; border: 1px solid #7aa6d8; }
+.legend-inline { font-size: 0.86rem; color: var(--muted); }
+footer.notes { margin-top: 3em; padding-top: 1em; border-top: 2px solid var(--line); font-size: 0.9rem; color: #38414c; }
+footer.notes h2 { border: none; margin-top: 0.5em; font-size: 1.1rem; }
+footer.notes li { margin: 0.3em 0; }
+@media (max-width: 480px) {
+  body { font-size: 15.5px; }
+  main { padding: 18px 14px 60px; }
+  h1 { font-size: 1.38rem; }
+  pre { font-size: 0.8rem; }
+  .c { width: 1.7em; height: 1.7em; line-height: 1.7em; }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Python の正規表現が「ある入力だけ」急に遅くなるのはなぜか<br><small style="font-size:0.72em;font-weight:600">re が試すルートを数えて、危ない形を見分け、意味を変えずに直す</small></h1>
+
+<p class="lead">次の 5 行を実行すると、29 文字の文字列 1 本に 10 秒以上かかります（n は a の個数）。</p>
+
+<pre><code>import re, time
+pat = re.compile(r"^(a+)+$")
+for n in (20, 22, 24, 26, 28):
+    t = time.perf_counter(); pat.match("a" * n + "!")
+    print(n, time.perf_counter() - t)</code></pre>
+
+<div class="tablewrap"><table>
+<thead><tr><th class="num">n</th><th class="num"><code>"a"*n + "!"</code><br>（失敗する）</th><th class="num"><code>"a"*n</code><br>（成功する）</th></tr></thead>
+<tbody>
+<tr><td class="num">20</td><td class="num">45.3 ms</td><td class="num">281 ns</td></tr>
+<tr><td class="num">22</td><td class="num">202 ms</td><td class="num">261 ns</td></tr>
+<tr><td class="num">24</td><td class="num">753 ms</td><td class="num">272 ns</td></tr>
+<tr><td class="num">26</td><td class="num">3.07 秒</td><td class="num">275 ns</td></tr>
+<tr><td class="num">28</td><td class="num bad">12.4 秒</td><td class="num">268 ns</td></tr>
+</tbody></table></div>
+
+<p>このパターンでは、長さそのものは原因ではありません。同じパターンに <code>"a"</code> を 100 万個並べただけの文字列（成功する）を渡しても 233 µs、先頭に <code>"!"</code> を置いた 100 万文字（すぐ失敗する）なら 500 ns で終わります。遅くなるのは、<strong>a の長い並びのあとで、一致に失敗する入力</strong>だけです（<code>"a"*n + "!"</code> のほか、<code>"a"*n + "!bbb"</code> も同じように遅くなります）。しかも a を 1 個増やすたびに時間が約 2 倍（実測で ×1.90〜×2.06）になります。</p>
+
+<figure>
+<svg viewBox="0 0 440 400" role="img" aria-labelledby="f1t" class="chart">
+<title id="f1t">文字数 n と照合時間（縦軸は対数）</title>
+<line x1="70" y1="346.0" x2="426" y2="346.0" class="grid"/>
+<text x="63" y="351.0" text-anchor="end" class="tick">0.1 µs</text>
+<line x1="70" y1="309.8" x2="426" y2="309.8" class="grid"/>
+<text x="63" y="314.8" text-anchor="end" class="tick">1 µs</text>
+<line x1="70" y1="273.6" x2="426" y2="273.6" class="grid"/>
+<text x="63" y="278.6" text-anchor="end" class="tick">10 µs</text>
+<line x1="70" y1="237.3" x2="426" y2="237.3" class="grid"/>
+<text x="63" y="242.3" text-anchor="end" class="tick">0.1 ms</text>
+<line x1="70" y1="201.1" x2="426" y2="201.1" class="grid"/>
+<text x="63" y="206.1" text-anchor="end" class="tick">1 ms</text>
+<line x1="70" y1="164.9" x2="426" y2="164.9" class="grid"/>
+<text x="63" y="169.9" text-anchor="end" class="tick">10 ms</text>
+<line x1="70" y1="128.7" x2="426" y2="128.7" class="grid"/>
+<text x="63" y="133.7" text-anchor="end" class="tick">0.1 秒</text>
+<line x1="70" y1="92.4" x2="426" y2="92.4" class="grid"/>
+<text x="63" y="97.4" text-anchor="end" class="tick">1 秒</text>
+<line x1="70" y1="56.2" x2="426" y2="56.2" class="grid"/>
+<text x="63" y="61.2" text-anchor="end" class="tick">10 秒</text>
+<line x1="70" y1="20.0" x2="426" y2="20.0" class="grid"/>
+<text x="63" y="25.0" text-anchor="end" class="tick">100 秒</text>
+<text x="70.0" y="368" text-anchor="middle" class="tick">10</text>
+<text x="109.6" y="368" text-anchor="middle" class="tick">12</text>
+<text x="149.1" y="368" text-anchor="middle" class="tick">14</text>
+<text x="188.7" y="368" text-anchor="middle" class="tick">16</text>
+<text x="228.2" y="368" text-anchor="middle" class="tick">18</text>
+<text x="267.8" y="368" text-anchor="middle" class="tick">20</text>
+<text x="307.3" y="368" text-anchor="middle" class="tick">22</text>
+<text x="346.9" y="368" text-anchor="middle" class="tick">24</text>
+<text x="386.4" y="368" text-anchor="middle" class="tick">26</text>
+<text x="426.0" y="368" text-anchor="middle" class="tick">28</text>
+<text x="248.0" y="392" text-anchor="middle" class="axis">a の個数 n</text>
+<polyline points="70.0,331.3 109.6,330.6 149.1,330.2 188.7,330.5 228.2,330.4 267.8,329.7 307.3,330.9 346.9,330.2 386.4,330.1 426.0,330.5" class="s-ok"/>
+<circle cx="70.0" cy="331.3" r="3.5" class="s-ok-pt"/>
+<circle cx="109.6" cy="330.6" r="3.5" class="s-ok-pt"/>
+<circle cx="149.1" cy="330.2" r="3.5" class="s-ok-pt"/>
+<circle cx="188.7" cy="330.5" r="3.5" class="s-ok-pt"/>
+<circle cx="228.2" cy="330.4" r="3.5" class="s-ok-pt"/>
+<circle cx="267.8" cy="329.7" r="3.5" class="s-ok-pt"/>
+<circle cx="307.3" cy="330.9" r="3.5" class="s-ok-pt"/>
+<circle cx="346.9" cy="330.2" r="3.5" class="s-ok-pt"/>
+<circle cx="386.4" cy="330.1" r="3.5" class="s-ok-pt"/>
+<circle cx="426.0" cy="330.5" r="3.5" class="s-ok-pt"/>
+<polyline points="70.0,333.1 109.6,331.6 149.1,332.1 188.7,326.3 228.2,330.6 267.8,328.0 307.3,332.9 346.9,331.5 386.4,328.9 426.0,333.0" class="s-poss"/>
+<circle cx="70.0" cy="333.1" r="3.5" class="s-poss-pt"/>
+<circle cx="109.6" cy="331.6" r="3.5" class="s-poss-pt"/>
+<circle cx="149.1" cy="332.1" r="3.5" class="s-poss-pt"/>
+<circle cx="188.7" cy="326.3" r="3.5" class="s-poss-pt"/>
+<circle cx="228.2" cy="330.6" r="3.5" class="s-poss-pt"/>
+<circle cx="267.8" cy="328.0" r="3.5" class="s-poss-pt"/>
+<circle cx="307.3" cy="332.9" r="3.5" class="s-poss-pt"/>
+<circle cx="346.9" cy="331.5" r="3.5" class="s-poss-pt"/>
+<circle cx="386.4" cy="328.9" r="3.5" class="s-poss-pt"/>
+<circle cx="426.0" cy="333.0" r="3.5" class="s-poss-pt"/>
+<polyline points="70.0,251.0 109.6,229.2 149.1,207.6 188.7,185.7 228.2,163.0 267.8,141.1 307.3,117.6 346.9,96.9 386.4,74.8 426.0,52.9" class="s-fail"/>
+<circle cx="70.0" cy="251.0" r="3.5" class="s-fail-pt"/>
+<circle cx="109.6" cy="229.2" r="3.5" class="s-fail-pt"/>
+<circle cx="149.1" cy="207.6" r="3.5" class="s-fail-pt"/>
+<circle cx="188.7" cy="185.7" r="3.5" class="s-fail-pt"/>
+<circle cx="228.2" cy="163.0" r="3.5" class="s-fail-pt"/>
+<circle cx="267.8" cy="141.1" r="3.5" class="s-fail-pt"/>
+<circle cx="307.3" cy="117.6" r="3.5" class="s-fail-pt"/>
+<circle cx="346.9" cy="96.9" r="3.5" class="s-fail-pt"/>
+<circle cx="386.4" cy="74.8" r="3.5" class="s-fail-pt"/>
+<circle cx="426.0" cy="52.9" r="3.5" class="s-fail-pt"/>
+<text x="259.8" y="132.1" text-anchor="end" class="val">45.3 ms</text>
+<text x="338.9" y="87.9" text-anchor="end" class="val">753 ms</text>
+<text x="418.0" y="43.9" text-anchor="end" class="val">12.4 秒</text>
+<text x="76.0" y="75.2" class="lab lab-fail">&#39;a&#39;*n+&#39;!&#39;（最後で失敗）</text>
+<text x="76.0" y="95.2" class="lab lab-fail">2 文字ごとに約 4 倍</text>
+<text x="248.0" y="293.7" class="lab lab-ok" text-anchor="middle">&#39;a&#39;*n（成功）と ^(a++)+$ の失敗入力</text>
+<text x="248.0" y="313.7" class="lab lab-ok" text-anchor="middle">どちらも 0.3 µs 前後で横ばい</text>
+</svg>
+<figcaption>図 1　<code>^(a+)+$</code> の照合時間（縦軸は 1 目盛りで 10 倍）。最後で失敗する入力だけが直線的に、つまり指数的に伸びる。成功する入力と、内側を所有量指定子 <code>a++</code> にした版は、n を増やしても 0.3 µs 前後のまま。</figcaption>
+</figure>
+
+<p>このページでは、なぜこうなるのかを <code>re</code> の照合エンジンの動き方から組み立て、その仕組みを使って「危ない形の見分け方」と「意味を変えない直し方」を導きます。</p>
+
+<h2 id="mechanism">re の照合は「試して、だめなら戻る」</h2>
+
+<p>Python の <code>re</code> は、パターンをまず小さな命令列にコンパイルし、それを C で書かれた照合ループ（<code>_sre</code> モジュール）が文字列の上でたどります。コンパイル結果は <code>re.DEBUG</code> を付けると見られます。</p>
+
+<pre><code>&gt;&gt;&gt; re.compile(r"^(a+)+$", re.DEBUG)
+AT AT_BEGINNING
+MAX_REPEAT 1 MAXREPEAT
+  SUBPATTERN 1 0 0
+    MAX_REPEAT 1 MAXREPEAT
+      LITERAL 97
+AT AT_END
+
+ 0. INFO 4 0b0 1 MAXREPEAT (to 5)
+ 5: AT BEGINNING
+ 7. REPEAT 14 1 MAXREPEAT (to 22)
+11.   MARK 0
+13.   REPEAT_ONE 6 1 MAXREPEAT (to 20)
+17.     LITERAL 0x61 (&#x27;a&#x27;)
+19.     SUCCESS
+20:   MARK 1
+22: MAX_UNTIL
+23. AT END
+25. SUCCESS</code></pre>
+
+<p>後半の番号付きの行が実際に実行される命令です。外側の <code>( … )+</code> は <code>REPEAT … MAX_UNTIL</code>、内側の <code>a+</code> は 1 文字単位の繰り返し専用の <code>REPEAT_ONE</code> になっています。CPython のソースを読むと、この 2 つは次のように動きます。</p>
+
+<ul>
+<li><strong><code>REPEAT_ONE</code>（内側の <code>a+</code>）</strong>：まず a を取れるだけ取り、残りのパターンを試す。だめなら 1 文字返して、また残りを試す。これを最小回数まで繰り返す。</li>
+<li><strong><code>MAX_UNTIL</code>（外側の <code>+</code>）</strong>：1 回分の中身が終わるたびに「もう 1 回中身を試す」を先にやり、それがだめなら「繰り返しをやめて後ろ（ここでは <code>$</code>）を試す」。</li>
+</ul>
+
+<p>どちらも、選べる候補を順番に試し、後ろが失敗したら直前の選択地点に戻って次の候補を試す、という<strong>深さ優先のバックトラック</strong>です。そして照合ループには、「この位置でこの命令を試したら失敗した」と覚えておく仕組みがありません。同じ場面に別のルートでたどり着けば、同じ失敗を最初から計算し直します。</p>
+
+<h3>"aaaa!" で実際に試されるルート</h3>
+
+<p>入力を <code>"aaaa!"</code> に縮めて、照合がどの順にルートを試すかを全部並べたのが図 2 です。外側の <code>+</code> の 1 回分が内側の <code>a+</code> の 1 塊なので、「4 つの a をいくつの塊に、どう分けるか」がルートになります。</p>
+
+<figure>
+<div class="routes">
+<p class="routes-h"><code>^(a+)+$</code> に <code>"aaaa!"</code>：$ の確認 15 回（うち a を 4 つ全部使い切った分け方 8 通り）</p>
+<ol class="routelist">
+<li class="route full"><span class="no">1</span><span class="cells"><span class="c chunk k0 first">a</span><span class="c chunk k0">a</span><span class="c chunk k0">a</span><span class="c chunk k0 last">a</span><span class="c rest">!</span></span><span class="desc">[aaaa] 位置 4 で $ を確認 → “!” が残るので ✗</span></li>
+<li class="route full"><span class="no">2</span><span class="cells"><span class="c chunk k0 first">a</span><span class="c chunk k0">a</span><span class="c chunk k0 last">a</span><span class="c chunk k1 first last">a</span><span class="c rest">!</span></span><span class="desc">[aaa|a] 位置 4 で $ を確認 → “!” が残るので ✗</span></li>
+<li class="route"><span class="no">3</span><span class="cells"><span class="c chunk k0 first">a</span><span class="c chunk k0">a</span><span class="c chunk k0 last">a</span><span class="c rest">a</span><span class="c rest">!</span></span><span class="desc">[aaa] 位置 3 で $ を確認 → 2 文字残るので ✗</span></li>
+<li class="route full"><span class="no">4</span><span class="cells"><span class="c chunk k0 first">a</span><span class="c chunk k0 last">a</span><span class="c chunk k1 first">a</span><span class="c chunk k1 last">a</span><span class="c rest">!</span></span><span class="desc">[aa|aa] 位置 4 で $ を確認 → “!” が残るので ✗</span></li>
+<li class="route full"><span class="no">5</span><span class="cells"><span class="c chunk k0 first">a</span><span class="c chunk k0 last">a</span><span class="c chunk k1 first last">a</span><span class="c chunk k2 first last">a</span><span class="c rest">!</span></span><span class="desc">[aa|a|a] 位置 4 で $ を確認 → “!” が残るので ✗</span></li>
+<li class="route"><span class="no">6</span><span class="cells"><span class="c chunk k0 first">a</span><span class="c chunk k0 last">a</span><span class="c chunk k1 first last">a</span><span class="c rest">a</span><span class="c rest">!</span></span><span class="desc">[aa|a] 位置 3 で $ を確認 → 2 文字残るので ✗</span></li>
+<li class="route"><span class="no">7</span><span class="cells"><span class="c chunk k0 first">a</span><span class="c chunk k0 last">a</span><span class="c rest">a</span><span class="c rest">a</span><span class="c rest">!</span></span><span class="desc">[aa] 位置 2 で $ を確認 → 3 文字残るので ✗</span></li>
+<li class="route full"><span class="no">8</span><span class="cells"><span class="c chunk k0 first last">a</span><span class="c chunk k1 first">a</span><span class="c chunk k1">a</span><span class="c chunk k1 last">a</span><span class="c rest">!</span></span><span class="desc">[a|aaa] 位置 4 で $ を確認 → “!” が残るので ✗</span></li>
+<li class="route full"><span class="no">9</span><span class="cells"><span class="c chunk k0 first last">a</span><span class="c chunk k1 first">a</span><span class="c chunk k1 last">a</span><span class="c chunk k2 first last">a</span><span class="c rest">!</span></span><span class="desc">[a|aa|a] 位置 4 で $ を確認 → “!” が残るので ✗</span></li>
+<li class="route"><span class="no">10</span><span class="cells"><span class="c chunk k0 first last">a</span><span class="c chunk k1 first">a</span><span class="c chunk k1 last">a</span><span class="c rest">a</span><span class="c rest">!</span></span><span class="desc">[a|aa] 位置 3 で $ を確認 → 2 文字残るので ✗</span></li>
+<li class="route full"><span class="no">11</span><span class="cells"><span class="c chunk k0 first last">a</span><span class="c chunk k1 first last">a</span><span class="c chunk k2 first">a</span><span class="c chunk k2 last">a</span><span class="c rest">!</span></span><span class="desc">[a|a|aa] 位置 4 で $ を確認 → “!” が残るので ✗</span></li>
+<li class="route full"><span class="no">12</span><span class="cells"><span class="c chunk k0 first last">a</span><span class="c chunk k1 first last">a</span><span class="c chunk k2 first last">a</span><span class="c chunk k3 first last">a</span><span class="c rest">!</span></span><span class="desc">[a|a|a|a] 位置 4 で $ を確認 → “!” が残るので ✗</span></li>
+<li class="route"><span class="no">13</span><span class="cells"><span class="c chunk k0 first last">a</span><span class="c chunk k1 first last">a</span><span class="c chunk k2 first last">a</span><span class="c rest">a</span><span class="c rest">!</span></span><span class="desc">[a|a|a] 位置 3 で $ を確認 → 2 文字残るので ✗</span></li>
+<li class="route"><span class="no">14</span><span class="cells"><span class="c chunk k0 first last">a</span><span class="c chunk k1 first last">a</span><span class="c rest">a</span><span class="c rest">a</span><span class="c rest">!</span></span><span class="desc">[a|a] 位置 2 で $ を確認 → 3 文字残るので ✗</span></li>
+<li class="route"><span class="no">15</span><span class="cells"><span class="c chunk k0 first last">a</span><span class="c rest">a</span><span class="c rest">a</span><span class="c rest">a</span><span class="c rest">!</span></span><span class="desc">[a] 位置 1 で $ を確認 → 4 文字残るので ✗</span></li>
+</ol>
+<p class="routes-h"><code>^(a++)+$</code> に同じ入力：$ の確認 1 回</p><ol class="routelist">
+<li class="route full"><span class="no">1</span><span class="cells"><span class="c chunk k0 first">a</span><span class="c chunk k0">a</span><span class="c chunk k0">a</span><span class="c chunk k0 last">a</span><span class="c rest">!</span></span><span class="desc">[aaaa] 位置 4 で $ を確認 → “!” が残るので ✗</span></li>
+</ol></div>
+<figcaption>図 2　<code>^(a+)+$</code> が <code>"aaaa!"</code> に対して <code>$</code> を確かめる場面を、試す順に並べたもの。色の付いた枠が外側の繰り返し 1 回分（内側 <code>a+</code> が取った塊）、灰色はまだ使っていない文字。最初の行で「全部まとめて 1 塊」を試し、<code>$</code> が “!” に阻まれると、直前の塊を 1 文字ずつ縮めては後ろを分け直す。どの分け方でも “!” は消えないので、全部が失敗する。下段の <code>a++</code> 版は塊を縮めないので 1 行で終わる。（自作の模型で数えた手順。模型については末尾の注記を参照）</figcaption>
+</figure>
+
+<p>a が 4 個なら、全部を使い切る分け方は「a と a の間の 3 か所それぞれで切るか切らないか」で 2<sup>3</sup> = 8 通り、途中で <code>$</code> を確かめる場面まで含めると 15 回です。a が n 個なら分け方は 2<sup>n−1</sup> 通りになり、a を 1 個足すたびにルートが 2 倍になります。図 1 で実測した「1 文字で約 2 倍」は、このルートの数そのものです。</p>
+
+<p>では、なぜ成功する入力は一瞬なのか。最初のルート（全部を 1 塊）で <code>$</code> が成功すれば、照合はその場で終わり、残りのルートを試しに行かないからです。先頭が “!” の入力が速いのは、最初の <code>a+</code> が 1 文字目で失敗し、分け方を考える段階にすら進まないからです。<strong>ルートの爆発が表に出るのは、成功するルートに出会う前に、曖昧な部分のルートを全部試し尽くさなければならないとき</strong>です。最後で失敗する入力は、成功するルートがどこにも無いので必ずそうなります。入力全体としては成功する場合でも、先に試す選択肢が曖昧な部分で全滅してから後ろの選択肢で成功するなら同じことが起き、<code>^(a+)+b|^a+$</code> に <code>"a"*24</code> を渡すと、結果は一致なのに 575 ms かかりました（1 文字ごとに約 2 倍）。</p>
+
+<p>この見方から、次の 3 つも予測でき、実際その通りになります（n = 24、最後で失敗する入力。比べやすいよう同じ回にまとめて測った値で、冒頭の表とは別の回なので 1 割ほど違います）。</p>
+
+<div class="tablewrap"><table>
+<thead><tr><th>変えたもの</th><th>パターン</th><th class="num">時間</th><th>理由</th></tr></thead>
+<tbody>
+<tr><td>（基準）</td><td><code>^(a+)+$</code></td><td class="num">689 ms</td><td></td></tr>
+<tr><td>非貪欲にする</td><td><code>^(a+?)+?$</code></td><td class="num bad">686 ms</td><td>試す順番が変わるだけで、全部失敗するならルートの総数は同じ</td></tr>
+<tr><td>後ろに必須の文字を置く</td><td><code>^(a+)+b</code></td><td class="num bad">625 ms</td><td>「b が文字列中に無いなら諦める」という事前チェックは入らない</td></tr>
+<tr><td>文字の種類を変える</td><td><code>^(é+)+$</code> / <code>^(😀+)+$</code></td><td class="num bad">689 ms / 694 ms</td><td>効いているのはルートの数で、文字の内部表現の幅ではない</td></tr>
+</tbody></table></div>
+
+<p>Python 3.12.16 でも同じ入力で 690 ms と、増え方も絶対値もほぼ変わりませんでした。</p>
+
+<h2 id="shapes">ルートを掛け算で増やす 4 つの形</h2>
+
+<p>ここまでの仕組みをまとめると、照合にかかる手間はおおよそ「<strong>文字列の同じ区間をパターンが消費できるやり方の数</strong>」×「<strong>照合を始め直す位置の数</strong>」で決まり、それが全部表に出るのは、曖昧な部分のルートを最後まで試し尽くすとき（典型的には最後の 1 文字で失敗するとき）です。前者を増やす形が 3 つ、後者を増やす形が 1 つあります。</p>
+
+<h3>1. 入れ子の繰り返しで、同じ区間を何通りにも分けられる</h3>
+
+<p><code>(a+)+</code> の問題は「繰り返しの中に繰り返しがある」ことではなく、「同じ a の並びを何通りにも分けられる」ことです。分け方が 1 通りに決まる入れ子は速いままです。</p>
+
+<div class="tablewrap"><table>
+<thead><tr><th>パターン</th><th>入力</th><th class="num">時間</th></tr></thead>
+<tbody>
+<tr><td><code>^(ab+)+$</code></td><td><code>"a" + "b"*1000000 + "!"</code></td><td class="num good">30.9 ms</td></tr>
+<tr><td><code>^(ab+)+$</code></td><td><code>"ab"*500000 + "!"</code></td><td class="num good">89.4 ms</td></tr>
+</tbody></table></div>
+
+<p>1 回分の中身が必ず <code>a</code> で始まるので、塊の切れ目は「a の直前」以外にありえません。ルートは 1 本です。</p>
+
+<h3>2. 選択肢 <code>|</code> どうしが同じ文字列に一致できる</h3>
+
+<p><code>^(a|aa)+$</code> に a の並びを渡すと、各位置で「a 1 個」と「a 2 個」の両方が選べます。分け方の数はフィボナッチ数になり、1 文字ごとに約 1.618 倍、2 文字で約 2.618 倍に増えます。実測でも 2 文字ごとに ×2.56〜2.79（n = 32 で 408 ms）でした。</p>
+
+<p>ただし Python の <code>re</code> のパーサは、選択肢に 2 つの書き換えをこの順で施します。まず、<strong>全部の選択肢に共通する先頭部分をくくり出します</strong>（<code>(ab|ac)</code> → <code>a(b|c)</code>）。次に、<strong>残った選択肢がすべて「1 文字のリテラル」か「否定でない文字クラス」（<code>\w</code>、<code>\d</code>、<code>\W</code>、<code>[a-z]</code> など）なら、1 つの文字集合にまとめます</strong>（<code>a(b|c)</code> → <code>a[bc]</code>）。たとえば <code>(\w|\d)</code> は数字に対して \w でも \d でも一致するので危なそうに見えますが、共通の先頭は無く、どちらも 1 文字の文字クラスなので、コンパイル結果は <code>BRANCH</code>（選択）ではなく 1 個の <code>IN</code>（文字集合）になっています。</p>
+
+<pre><code>&gt;&gt;&gt; re.compile(r"^(\w|\d)+$", re.DEBUG)
+AT AT_BEGINNING
+MAX_REPEAT 1 MAXREPEAT
+  SUBPATTERN 1 0 0
+    IN
+      CATEGORY CATEGORY_WORD
+      CATEGORY CATEGORY_DIGIT
+AT AT_END
+
+ 0. INFO 4 0b0 1 MAXREPEAT (to 5)
+ 5: AT BEGINNING
+ 7. REPEAT 14 1 MAXREPEAT (to 22)
+11.   MARK 0
+13.   IN 6 (to 20)
+15.     CATEGORY UNI_WORD
+17.     CATEGORY UNI_DIGIT
+19.     FAILURE
+20:   MARK 1
+22: MAX_UNTIL
+23. AT END
+25. SUCCESS</code></pre>
+
+<p>そのため <code>^(\w|\d)+$</code> は数字 100 万個 + "!" でも 125 ms で終わります。一方、くくり出しの後に、空の選択肢、2 文字以上の選択肢、<code>[^…]</code> や <code>.</code> が残ると、合流は起きず選択はそのまま残ります。<code>(a|a)</code> は a をくくり出した後に「空 | 空」の選択が残るので、<code>^(a|a)+$</code> は 1 文字ごとに約 2 倍（n = 24 の a + "!" で 1.39 秒）になります。共通の先頭が無く、片方が 2 文字の例で比べてみます。</p>
+
+<div class="tablewrap"><table>
+<thead><tr><th>パターン</th><th>入力</th><th class="num">時間</th></tr></thead>
+<tbody>
+<tr><td><code>^(\w|\d\d)+$</code></td><td><code>"1"*34 + "!"</code>（数字）</td><td class="num bad">2.21 秒（2 文字ごとに ×2.51〜2.76）</td></tr>
+<tr><td><code>^(\w|\d\d)+$</code></td><td><code>"a"*1000000 + "!"</code>（英字）</td><td class="num good">211 ms</td></tr>
+</tbody></table></div>
+
+<p>同じパターンでも、数字の並びなら \w と \d\d の 2 ルートが生まれて爆発し、英字の並びなら \d\d が最初の 1 文字で脱落して 1 ルートしか残りません。「特定の入力で急に遅くなる」の「特定の」は、こうしてパターンの中の重なりと、入力に含まれる文字の組み合わせで決まります。</p>
+
+<h3>3. 隣り合う繰り返しが同じ文字を取り合う</h3>
+
+<p>入れ子でなくても、同じ文字を食べられる繰り返しが並んでいると、境目の置き方の数だけルートができます。よくあるのは、間に「省略できる部品」が挟まっていて、それが省略されたときに繰り返しどうしが隣り合う形です。</p>
+
+<p>小数を受け付けるつもりの <code>^\d+\.?\d*$</code> に、小数点の無い数字列 + 余計な 1 文字を渡すと、<code>\.?</code> が空になって <code>\d+\d*</code> が隣り合い、数字の列のどこで <code>\d+</code> と <code>\d*</code> を切り替えるかが n 通りあります。それぞれで後ろの <code>\d*</code> がさらに 1 文字ずつ返すので、手間は n<sup>2</sup> に比例します。</p>
+
+<div class="tablewrap"><table>
+<thead><tr><th class="num">数字の個数 n</th><th class="num"><code>^\d+\.?\d*$</code></th><th class="num">直した <code>^\d+(?:\.\d*)?$</code></th></tr></thead>
+<tbody>
+<tr><td class="num">2,000</td><td class="num">21.4 ms</td><td class="num">60.7 µs</td></tr>
+<tr><td class="num">4,000</td><td class="num">87.6 ms</td><td class="num">125 µs</td></tr>
+<tr><td class="num">8,000</td><td class="num">361 ms</td><td class="num">240 µs</td></tr>
+<tr><td class="num">16,000</td><td class="num bad">1.42 秒</td><td class="num good">481 µs</td></tr>
+</tbody></table></div>
+
+<p>長さを 2 倍にすると時間は ×3.93〜4.12、つまり約 4 倍です。指数ほど劇的ではありませんが、1 万数千文字は「長めのフォーム入力」程度の量です。取り合う繰り返しが 3 つになると n<sup>3</sup> になり、<code>^a*a*a*!</code> では長さ 2 倍ごとに ×7.47〜7.77、a 4,000 個で 12.6 秒 かかりました。</p>
+
+<h3>4. <code>search</code> が開始位置ごとに照合をやり直す</h3>
+
+<p>最後の形はルートの数ではなく、照合を始める位置の数を掛けます。<code>re.search</code> は、文字列の先頭から 1 文字ずつ開始位置をずらしながら、そのつど照合を最初からやり直します（パターンが決まった文字で始まる場合は、その文字が現れる位置まで早送りしますが、文字列がその文字だらけなら早送りの効き目はありません）。</p>
+
+<p>行末の空白を探す <code>re.search(r"\s+$", s)</code> に「空白 n 個 + x」を渡すと、どの開始位置でも <code>\s+</code> が残りの空白を全部取り、1 個ずつ返しながら <code>$</code> を確かめて、全部失敗します。開始位置が n 個、それぞれで最大 n 回なので、n<sup>2</sup>/2 に比例します。</p>
+
+<figure>
+<div class="routes"><p class="routes-h"><code>re.search(r"\s+$", s)</code>：$ の確認は合計 36 回</p><ol class="routelist search"><li><span class="no">0</span><span class="cells"><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c rest">x</span></span><span class="desc">空白 8 個を取り、1 個ずつ返しながら $ を 8 回確認 → ✗</span></li><li><span class="no">1</span><span class="cells"><span class="c skip">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c rest">x</span></span><span class="desc">空白 7 個を取り、1 個ずつ返しながら $ を 7 回確認 → ✗</span></li><li><span class="no">2</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c rest">x</span></span><span class="desc">空白 6 個を取り、1 個ずつ返しながら $ を 6 回確認 → ✗</span></li><li><span class="no">3</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c rest">x</span></span><span class="desc">空白 5 個を取り、1 個ずつ返しながら $ を 5 回確認 → ✗</span></li><li><span class="no">4</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c rest">x</span></span><span class="desc">空白 4 個を取り、1 個ずつ返しながら $ を 4 回確認 → ✗</span></li><li><span class="no">5</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c rest">x</span></span><span class="desc">空白 3 個を取り、1 個ずつ返しながら $ を 3 回確認 → ✗</span></li><li><span class="no">6</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c rest">x</span></span><span class="desc">空白 2 個を取り、1 個ずつ返しながら $ を 2 回確認 → ✗</span></li><li><span class="no">7</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c eat">␣</span><span class="c rest">x</span></span><span class="desc">空白 1 個を取り、1 個ずつ返しながら $ を 1 回確認 → ✗</span></li><li><span class="no">8</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c probe">x</span></span><span class="desc">“x” は <code>\s</code> でないので 1 回の比較で ✗</span></li><li><span class="no">9</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">x</span></span><span class="desc">文字列の終わりの位置：<code>\s+</code> が 1 文字も取れず ✗</span></li></ol><p class="routes-h"><code>re.search(r"(?&lt;!\s)\s+$", s)</code>：$ の確認は合計 8 回</p><ol class="routelist search"><li><span class="no">0</span><span class="cells"><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c eat">␣</span><span class="c rest">x</span></span><span class="desc">空白 8 個を取り、1 個ずつ返しながら $ を 8 回確認 → ✗</span></li><li><span class="no">1</span><span class="cells"><span class="c skip">␣</span><span class="c probe">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">x</span></span><span class="desc">直前が空白なので、<code>(?&lt;!\s)</code> の 1 回の確認で打ち切り</span></li><li><span class="no">2</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c probe">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">x</span></span><span class="desc">直前が空白なので、<code>(?&lt;!\s)</code> の 1 回の確認で打ち切り</span></li><li><span class="no">3</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c probe">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">x</span></span><span class="desc">直前が空白なので、<code>(?&lt;!\s)</code> の 1 回の確認で打ち切り</span></li><li><span class="no">4</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c probe">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">x</span></span><span class="desc">直前が空白なので、<code>(?&lt;!\s)</code> の 1 回の確認で打ち切り</span></li><li><span class="no">5</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c probe">␣</span><span class="c rest">␣</span><span class="c rest">␣</span><span class="c rest">x</span></span><span class="desc">直前が空白なので、<code>(?&lt;!\s)</code> の 1 回の確認で打ち切り</span></li><li><span class="no">6</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c probe">␣</span><span class="c rest">␣</span><span class="c rest">x</span></span><span class="desc">直前が空白なので、<code>(?&lt;!\s)</code> の 1 回の確認で打ち切り</span></li><li><span class="no">7</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c probe">␣</span><span class="c rest">x</span></span><span class="desc">直前が空白なので、<code>(?&lt;!\s)</code> の 1 回の確認で打ち切り</span></li><li><span class="no">8</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c probe">x</span></span><span class="desc">“x” は <code>\s</code> でないので 1 回の比較で ✗</span></li><li><span class="no">9</span><span class="cells"><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">␣</span><span class="c skip">x</span></span><span class="desc">文字列の終わりの位置：<code>\s+</code> が 1 文字も取れず ✗</span></li></ol></div>
+<figcaption>図 3　空白 8 個 + “x” に対する <code>search</code>。行番号が開始位置。青い枠が <code>\s+</code> の取った空白で、薄い文字は開始位置より前（もう見ない）。上段では開始位置を 1 つずらすごとに同じ空白をもう一度取り直し、確認回数が 8, 7, 6, … と三角形に積み上がる（合計 36 回）。下段の後ろ読み <code>(?&lt;!\s)</code> 付きでは、直前が空白の位置を 1 回の確認で捨てるので、仕事は開始位置 0 の 1 行分だけになる（合計 8 回）。（自作の模型で数えた手順）</figcaption>
+</figure>
+
+<div class="tablewrap"><table>
+<thead><tr><th class="num">空白の個数 n</th><th class="num"><code>search(r"\s+$")</code></th><th class="num"><code>match(r"\s+$")</code></th><th class="num"><code>search(r"(?&lt;!\s)\s+$")</code></th></tr></thead>
+<tbody>
+<tr><td class="num">2,000</td><td class="num">17.7 ms</td><td class="num">18.1 µs</td><td class="num">44.7 µs</td></tr>
+<tr><td class="num">4,000</td><td class="num">70.9 ms</td><td class="num">34.7 µs</td><td class="num">86.1 µs</td></tr>
+<tr><td class="num">8,000</td><td class="num">283 ms</td><td class="num">71.1 µs</td><td class="num">176 µs</td></tr>
+<tr><td class="num">16,000</td><td class="num bad">1.14 秒</td><td class="num">139 µs</td><td class="num good">344 µs</td></tr>
+</tbody></table></div>
+
+<p><code>match</code> は開始位置が先頭の 1 か所しかないので、同じパターンでも長さに比例するだけです（ただし意味が違うので、<code>search</code> の代わりにはなりません）。</p>
+
+<h2 id="spot">危ない形の見分け方</h2>
+
+<p>4 つの形はどれも「ルートの数 × 開始位置の数」を増やし、曖昧な部分のルートを試し尽くすときにそれが全部表に出る、という同じ仕組みの現れです。そこで、パターンを見るときは次の 3 つを順に問います。</p>
+
+<ol>
+<li><span class="q">同じ部分文字列を、パターンの 2 通り以上のやり方で消費できるか。</span>入れ子の繰り返しの中身が自分自身を分割できる（<code>(a+)+</code>、<code>(\w+\s?)+</code>）、2 文字以上を含む選択肢どうしが同じ文字列に一致できる（<code>(a|aa)</code>）、省略可能な部品をはさんで同じ文字を取れる繰り返しが並ぶ（<code>\d+\.?\d*</code>）。選択肢は、パーサが共通の先頭をくくり出し、残りが 1 文字ずつなら文字集合にまとめた後の形で判断します。<code>re.DEBUG</code> の出力に <code>BRANCH</code> が残っているかで確かめられます。</li>
+<li><span class="q">その曖昧な部分は、どう重なっているか。</span>繰り返しの中で繰り返される → 指数。曖昧な繰り返しが k 個並ぶ → n<sup>k</sup> 程度。アンカーの無い <code>search</code> で、各開始位置で長い仕事をして失敗する → さらに × n。</li>
+<li><span class="q">曖昧な部分を長く食べさせたあと、その部分を失敗させる入力が作れるか。</span>作れるなら、それが攻撃入力です。形は「曖昧な部分の手前まで一致させる接頭辞 + 繰り返し単位 × n + どの部品も受け付けない 1 文字」。</li>
+</ol>
+
+<p>この 3 つを、ここまでに出てこなかったパターンに当てはめて、実測で答え合わせをしてみます（最後で失敗する入力、時間は実測）。</p>
+
+<div class="tablewrap"><table>
+<thead><tr><th>パターン</th><th>問い 1 → 2 → 3</th><th>入力</th><th class="num">時間</th></tr></thead>
+<tbody>
+<tr><td><code>^([\w.-]+)+@example\.com$</code></td><td>中身が自分を分割できる → 入れ子なので指数 → 末尾に “!” で失敗</td><td><code>"a"*24 + "!"</code></td><td class="num bad">1.17 秒</td></tr>
+<tr><td><code>^(\d+,?)+$</code></td><td><code>,?</code> が省略されると <code>\d+</code> が分割可能 → 入れ子で指数 → 末尾に “x”</td><td><code>"1"*24 + "x"</code></td><td class="num bad">1.27 秒</td></tr>
+<tr><td rowspan="3"><code>^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$</code></td><td rowspan="3">繰り返し 1 回分が必ず “.” で始まり、“.” は <code>[\w-]</code> に入らない → 分け方は 1 通り。<code>match</code> なので開始位置も 1 つ</td><td><code>"a@" + "a"*1000000 + "!"</code></td><td class="num good">22.3 ms</td></tr>
+<tr><td><code>"a@" + "a."*500000 + "!"</code></td><td class="num good">94.5 ms</td></tr>
+<tr><td><code>"a"*1000000</code>（@ が無い）</td><td class="num good">8.81 ms</td></tr>
+</tbody></table></div>
+
+<p>見た目だけでは判断しきれないときや、自分の読みが正しいか確かめたいときは、実際に時間を測ります。ポイントは、攻撃入力の n を<strong>小さい値から少しずつ</strong>増やすことです。指数的な形を大きな n でいきなり試すと戻ってきません（図 1 の倍率のまま伸ばすと、n = 40 で約 14 時間、n = 50 で約 601 日という計算になります）。</p>
+
+<pre><code>import re, time
+
+def growth_check(pattern, make_input, sizes, op="match"):
+    """長さ n の攻撃入力を順に与え、所要時間と直前からの倍率を表示する"""
+    f = getattr(re.compile(pattern), op)
+    prev = None
+    for n in sizes:
+        s = make_input(n)
+        t = time.perf_counter()
+        f(s)
+        dt = time.perf_counter() - t
+        ratio = f"x{dt / prev:.1f}" if prev else ""
+        print(f"n={n:&gt;7}  {dt * 1000:10.3f} ms  {ratio}")
+        prev = dt
+
+pump_fail = lambda n: "a" * n + "!"   # 曖昧な部分を n 回繰り返し、最後に失敗させる
+
+print("1) 1 文字ずつ増やす（指数的な増え方を探す）")
+growth_check(r"^(\w+\s?)+$", pump_fail, [18, 19, 20, 21, 22])
+print("2) 倍々に増やす（多項式的な増え方を探す）")
+growth_check(r"^\d+\.?\d*$", lambda n: "1" * n + "x", [2000, 4000, 8000, 16000])
+print("3) 直した版")
+growth_check(r"^\w+(?:\s\w+)*\s?$", pump_fail, [250000, 500000, 1000000, 2000000])
+growth_check(r"^\d+(?:\.\d*)?$", lambda n: "1" * n + "x", [250000, 500000, 1000000, 2000000])</code></pre>
+
+<pre class="out"><code>1) 1 文字ずつ増やす（指数的な増え方を探す）
+n=     18      22.966 ms  
+n=     19      43.467 ms  x1.9
+n=     20      87.314 ms  x2.0
+n=     21     174.946 ms  x2.0
+n=     22     358.289 ms  x2.0
+2) 倍々に増やす（多項式的な増え方を探す）
+n=   2000      21.700 ms  
+n=   4000      86.069 ms  x4.0
+n=   8000     349.583 ms  x4.1
+n=  16000    1447.908 ms  x4.1
+3) 直した版
+n= 250000      13.419 ms  
+n= 500000      30.487 ms  x2.3
+n=1000000      55.126 ms  x1.8
+n=2000000     122.821 ms  x2.2
+n= 250000       7.726 ms  
+n= 500000      17.738 ms  x2.3
+n=1000000      35.123 ms  x2.0
+n=2000000      63.801 ms  x1.8</code></pre>
+
+<p>1 文字増やして ×2 前後なら指数、長さ 2 倍で ×4 なら n<sup>2</sup>、×8 なら n<sup>3</sup>、×2 なら長さに比例です。</p>
+
+<h2 id="fix">意味を変えずに直す</h2>
+
+<p>仕組みから見ると、直し方は「ルートを 1 本にする」「戻る先を捨てる」「始め直す位置を減らす」「それでも残る被害を囲い込む」の 4 つに分かれます。前の 3 つはパターンの意味を変えうるので、書き換えたら<strong>元のパターンと受理する文字列が同じかを総当たりで比べます</strong>。</p>
+
+<h3>ルートを 1 本にする：曖昧さを消す書き換え</h3>
+
+<p>どの文字をどの部品が食べるかが 1 通りに決まるように書き直すのが、いちばん素直な直し方です。</p>
+
+<div class="tablewrap"><table>
+<thead><tr><th>元</th><th>書き換え後</th><th>何が 1 通りになったか</th></tr></thead>
+<tbody>
+<tr><td><code>^(\w+\s?)+$</code></td><td><code>^\w+(?:\s\w+)*\s?$</code></td><td>単語と単語の間に空白が必須になり、単語の切れ目が空白の位置に固定された</td></tr>
+<tr><td><code>^\d+\.?\d*$</code></td><td><code>^\d+(?:\.\d*)?$</code></td><td>2 つめの数字列は小数点の後ろにしか現れないので、<code>\d+</code> と隣り合わない</td></tr>
+<tr><td><code>^(\d+,?)+$</code></td><td><code>^\d+(?:,\d+)*,?$</code></td><td>数字列の間にカンマが必須になった</td></tr>
+</tbody></table></div>
+
+<p>最初の例は、元が n = 24 の a + "!" で 1.36 秒 だったのに対し、書き換え後は a 100 万個 + "!" で 52.4 ms です。2 つめは上の表のとおり 16,000 桁で 481 µs、3 つめは数字 100 万個 + "x" で 47.4 ms でした。</p>
+
+<p>元の意味を保てているかは、短い文字列を全部作って両方に通すのが確実です。下は 1 つめの例で、英字・数字・下線・アクセント付き文字・空白・タブ・改行・全角空白・記号の 10 種類から長さ 0〜5 の文字列を全部作り、さらにランダムな長い文字列も加えて <code>match</code> の結果を比べるものです。</p>
+
+<pre><code>import itertools, random, re
+
+def same_language(p, q, alphabet, maxlen, n_random=50000, randlen=40):
+    a, b = re.compile(p), re.compile(q)
+    def span(m): return None if m is None else m.span()
+    tests = ("".join(t) for L in range(maxlen + 1) for t in itertools.product(alphabet, repeat=L))
+    rand = ("".join(random.choices(alphabet, k=random.randint(0, randlen))) for _ in range(n_random))
+    return [s for s in itertools.chain(tests, rand) if span(a.match(s)) != span(b.match(s))]
+
+ALPHA = ["a", "_", "1", "é", " ", "\t", "\n", "!", "\u3000", "-"]
+print(same_language(r"^(\w+\s?)+$", r"^\w+(?:\s\w+)*\s?$", ALPHA, 5)[:5])   # → []
+print(same_language(r"^(\w+\s?)+$", r"^\w+(?:\s\w+)*$",    ALPHA, 4, 0)[:5])  # 末尾の \s? を落とした版</code></pre>
+
+<p>書き換え後の版は 161,111 個の入力で一致範囲が完全に一致しました（<code>fullmatch</code> で比べても同じ）。一方、末尾の <code>\s?</code> をうっかり落とした版は、長さ 4 までの 11,111 個のうち 672 個で食い違い、<code>"a "</code> のように末尾に空白が 1 つある文字列を受け付けなくなります。<code>^(\d+,?)+$</code> の書き換えでも、末尾の <code>,?</code> を落とすと <code>"1,"</code> などで食い違いが出ました（正しい版は 335,923 個で一致）。<code>^\d+\.?\d*$</code> の書き換えも、アラビア・インド数字や改行を含む 335,923 個で一致を確かめています。曖昧さを消す書き換えでは、元のパターンが「たまたま」受け付けていた端の文字列を落としやすいので、比較は省かないでください。</p>
+
+<p class="note">捕獲グループの中身を使っていた場合は、それも比べる対象です。上の書き換えでは <code>(?:…)</code> にしたので、元の <code>group(1)</code> は無くなっています。</p>
+
+<h3>戻る先を捨てる：所有量指定子と原子グループ（Python 3.11 以降）</h3>
+
+<p>Python 3.11 から、<code>re</code> は所有量指定子 <code>*+ ++ ?+ {m,n}+</code> と原子グループ <code>(?&gt;…)</code> を受け付けます。どちらも「いったん取った分は、後ろが失敗しても返さない」指定で、図 2 で言えば、塊を 1 文字ずつ縮めて分け直す枝をまるごと切り落とします。<code>^(a++)+$</code> は a 100 万個 + "!" で 234 µs です。</p>
+
+<p>曖昧な部分の外側を丸ごと原子化する書き方もできます。</p>
+
+<ul>
+<li><code>^(?:\w++\s?)+$</code>（単語を返さない）：a 100 万個 + "!" で 4.89 ms</li>
+<li><code>^(?:\w+\s?)++$</code>（繰り返し全体を返さない）：同じ入力で 8.18 ms</li>
+</ul>
+
+<p>この 2 つも、上と同じ総当たりで <code>^(\w+\s?)+$</code> と受理が一致しました。元のパターンには「単語を途中で切って、残りを次の繰り返しの <code>\w+</code> に回す」ルートがありますが、そうやって受理できる文字列は、切らずに 1 塊で取っても受理できます。返す選択肢を捨てても、受理する文字列は減らないわけです。</p>
+
+<p>逆に、後ろの部品が「返してもらった文字」を必要とする場面で使うと意味が変わります。公式ドキュメントの例どおり <code>re.fullmatch(r"a*+a", "aaaa")</code> は <code>None</code> ですし、<code>^\w+\d$</code> を <code>^\w++\d$</code> にすると、<code>\w++</code> が末尾の数字まで取って返さないので <code>"a1"</code> にすら一致しなくなります（長さ 5 までの 364 個中 30 個で食い違い）。所有化で捨てられるのは「短く取り直す」選択だけではありません。グループの中の選択肢を選び直す余地も一緒に捨てます。<code>(?:a|ab)+c</code> を <code>(?:a|ab)++c</code> にすると、<code>"abc"</code> に一致しなくなります（<code>fullmatch</code> で長さ 7 までの 21,845 個中 26 個で食い違い）。元のパターンは最初に <code>a</code> を選んで行き詰まったあと <code>ab</code> に選び直して成功しますが、所有化した版はその選び直しができないからです。<strong>意味が変わるのは、元のパターンが所有化した部分の中で「別の取り方」をしないと成功しない入力があるとき</strong>で、そうした入力が無ければ意味は保たれます（<code>^a*+a?$</code> と <code>^a*a?$</code> や、上の単語の例）。その有無は見た目では判断せず、差分テストで確かめます。</p>
+
+<p>また、所有化はルートの枝を切るだけで、<code>search</code> が開始位置ごとにやり直す分は減らせません。<code>re.search(r"\s++$", " "*n + "x")</code> は、各開始位置で空白を数え上げる仕事が残るので、長さ 2 倍で ×3.6〜5.1（16,000 個で 381 ms）と、二乗のままでした。</p>
+
+<h3>始め直す位置を減らす：後ろ読みか、正規表現をやめる</h3>
+
+<p>図 3 の下段のように、<code>(?&lt;!\s)\s+$</code> と書けば「直前が空白の位置からは始めない」ので、空白の連なりの先頭でしか本格的な照合が走りません。16,000 個で 344 µs です。<code>search</code> が返す一致範囲は元の <code>\s+$</code> と同じで、空白・タブ・改行・全角空白・<code>\x1c</code>・<code>\r</code>・英字を混ぜた 1,010,800 個の文字列で食い違いはありませんでした（<code>re.MULTILINE</code> を付けた場合も、<code>$</code> を <code>\Z</code> にした場合も一致）。</p>
+
+<p>末尾の空白を取り除きたいだけなら、正規表現自体が要りません。<code>re.sub(r"\s+$", "", s)</code> と <code>s.rstrip()</code> は 137,257 個の文字列ですべて同じ結果になり、<code>str</code> の <code>\s</code> と <code>str.isspace()</code> は Unicode の全コードポイントで一致しました（3.15.2 で確認）。</p>
+
+<h3>それでも残る被害を囲い込む</h3>
+
+<p><strong>入力の長さに上限を設ける</strong>のは、多項式型には効きますが、指数型にはほとんど効きません。n<sup>2</sup> 型なら長さを 1/16 にすれば時間は約 1/256 になりますが、指数型は図 1 のとおり 24 文字で 753 ms かかるので、現実的な上限の内側で十分に止まってしまいます。</p>
+
+<p><code>re</code> の関数にはタイムアウトの引数がありません。さらに実測すると、照合ループは GIL を握ったまま回り続けるので、<strong>同じプロセスの別スレッドで見張って止める方法は使えません</strong>。0.05 秒ごとに時刻を記録するスレッドを動かしたまま 1.40 秒かかる照合を走らせると、その間にスレッドが動けたのは 1 回だけでした（本来なら約 27 回）。<code>threading.Timer</code> から <code>_thread.interrupt_main()</code> を呼ぶ仕掛けも、タイマー側のスレッドが動けないので照合を止められませんでした。</p>
+
+<p>一方、OS から届くシグナルは照合の途中でも処理されます。照合ループは命令を 4,096 回実行するごとに保留中のシグナルを確かめるので、Ctrl+C の <code>KeyboardInterrupt</code> や、自分で登録したハンドラが投げた例外で中断できます（Windows で、例外を投げる <code>SIGBREAK</code> ハンドラを登録した子プロセスに、照合開始の約 1 秒後に <code>SIGBREAK</code> を送ると、照合は開始から 1.00 秒の時点で中断されました）。確実に時間を区切りたいなら、照合を別プロセスで走らせ、時間切れならプロセスごと止めます。</p>
+
+<pre><code>import multiprocessing as mp
+import re
+
+def _worker(pattern, text, q):
+    try:
+        m = re.match(pattern, text)
+        q.put(("ok", None if m is None else m.span()))
+    except Exception as e:                      # 不正なパターンや型違いも親へ返す
+        q.put(("error", f"{type(e).__name__}: {e}"))
+
+def match_with_timeout(pattern, text, seconds):
+    q = mp.Queue()
+    p = mp.Process(target=_worker, args=(pattern, text, q))
+    p.start()
+    p.join(seconds)
+    if p.is_alive():
+        p.terminate()
+        p.join()
+        raise TimeoutError(f"正規表現が {seconds} 秒を超えた")
+    if p.exitcode != 0:
+        raise RuntimeError(f"照合プロセスが異常終了した（exitcode={p.exitcode}）")
+    kind, value = q.get(timeout=5)
+    if kind == "error":
+        raise ValueError(value)
+    return value
+
+if __name__ == "__main__":
+    print(match_with_timeout(r"^(a+)+$", "a" * 10, 1.0))        # (0, 10)
+    match_with_timeout(r"^(a+)+$", "a" * 40 + "!", 1.0)         # TimeoutError</code></pre>
+
+<p>手元の Windows では、時間切れの例は 1 秒の制限に対して 1.01 秒で <code>TimeoutError</code> になり、不正なパターン <code>"("</code> や <code>None</code> を渡した場合も 0.10 秒ほどで <code>ValueError</code> として戻りました。ただし、すぐ終わる照合でもプロセスの起動を含めて 0.13 秒かかったので、毎回の照合に使う仕掛けではなく、信頼できない入力に複雑なパターンを当てざるを得ない場面の安全網と考えるのが妥当です。根本の対策は、ここまでの書き換えでルートと開始位置の掛け算を消すことです。</p>
+
+<footer class="notes">
+<h2>注記</h2>
+<ul>
+<li><strong>実行環境</strong>：CPython 3.15.2（Windows 11、AMD64、AMD Zen 2 世代の CPU）。版差の確認として CPython 3.12.16 でも主要な計測を繰り返し、増え方と絶対値がほぼ同じであることを確かめた。</li>
+<li><strong>計測方法</strong>：<code>time.perf_counter()</code> で、コンパイル済みパターンの <code>match</code> / <code>search</code> 1 回の時間を測った。短いものは 3 回の最小値（図 1 の速い系列は <code>timeit</code> で多数回の平均の最小値）、1 秒近いものは 1 回。絶対値は機械によって変わるが、長さを変えたときの倍率は機械によらない。数十万文字以上で捕獲グループを毎文字繰り返すパターン（<code>(a|b)+</code> など）では、長さ 10 倍の区間によって時間が 10 倍から大きく外れることがあった。</li>
+<li><strong>図 2・図 3 の模型</strong>：<code>re</code> の実際の構文解析器（<code>re._parser</code>）が出す構文木を、深さ優先のバックトラックでそのまま解釈し、ルートと比較回数を記録する小さな Python プログラムで数えた。<code>_sre</code> の最適化（接頭辞による早送り、繰り返しの後ろが特定の文字で始まるときの読み飛ばし、最小長による早期打ち切り）は入れていないので、比較回数の絶対値は実物と同じではない。14 種類のパターンと長さ 0〜6 の全文字列（各 55,987 個）で一致範囲が実物と完全に一致すること、および比較回数の増え方（1 文字で ×2、2 文字で ×2.618、長さ 2 倍で ×4・×8 など）が実測時間の増え方と一致することを確かめた範囲で使っている。</li>
+<li><strong>参照した一次資料</strong>（CPython v3.15.2 タグ）
+<ul>
+<li>照合ループ：<a href="https://github.com/python/cpython/blob/v3.15.2/Modules/_sre/sre_lib.h#L941-L1038">sre_lib.h の REPEAT_ONE</a>、<a href="https://github.com/python/cpython/blob/v3.15.2/Modules/_sre/sre_lib.h#L1172-L1267">REPEAT / MAX_UNTIL</a>、<a href="https://github.com/python/cpython/blob/v3.15.2/Modules/_sre/sre_lib.h#L1747-L1925">search（開始位置のループと接頭辞による早送り）</a>、<a href="https://github.com/python/cpython/blob/v3.15.2/Modules/_sre/sre_lib.h#L606-L611">4096 ステップごとのシグナル確認</a></li>
+<li>選択肢の文字集合への合流と共通接頭辞のくくり出し：<a href="https://github.com/python/cpython/blob/v3.15.2/Lib/re/_parser.py#L452-L509">_parser.py の _parse_sub</a></li>
+<li>1 文字単位の繰り返しを REPEAT_ONE にする判定：<a href="https://github.com/python/cpython/blob/v3.15.2/Lib/re/_compiler.py">_compiler.py の _simple と _REPEATING_CODES</a></li>
+<li>所有量指定子・原子グループ（3.11 で追加）、関数の引数：<a href="https://docs.python.org/3/library/re.html">re モジュールの公式ドキュメント</a></li>
+</ul></li>
+</ul>
+</footer>
+</main>
+</body>
+</html>

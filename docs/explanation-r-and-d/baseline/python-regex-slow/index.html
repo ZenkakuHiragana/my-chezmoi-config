@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Python の正規表現が急に遅くなる理由</title>
+<style>
+body{font-family:"Segoe UI","Hiragino Sans","Yu Gothic UI",sans-serif;max-width:860px;margin:2em auto;padding:0 1em;line-height:1.75;color:#222}
+h1{border-bottom:3px solid #c33;padding-bottom:.3em}
+h2{margin-top:2.2em;border-left:6px solid #c33;padding-left:.5em}
+code,pre{font-family:Consolas,"Cascadia Code",monospace;background:#f4f4f4;border-radius:4px}
+code{padding:0 .3em}
+pre{padding:.8em 1em;overflow-x:auto}
+.lead{background:#fff4f4;border:1px solid #f0c0c0;padding:1em 1.2em;border-radius:8px}
+table{border-collapse:collapse;width:100%;margin:1em 0}
+th,td{border:1px solid #ccc;padding:.35em .6em;text-align:left;vertical-align:middle}
+th{background:#eee}
+td.num{text-align:right;font-family:Consolas,monospace;white-space:nowrap}
+.bar{height:14px;background:#c33;min-width:1px}
+.bar.ok{background:#3a3}
+.note{color:#666;font-size:.9em}
+.tree{font-family:Consolas,monospace;background:#f8f8ff;border:1px solid #dde;padding:.8em 1em;border-radius:6px;white-space:pre}
+.good{color:#272;font-weight:bold}.bad{color:#c33;font-weight:bold}
+</style>
+</head>
+<body>
+
+<h1>Python の正規表現が急に遅くなる理由</h1>
+
+<div class="lead">
+<p><strong>結論：</strong>Python の <code>re</code> は<strong>バックトラッキング</strong>方式のエンジンで、マッチに失敗すると「文字列の別の切り分け方」を順に全部試します。
+<code>(a+)+</code> のように<strong>同じ文字列を何通りにも切り分けられるパターン</strong>だと、切り分け方の数が文字数に対して指数関数的に増えるため、
+入力が 1 文字増えるごとに処理時間が約 2 倍になります。だから「10 文字までは一瞬なのに 25 文字で数秒」という<em>急な</em>遅さになります。</p>
+<p>これは <strong>破滅的バックトラッキング（catastrophic backtracking）</strong> と呼ばれ、悪意ある入力でサービスを止める攻撃は <strong>ReDoS</strong> と呼ばれます。</p>
+</div>
+
+<h2>1. まず現象を見る：1 文字ごとに倍になる</h2>
+<p>次の 3 つのパターンに、<code>"a" × n + "b"</code> という<strong>最後でマッチに失敗する</strong>文字列を与えて <code>re.compile(p).match(s)</code> の時間を測りました。
+（Python 3.15.2 / Windows で実測。棒は線形スケールで、最大値 = 699 ms）</p>
+
+<table>
+<tr><th>パターン</th><th>n</th><th>時間 (ms)</th><th style="width:45%">線形スケールの棒</th></tr>
+<tr><td rowspan="6"><code>(a+)+$</code></td><td>10</td><td class="num">0.048</td><td><div class="bar" style="width:0.01%"></div></td></tr>
+<tr><td>14</td><td class="num">0.905</td><td><div class="bar" style="width:0.13%"></div></td></tr>
+<tr><td>18</td><td class="num">10.967</td><td><div class="bar" style="width:1.6%"></div></td></tr>
+<tr><td>20</td><td class="num">43.034</td><td><div class="bar" style="width:6.2%"></div></td></tr>
+<tr><td>22</td><td class="num">174.905</td><td><div class="bar" style="width:25%"></div></td></tr>
+<tr><td>24</td><td class="num">698.910</td><td><div class="bar" style="width:100%"></div></td></tr>
+<tr><td rowspan="2"><code>(a|aa)+$</code></td><td>20</td><td class="num">1.217</td><td><div class="bar" style="width:0.17%"></div></td></tr>
+<tr><td>24</td><td class="num">8.707</td><td><div class="bar" style="width:1.2%"></div></td></tr>
+<tr><td rowspan="2"><code>a+$</code></td><td>20</td><td class="num">0.001</td><td><div class="bar ok" style="width:0%"></div></td></tr>
+<tr><td>24</td><td class="num">0.001</td><td><div class="bar ok" style="width:0%"></div></td></tr>
+</table>
+
+<p>読み取れること：</p>
+<ul>
+<li><code>(a+)+$</code> は n が 2 増えるごとに約 <strong>4 倍</strong>（= 1 文字ごとに 2 倍）。n=24 で 0.7 秒、n=30 なら単純計算で約 45 秒です。</li>
+<li><code>(a|aa)+$</code> も伸び方は遅いが指数的（2 文字で約 2.6 倍 ≒ 1 文字ごとに約 1.6 倍）。</li>
+<li><code>a+$</code> は意味が同じなのに、n に関係なくほぼ 0。<strong>遅さの原因は「何にマッチするか」ではなく「パターンの書き方」</strong>です。</li>
+</ul>
+
+<h2>2. なぜ倍々になるのか：切り分け方の数を数える</h2>
+<p>バックトラッキング型エンジンは、パターンの選択肢（量指定子が何文字取るか、<code>|</code> のどちらを選ぶか）を<strong>一つ選んで先へ進み、ダメなら戻って次の選択肢を試す</strong>、という深さ優先探索をします。</p>
+<p><code>(a+)+$</code> で <code>"aaab"</code>（n=3）を照合すると、外側の <code>+</code> が「内側の <code>a+</code> を何回繰り返すか」、内側の <code>a+</code> が「各回に何文字取るか」を選べるので、
+<code>aaa</code> は次のように切り分けられます。</p>
+
+<div class="tree">(aaa)          → 次は 'b'、$ に合わない → 戻る
+(aa)(a)        → 'b' で失敗 → 戻る
+(a)(aa)        → 'b' で失敗 → 戻る
+(a)(a)(a)      → 'b' で失敗 → 戻る
+すべて失敗 → 開始位置をずらして同じことを繰り返す…</div>
+
+<p>n 個の <code>a</code> を 1 個以上の塊に分ける方法は、文字の間の n−1 か所それぞれに「切る/切らない」を選ぶので <strong>2<sup>n−1</sup> 通り</strong>。
+最後の <code>b</code> がどの切り分けでも <code>$</code> に合わない以上、エンジンは<strong>全部試すまで「失敗」と言えません</strong>。これが 1 文字ごとに 2 倍になる正体です。</p>
+
+<table>
+<tr><th>n</th><th>切り分け方 2<sup>n−1</sup></th></tr>
+<tr><td>3</td><td class="num">4</td></tr>
+<tr><td>10</td><td class="num">512</td></tr>
+<tr><td>20</td><td class="num">524,288</td></tr>
+<tr><td>30</td><td class="num">536,870,912</td></tr>
+</table>
+
+<p><code>(a|aa)+</code> の場合、切り分けは「1 文字か 2 文字の塊の並べ方」なのでフィボナッチ数になり、増え方は 1 文字ごとに約 1.618 倍。実測の「2 文字で約 2.6 倍」（1.618² ≒ 2.62）と一致します。</p>
+<p>一方 <code>a+$</code> は <code>a</code> の列の取り方が「何文字取るか」の 1 次元しかないので、試す数は高々 n 程度。だから速いのです。</p>
+
+<h2>3. なぜ「急に」と感じるのか</h2>
+<ul>
+<li><strong>成功する入力では速い。</strong> <code>"aaaa"</code> なら最初の選択（<code>a+</code> が全部取る）で <code>$</code> に合ってすぐ終わる。テストで正常系だけ流すと気づけません。</li>
+<li><strong>短い入力では速い。</strong> n=10 で 0.05 ms。それが n=24 で 700 ms。指数関数は途中まで「ほぼゼロ」に見えて、ある長さを超えると壁のように立ち上がります。</li>
+<li>つまり「<em>長めで、最後の方でマッチに失敗する入力</em>」が初めて来た日に、急に遅くなったように見えます。</li>
+</ul>
+
+<h2>4. 実務で出がちな形</h2>
+<p>「単語の後ろに空白があってもなくてもよい、を繰り返す」という素直な書き方が典型です。<code>"a" × n + "!"</code> で測りました。</p>
+<table>
+<tr><th>n</th><th class="bad">A: <code>^(\w+\s?)+$</code></th><th class="good">B: <code>^(\w+\s)*\w+$</code></th></tr>
+<tr><td>10</td><td class="num">0.090 ms</td><td class="num">0.003 ms</td></tr>
+<tr><td>14</td><td class="num">1.324 ms</td><td class="num">0.002 ms</td></tr>
+<tr><td>18</td><td class="num">21.013 ms</td><td class="num">0.004 ms</td></tr>
+<tr><td>22</td><td class="num">353.864 ms</td><td class="num">0.005 ms</td></tr>
+</table>
+<p>A は <code>\s?</code> が「空白なし」を選べるため、<code>aaaa</code> を <code>(aa)(aa)</code> とも <code>(a)(aaa)</code> とも読めてしまい、<code>(a+)+</code> と同じ構造になります。
+B は「塊の区切りに必ず空白がある」ので、切り分け方が 1 通りに決まります。</p>
+
+<h2>5. 危ないパターンの見分け方</h2>
+<p>共通点は<strong>「同じ部分文字列を、パターンの複数の経路で読める」</strong>こと（曖昧さ）。特に次の形に注意します。</p>
+<ul>
+<li>量指定子の入れ子：<code>(x+)+</code>、<code>(x*)*</code>、<code>(x+)*</code></li>
+<li>重なる選択肢の繰り返し：<code>(a|aa)+</code>、<code>(\w|\d)+</code></li>
+<li>省略可能な区切りを挟んだ繰り返し：<code>(\w+\s?)+</code>、<code>(\d+,?)+</code></li>
+<li>隣り合う量指定子が同じ文字を取り合う：<code>\w+\w+\w+…$</code>（指数ではなく多項式だが、長い入力で遅い）</li>
+</ul>
+
+<h2>6. 対策</h2>
+<ol>
+<li><strong>曖昧さをなくすように書き直す。</strong> <code>(a+)+</code> → <code>a+</code>、<code>(\w+\s?)+</code> → <code>(\w+\s)*\w+</code>。最も根本的な対策です。</li>
+<li><strong>アトミックグループ / 独占的量指定子を使う（Python 3.11 以降）。</strong> 一度取った分を後から譲らなくなり、戻りの選択肢が消えます。
+<pre>re.match(r"(?>a+)+$", "a"*24 + "b")   # 1 ms 未満（元は約 700 ms）
+re.match(r"(a++)+$",  "a"*24 + "b")   # 1 ms 未満（元は約 700 ms）</pre>
+ただし意味が変わる場合があるので（譲らないと成功しなくなるパターンもある）、テストで確認します。</li>
+<li><strong>入力長を制限する。</strong> 指数でも n が小さければ問題になりません。外部入力を正規表現にかける前に長さを切るのは安価で効きます。</li>
+<li><strong>タイムアウトを付ける。</strong> 標準の <code>re</code> にはタイムアウトがありません。サードパーティの <code>regex</code> モジュールは <code>regex.match(p, s, timeout=0.1)</code> のように指定できます。</li>
+<li><strong>バックトラックしないエンジンを使う。</strong> RE2 系（例：<code>google-re2</code> パッケージ）は線形時間を保証します。代わりに後方参照などは使えません。</li>
+</ol>
+
+<h2>7. まとめ</h2>
+<ul>
+<li><code>re</code> はマッチに失敗すると、パターンが許す読み方を<strong>全部</strong>試してから失敗を返す。</li>
+<li>入れ子の量指定子などで読み方が 2<sup>n</sup> 通りあると、1 文字ごとに時間が倍になる。</li>
+<li>成功時・短い入力では速いので普段は見えず、長くて最後に失敗する入力で<strong>急に</strong>顕在化する。</li>
+<li>対策は「曖昧さを消す書き直し」が第一、補助にアトミックグループ・入力長制限・タイムアウト・線形エンジン。</li>
+</ul>
+
+<p class="note">計測：Python 3.15.2 (MSC v.1951 64bit, Windows)。各値は 1 回の <code>time.perf_counter()</code> 計測で、環境により数値は変わりますが、倍率（伸び方）は再現します。計測スクリプトは同じフォルダの <code>bench.py</code> / <code>bench2.py</code> / <code>bench3.py</code>。</p>
+</body>
+</html>
+

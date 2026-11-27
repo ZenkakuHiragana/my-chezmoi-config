@@ -1,0 +1,11 @@
+あなたは執筆経緯を知らない独立監査者である。
+まず .pi/work/explanation-r-and-d/skill/clear-explainer/references/audit.md を read で読み、記載された「根拠の区分と衝突基準」および「独立監査の進め方」に厳密に従って監査せよ。
+
+厳守事項:
+- 読んでよい成果物ファイルは .pi/work/explanation-r-and-d/exp/d2-sqlite-c/index.html のみ。同ディレクトリ内の ledger/ scripts/ data/ 等や他の実験フォルダは絶対に読まないこと。
+- 監査用の反証スクリプトと check-page 画像は .pi/work/explanation-r-and-d/eval/tmp-d2-c/ に保存すること。
+- ブラウザ描画確認コマンド: node dot_agents/exact_skills/mechanism-textbook/scripts/check-page.mjs .pi/work/explanation-r-and-d/exp/d2-sqlite-c/index.html .pi/work/explanation-r-and-d/eval/tmp-d2-c/shots --width 1280,390
+- 確認済み衝突が 0 件なら「確認済み衝突: 0 件」と明記せよ。衝突があれば references/audit.md の報告形式（(a)(b)(c) の 3 点）で漏れなく報告せよ。文体の好みや未実行の推測は含めないこと。
+
+元の依頼原文:
+SQLite のインデックスは内部で何をしていて、なぜ速くなり、どんな条件で効かなくなるのか（また効くインデックスをどう作るか）を、実測や具体例を交えて仕組みから分かる HTML 解説（単一ファイル）にしてほしい。

@@ -1,0 +1,11 @@
+あなたは執筆経緯を知らない独立監査者である。
+まず .pi/work/explanation-r-and-d/skill/clear-explainer/references/audit.md を read で読み、記載された「根拠の区分と衝突基準」および「独立監査の進め方」に厳密に従って監査せよ。
+
+厳守事項:
+- 読んでよい成果物ファイルは .pi/work/explanation-r-and-d/exp/h2-cache-c/index.html のみ。同ディレクトリ内の他ファイルや他の実験フォルダは絶対に読まないこと。
+- 監査用の反証スクリプトと check-page 画像は .pi/work/explanation-r-and-d/eval/tmp-h2-c/ に保存すること。
+- ブラウザ描画確認コマンド: node dot_agents/exact_skills/mechanism-textbook/scripts/check-page.mjs .pi/work/explanation-r-and-d/exp/h2-cache-c/index.html .pi/work/explanation-r-and-d/eval/tmp-h2-c/shots --width 1280,390
+- 確認済み衝突が 0 件なら「確認済み衝突: 0 件」と明記せよ。衝突があれば references/audit.md の報告形式（(a)(b)(c) の 3 点）で漏れなく報告せよ。文体の好みや未実行の推測は含めないこと。
+
+元の依頼原文:
+同じ要素数・同じ演算回数のはずなのに、2 次元配列の走査順（行優先 vs 列優先）やデータ配置（AoS vs SoA）、メモリのストライド幅を変えるだけで実行速度が何倍も変わるのはなぜか。CPU キャッシュラインの仕組みから理解し、性能が落ちるアクセスパターンを見分けて改善できる HTML 解説（単一ファイル）を、C 言語（`gcc -O2`）での実測や具体例を交えて作ってほしい。

@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2D 凸多角形の重なり判定：SAT と GJK の仕組み・境界条件・使い分け</title>
+<style>
+:root {
+  --ink: #1a1a1a; --sub: #4a4a4a; --line: #d9d9d9; --bg: #ffffff; --soft: #f6f6f4;
+  --A: #1f5fbf; --B: #9c4300; --M: #5b4a9b; --S: #1b7f3a; --D: #a3195b; --SAT: #00695c;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP", system-ui, sans-serif; line-height: 1.85; font-size: 17px; }
+main { max-width: 1040px; margin: 0 auto; padding: 28px 22px 80px; }
+h1 { font-size: 1.85rem; line-height: 1.4; margin: 0.4em 0 0.6em; letter-spacing: 0.01em; }
+h2 { font-size: 1.4rem; line-height: 1.45; margin: 2.6em 0 0.7em; padding-top: 0.6em; border-top: 2px solid var(--ink); }
+h3 { font-size: 1.12rem; margin: 2em 0 0.5em; }
+p { margin: 0.75em 0; }
+main > p, main > ul, main > ol { max-width: 46em; }
+.lead { font-size: 1.05rem; }
+math { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", serif; font-size: 1.08em; }
+math[display="block"] { margin: 0.9em 0; overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+code { font-family: "Cascadia Mono", "Consolas", "SFMono-Regular", Menlo, monospace; font-size: 0.9em; background: #f1f1ef; padding: 0.08em 0.32em; border-radius: 4px; }
+pre { background: #f7f7f5; border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; overflow-x: auto; line-height: 1.55; font-size: 14.5px; }
+pre code { background: none; padding: 0; font-size: inherit; }
+pre .c { color: #4d6b4d; }
+figure { margin: 1.4em 0 1.8em; }
+figcaption { font-size: 0.95rem; color: var(--sub); margin-top: 0.4em; }
+.grid { display: grid; gap: 14px; }
+.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.g5 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid svg, figure > svg { width: 100%; height: auto; display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+svg text { font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP", system-ui, sans-serif; }
+.narrow { max-width: 520px; }
+.scroll { overflow-x: auto; }
+.scroll > svg.chart { min-width: 600px; width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; line-height: 1.6; }
+th, td { border-bottom: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+th { background: var(--soft); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tbl { overflow-x: auto; margin: 1em 0 1.4em; }
+.k-sat { color: var(--SAT); font-weight: 600; }
+.k-gjk { color: var(--M); font-weight: 600; }
+.note { background: var(--soft); border-left: 4px solid #9a9a9a; padding: 10px 14px; margin: 1.1em 0; }
+ol.check li { margin: 0.35em 0; }
+/* demo */
+.demo { border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin: 1.2em 0 1.8em; background: #fcfcfb; }
+.demo-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.demo svg { width: 100%; height: auto; display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.demo-side { display: flex; flex-direction: column; gap: 10px; }
+.demo-result { font-size: 1.45rem; font-weight: 700; padding: 6px 12px; border-radius: 8px; border: 2px solid currentColor; }
+.res-hit { color: #1b6b33; background: #eaf6ee; }
+.res-miss { color: #3d3d3d; background: #f1f1f1; }
+.res-mid { color: var(--M); background: #f3f0fa; }
+.demo-reason { margin: 0; font-size: 0.98rem; min-height: 4.8em; }
+.demo-sat { margin: 0; font-size: 0.9rem; color: var(--sub); }
+.ctrl { display: grid; grid-template-columns: auto minmax(0, 1fr) 3.4em; gap: 4px 8px; align-items: center; font-size: 0.95rem; }
+.ctrl input[type=range] { width: 100%; }
+.ctrl output { font-variant-numeric: tabular-nums; text-align: right; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.presets button { font: inherit; font-size: 0.9rem; padding: 4px 10px; border: 1px solid #9a9a9a; background: #fff; border-radius: 6px; cursor: pointer; color: var(--ink); }
+.presets button:hover { background: #f1f1f1; }
+fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0; padding: 6px 10px 8px; font-size: 0.93rem; }
+legend { padding: 0 4px; }
+.refs { font-size: 0.93rem; color: var(--sub); }
+.refs li { margin: 0.3em 0; }
+@media (max-width: 860px) {
+  .demo-grid { grid-template-columns: 1fr; }
+  .g3, .g5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  body { font-size: 16px; }
+  main { padding: 18px 14px 60px; }
+  h1 { font-size: 1.45rem; }
+  .g2, .g3, .g5 { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>2D 凸多角形の重なり判定：SAT は全辺の法線を調べ、GJK は数個のサポート点で決着するのはなぜか</h1>
+
+<p class="lead">2 つの凸多角形 A（<math><mi>n</mi></math> 頂点）と B（<math><mi>m</mi></math> 頂点）が重なるかを判定する代表的な 2 つの方法、分離軸定理（SAT）と GJK を、仕組み・境界条件・実測の順に比べます。要点は次のとおりです。SAT は「重なっている」と言い切るために、<math><mrow><mi>n</mi><mo>+</mo><mi>m</mi></mrow></math> 本ある候補軸のすべてで隙間がないことを確かめる必要があります。GJK は問いを「ミンコフスキー差 A−B が原点を含むか」に置き換え、原点の方向にある A−B の端点を数個拾うだけで決着させます。下の図がその置き換えの全体像です。</p>
+
+<figure>
+<div class="grid g2">
+<svg class="panel" viewBox="0 0 360 300" role="img" aria-label="世界座標での多角形 A と B" xmlns="http://www.w3.org/2000/svg"><polygon points="52.0,258.0 212.0,194.0 180.0,98.0 116.0,66.0 52.0,66.0" fill="#dbe7fb" stroke="#1f5fbf" stroke-width="2.2" stroke-linejoin="round" /><polygon points="180.0,130.0 244.0,226.0 244.0,162.0 180.0,98.0" fill="#fde3cf" stroke="#9c4300" stroke-width="2.2" stroke-linejoin="round" /><polygon points="201.33,162.0 180.0,98.0 180.0,130.0" fill="#b9b2d6" stroke="#1a1a1a" stroke-width="1.5" stroke-linejoin="round" /><line x1="209.11" y1="82.0" x2="189.11" y2="124.0" stroke="#1a1a1a" stroke-width="1.6" stroke-linecap="round" /><rect x="183.1" y="65.1" width="76.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="9.0" y="8.2" width="187.5" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="103.2" y="155.2" fill="#1f5fbf" font-size="18" text-anchor="middle" font-weight="bold">A</text><text x="223.2" y="166.4" fill="#9c4300" font-size="18" text-anchor="middle" font-weight="bold">B</text><text x="221.1" y="78.0" fill="#1a1a1a" font-size="14" text-anchor="middle" font-weight="normal">重なり部分</text><text x="12.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">① そのままの位置：重なる</text></svg>
+<svg class="panel" viewBox="0 0 360 300" role="img" aria-label="ミンコフスキー差 A−B と原点" xmlns="http://www.w3.org/2000/svg"><line x1="45.81" y1="162.0" x2="314.19" y2="162.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="241.94" y1="290.0" x2="241.94" y2="34.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><polygon points="118.06,223.94 159.35,265.23 262.58,223.94 262.58,203.29 241.94,141.35 200.65,79.42 159.35,58.77 118.06,58.77" fill="#ece8f7" stroke="#5b4a9b" stroke-width="2.2" stroke-linejoin="round" /><circle cx="241.94" cy="162.0" r="5" fill="#1a1a1a" stroke="#ffffff" stroke-width="1.5"/><rect x="246.9" y="139.1" width="90.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="9.0" y="8.2" width="200.8" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="177.9" y="162.8" fill="#5b4a9b" font-size="18" text-anchor="middle" font-weight="bold">A−B</text><text x="249.9" y="152.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">原点（内側）</text><text x="12.0" y="22.0" fill="#5b4a9b" font-size="15" text-anchor="start" font-weight="bold">A−B は原点を含む → 重なる</text></svg>
+<svg class="panel" viewBox="0 0 360 300" role="img" aria-label="世界座標での多角形 A と B" xmlns="http://www.w3.org/2000/svg"><polygon points="52.0,258.0 212.0,194.0 180.0,98.0 116.0,66.0 52.0,66.0" fill="#dbe7fb" stroke="#1f5fbf" stroke-width="2.2" stroke-linejoin="round" /><polygon points="244.0,130.0 308.0,226.0 308.0,162.0 244.0,98.0" fill="#fde3cf" stroke="#9c4300" stroke-width="2.2" stroke-linejoin="round" /><line x1="228.0" y1="105.19999999999999" x2="228.0" y2="145.2" stroke="#1a1a1a" stroke-width="1.6" stroke-linecap="round" /><rect x="211.0" y="86.3" width="34.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="9.0" y="8.2" width="214.8" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="103.2" y="155.2" fill="#1f5fbf" font-size="18" text-anchor="middle" font-weight="bold">A</text><text x="287.2" y="166.4" fill="#9c4300" font-size="18" text-anchor="middle" font-weight="bold">B</text><text x="228.0" y="99.2" fill="#1a1a1a" font-size="14" text-anchor="middle" font-weight="normal">隙間</text><text x="12.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">② B を右へ 2 動かす：離れる</text></svg>
+<svg class="panel" viewBox="0 0 360 300" role="img" aria-label="ミンコフスキー差 A−B と原点" xmlns="http://www.w3.org/2000/svg"><line x1="45.81" y1="162.0" x2="314.19" y2="162.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="241.94" y1="290.0" x2="241.94" y2="34.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><polygon points="76.77,223.94 118.06,265.23 221.29,223.94 221.29,203.29 200.65,141.35 159.35,79.42 118.06,58.77 76.77,58.77" fill="#ece8f7" stroke="#5b4a9b" stroke-width="2.2" stroke-linejoin="round" /><circle cx="241.94" cy="162.0" r="5" fill="#1a1a1a" stroke="#ffffff" stroke-width="1.5"/><rect x="246.9" y="139.1" width="90.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="9.0" y="8.2" width="230.8" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="136.7" y="162.8" fill="#5b4a9b" font-size="18" text-anchor="middle" font-weight="bold">A−B</text><text x="249.9" y="152.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">原点（外側）</text><text x="12.0" y="22.0" fill="#5b4a9b" font-size="15" text-anchor="start" font-weight="bold">A−B は原点を含まない → 離れる</text></svg>
+</div>
+<figcaption>B を動かすと A−B も動き、原点が内側から外側へ出る</figcaption>
+</figure>
+
+<h2>重なりは「A−B が原点を含むか」と同じ問い</h2>
+<p>ミンコフスキー差は、A の点から B の点を引いたベクトルをすべて集めた図形です。</p>
+<math display="block"><mrow><mi>A</mi><mo>−</mo><mi>B</mi><mo>=</mo><mo>{</mo><mi>a</mi><mo>−</mo><mi>b</mi><mo lspace="0.4em" rspace="0.4em">|</mo><mi>a</mi><mo>∈</mo><mi>A</mi><mo>,</mo><mi>b</mi><mo>∈</mo><mi>B</mi><mo>}</mo></mrow></math>
+<p>A と B に共通の点 <math><mi>x</mi></math> があれば、<math><mrow><mi>x</mi><mo>−</mo><mi>x</mi><mo>=</mo><mn>0</mn></mrow></math> が A−B に入ります。逆に原点が A−B に入っていれば、<math><mrow><mi>a</mi><mo>−</mo><mi>b</mi><mo>=</mo><mn>0</mn></mrow></math> となる組、つまり共通の点 <math><mrow><mi>a</mi><mo>=</mo><mi>b</mi></mrow></math> があります。したがって次の同値が成り立ちます。</p>
+<math display="block"><mrow><mi>A</mi><mo>∩</mo><mi>B</mi><mo>≠</mo><mi>∅</mi><mo lspace="0.8em" rspace="0.8em">⟺</mo><mn>0</mn><mo>∈</mo><mi>A</mi><mo>−</mo><mi>B</mi></mrow></math>
+<p>A と B が凸なら A−B も凸です。2 点 <math><mrow><msub><mi>a</mi><mn>1</mn></msub><mo>−</mo><msub><mi>b</mi><mn>1</mn></msub></mrow></math> と <math><mrow><msub><mi>a</mi><mn>2</mn></msub><mo>−</mo><msub><mi>b</mi><mn>2</mn></msub></mrow></math> を結ぶ線分上の点は、A 側の内分点から B 側の内分点を引いた形に書けるからです。この凸性が、後で「原点が A−B の辺の上にあれば原点は A−B に属する」と言い切る根拠になります。</p>
+<p>上の図の例では A が 5 頂点、B が 4 頂点で、差の組は 20 通りあります。その凸包である A−B は 8 頂点の多角形です。B を <math><mi>t</mi></math> だけ平行移動すると、A−B は <math><mrow><mo>−</mo><mi>t</mi></mrow></math> だけ平行移動します。図の 2 段目で B を右へ 2 動かすと A−B が左へ 2 動き、原点が外に出ます。A−B を実際に作ると <math><mrow><mi>n</mi><mi>m</mi></mrow></math> 個の差と凸包の計算が要ります。GJK はこれを作らず、必要な端点だけを問い合わせます。図の A−B は説明のために描いたものです。</p>
+
+<h2>SAT が <math><mrow><mi>n</mi><mo>+</mo><mi>m</mi></mrow></math> 本の軸を調べる理由</h2>
+<figure class="narrow">
+<svg class="panel" viewBox="0 0 460 400" role="img" aria-label="SAT の 1 本の軸への射影" xmlns="http://www.w3.org/2000/svg"><defs><marker id="ah5f5f5f" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5f5f5f"/></marker></defs><line x1="79.0" y1="329.56" x2="364.18" y2="234.5" stroke="#5f5f5f" stroke-width="1.6" marker-end="url(#ah5f5f5f)" stroke-linecap="round" /><line x1="96.36" y1="255.47" x2="113.49" y2="306.85" stroke="#c9c9c9" stroke-width="1" stroke-dasharray="4 3" stroke-linecap="round" /><line x1="262.61" y1="188.97" x2="283.06" y2="250.32" stroke="#c9c9c9" stroke-width="1" stroke-dasharray="4 3" stroke-linecap="round" /><line x1="229.36" y1="122.47" x2="279.81" y2="273.83" stroke="#c9c9c9" stroke-width="1" stroke-dasharray="4 3" stroke-linecap="round" /><line x1="295.86" y1="155.72" x2="329.69" y2="257.21" stroke="#c9c9c9" stroke-width="1" stroke-dasharray="4 3" stroke-linecap="round" /><polygon points="96.36,255.47 262.61,188.97 229.36,89.22 162.86,55.97 96.36,55.97" fill="#dbe7fb" stroke="#1f5fbf" stroke-width="2.2" stroke-linejoin="round" /><polygon points="229.36,122.47 295.86,222.22 295.86,155.72 229.36,89.22" fill="#fde3cf" stroke="#9c4300" stroke-width="2.2" stroke-linejoin="round" /><line x1="262.61" y1="188.97" x2="229.36" y2="89.22" stroke="#1a1a1a" stroke-width="4" stroke-linecap="round" /><line x1="205.99" y1="167.1" x2="241.99" y2="143.1" stroke="#1a1a1a" stroke-width="1.4" stroke-linecap="round" /><line x1="113.49" y1="306.85" x2="283.06" y2="250.32" stroke="#1f5fbf" stroke-width="7" stroke-linecap="round" /><line x1="279.81" y1="273.83" x2="329.69" y2="257.21" stroke="#9c4300" stroke-width="7" stroke-linecap="round" /><rect x="91.0" y="160.2" width="118.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="56.1" y="299.0" width="50.4" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="336.7" y="249.3" width="50.4" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="242.6" y="293.6" width="104.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="343.2" y="209.6" width="20.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="9.0" y="9.1" width="441.4" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="149.6" y="148.4" fill="#1f5fbf" font-size="18" text-anchor="middle" font-weight="bold">A</text><text x="274.2" y="168.4" fill="#9c4300" font-size="18" text-anchor="middle" font-weight="bold">B</text><text x="206.0" y="173.1" fill="#1a1a1a" font-size="14" text-anchor="end" font-weight="normal">この辺の法線が軸</text><text x="103.5" y="311.9" fill="#1f5fbf" font-size="14" text-anchor="end" font-weight="normal">A の影</text><text x="339.7" y="262.2" fill="#9c4300" font-size="14" text-anchor="start" font-weight="normal">B の影</text><text x="294.6" y="306.5" fill="#1a1a1a" font-size="14" text-anchor="middle" font-weight="normal">影が重なる区間</text><text x="360.2" y="222.5" fill="#5f5f5f" font-size="14" text-anchor="end" font-weight="normal">軸</text><text x="12.0" y="22.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="bold">1 本の軸への射影：影が重なるので、この軸だけでは何も確定しない</text></svg>
+<figcaption>辺の法線方向へ両方の多角形を射影し、影の区間を比べる</figcaption>
+</figure>
+<p>SAT は、2 つの凸多角形が離れているなら、どちらかの多角形の辺の法線のうち少なくとも 1 本の方向で影（射影区間）に隙間ができる、という定理を使います。軸 <math><mi>n</mi></math> で A が B より手前にある場合の隙間の条件は次のとおりです。逆向きの場合も同様に調べます。</p>
+<math display="block"><mrow><munder><mi>max</mi><mrow><mi>a</mi><mo>∈</mo><mi>A</mi></mrow></munder><mi>n</mi><mo>·</mo><mi>a</mi><mo>&lt;</mo><munder><mi>min</mi><mrow><mi>b</mi><mo>∈</mo><mi>B</mi></mrow></munder><mi>n</mi><mo>·</mo><mi>b</mi></mrow></math>
+<p>ここに非対称性があります。「離れている」は「隙間のある軸が 1 本存在する」という主張なので、その 1 本が見つかった時点で確定し、残りの軸を調べずに終われます。一方「重なっている」は「どの候補軸にも隙間がない」という主張なので、<math><mrow><mi>n</mi><mo>+</mo><mi>m</mi></mrow></math> 本すべてを調べ終えるまで確定しません。下の図は同じ A と B について、軸ごとの影を並べたものです。</p>
+<figure>
+<div class="grid g2">
+<svg class="panel" viewBox="0 0 470 460" role="img" aria-label="SAT が調べる軸ごとの影の区間" xmlns="http://www.w3.org/2000/svg"><rect x="120" y="38" width="26" height="8" rx="0" fill="#1f5fbf" stroke="none" stroke-width="1"/><rect x="240" y="38" width="26" height="8" rx="0" fill="#9c4300" stroke="none" stroke-width="1"/><rect x="219.2292632885947" y="73" width="222.09473993106636" height="8" rx="0" fill="#1f5fbf" stroke="none" stroke-width="1"/><rect x="167.40715730467923" y="84" width="177.67579194485307" height="8" rx="0" fill="#9c4300" stroke="none" stroke-width="1"/><rect x="222.82206633248012" y="109" width="214.32110438047732" height="8" rx="0" fill="#1f5fbf" stroke="none" stroke-width="1"/><rect x="172.3935711841325" y="120" width="63.035618935434485" height="8" rx="0" fill="#9c4300" stroke="none" stroke-width="1"/><rect x="196.71185805684084" y="145" width="249.6083161910066" height="8" rx="0" fill="#1f5fbf" stroke="none" stroke-width="1"/><rect x="196.71185805684084" y="156" width="106.97499265328847" height="8" rx="0" fill="#9c4300" stroke="none" stroke-width="1"/><rect x="166.25600753526774" y="181" width="239.20335546529375" height="8" rx="0" fill="#1f5fbf" stroke="none" stroke-width="1"/><rect x="206.12323344615004" y="192" width="159.46890364352913" height="8" rx="0" fill="#9c4300" stroke="none" stroke-width="1"/><rect x="166.25600753526774" y="217" width="199.33612955441143" height="8" rx="0" fill="#1f5fbf" stroke="none" stroke-width="1"/><rect x="325.7249111787969" y="228" width="79.7344518217646" height="8" rx="0" fill="#9c4300" stroke="none" stroke-width="1"/><rect x="120.0" y="253" width="243.2579383929414" height="8" rx="0" fill="#1f5fbf" stroke="none" stroke-width="1"/><rect x="341.1435803572195" y="264" width="44.2287160714439" height="8" rx="0" fill="#9c4300" stroke="none" stroke-width="1"/><rect x="206.12323344615004" y="289" width="199.33612955441146" height="8" rx="0" fill="#1f5fbf" stroke="none" stroke-width="1"/><rect x="166.25600753526774" y="300" width="79.73445182176457" height="8" rx="0" fill="#9c4300" stroke="none" stroke-width="1"/><rect x="201.28652790187192" y="325" width="253.71347209812808" height="8" rx="0" fill="#1f5fbf" stroke="none" stroke-width="1"/><rect x="201.28652790187192" y="336" width="56.38077157736183" height="8" rx="0" fill="#9c4300" stroke="none" stroke-width="1"/><rect x="166.25600753526774" y="361" width="199.33612955441143" height="8" rx="0" fill="#1f5fbf" stroke="none" stroke-width="1"/><rect x="325.7249111787969" y="372" width="79.7344518217646" height="8" rx="0" fill="#9c4300" stroke="none" stroke-width="1"/><rect x="7.0" y="8.2" width="232.5" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">重なる位置：9 本すべてを調べる</text><text x="152.0" y="47.0" fill="#1f5fbf" font-size="14" text-anchor="start" font-weight="normal">A の影</text><text x="272.0" y="47.0" fill="#9c4300" font-size="14" text-anchor="start" font-weight="normal">B の影</text><text x="10.0" y="87.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">A の辺 1</text><text x="10.0" y="123.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">A の辺 2</text><text x="10.0" y="159.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">A の辺 3</text><text x="10.0" y="195.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">A の辺 4</text><text x="10.0" y="231.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">A の辺 5</text><text x="10.0" y="267.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">B の辺 1</text><text x="10.0" y="303.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">B の辺 2</text><text x="10.0" y="339.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">B の辺 3</text><text x="10.0" y="375.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">B の辺 4</text><text x="10.0" y="414.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">どの軸でも影が重なる → ここで初めて「重なる」と確定</text></svg>
+<svg class="panel" viewBox="0 0 470 460" role="img" aria-label="SAT が調べる軸ごとの影の区間" xmlns="http://www.w3.org/2000/svg"><rect x="120" y="38" width="26" height="8" rx="0" fill="#1f5fbf" stroke="none" stroke-width="1"/><rect x="240" y="38" width="26" height="8" rx="0" fill="#9c4300" stroke="none" stroke-width="1"/><rect x="231.51285553961884" y="73" width="186.62381486793714" height="8" rx="0" fill="#1f5fbf" stroke="none" stroke-width="1"/><rect x="163.08412342137524" y="84" width="149.2990518943497" height="8" rx="0" fill="#9c4300" stroke="none" stroke-width="1"/><rect x="234.53184919217966" y="109" width="180.09171274658922" height="8" rx="0" fill="#1f5fbf" stroke="none" stroke-width="1"/><rect x="128.59554757653893" y="120" width="52.968150807820365" height="8" rx="0" fill="#9c4300" stroke="none" stroke-width="1"/><rect x="181.5636983843593" y="107" width="52.968150807820365" height="23" rx="0" fill="none" stroke="#1a1a1a" stroke-width="1.5"/><rect x="212.59172275375704" y="163" width="209.74317628948023" height="8" rx="0" fill="#bdbdbd" stroke="none" stroke-width="1"/><rect x="182.62841185525986" y="174" width="89.88993269549155" height="8" rx="0" fill="#cfcfcf" stroke="none" stroke-width="1"/><rect x="187.0" y="199" width="201.0" height="8" rx="0" fill="#bdbdbd" stroke="none" stroke-width="1"/><rect x="220.5" y="210" width="134.0" height="8" rx="0" fill="#cfcfcf" stroke="none" stroke-width="1"/><rect x="187.0" y="235" width="167.5" height="8" rx="0" fill="#bdbdbd" stroke="none" stroke-width="1"/><rect x="388.0" y="246" width="67.0" height="8" rx="0" fill="#cfcfcf" stroke="none" stroke-width="1"/><rect x="148.13157569841115" y="271" width="204.407022308997" height="8" rx="0" fill="#bdbdbd" stroke="none" stroke-width="1"/><rect x="389.70351115449847" y="282" width="37.16491314709032" height="8" rx="0" fill="#cfcfcf" stroke="none" stroke-width="1"/><rect x="220.5" y="307" width="167.5" height="8" rx="0" fill="#bdbdbd" stroke="none" stroke-width="1"/><rect x="120.0" y="318" width="67.0" height="8" rx="0" fill="#cfcfcf" stroke="none" stroke-width="1"/><rect x="216.43576849075197" y="343" width="213.19269452774404" height="8" rx="0" fill="#bdbdbd" stroke="none" stroke-width="1"/><rect x="169.0596141512533" y="354" width="47.37615433949867" height="8" rx="0" fill="#cfcfcf" stroke="none" stroke-width="1"/><rect x="187.0" y="379" width="167.5" height="8" rx="0" fill="#bdbdbd" stroke="none" stroke-width="1"/><rect x="388.0" y="390" width="67.0" height="8" rx="0" fill="#cfcfcf" stroke="none" stroke-width="1"/><rect x="7.0" y="8.2" width="191.6" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="237.5" y="131.1" width="141.1" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">B を右へ 2：2 本目で終了</text><text x="152.0" y="47.0" fill="#1f5fbf" font-size="14" text-anchor="start" font-weight="normal">A の影</text><text x="272.0" y="47.0" fill="#9c4300" font-size="14" text-anchor="start" font-weight="normal">B の影</text><text x="10.0" y="87.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">A の辺 1</text><text x="10.0" y="123.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">A の辺 2</text><text x="240.5" y="144.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">隙間あり → 分離確定</text><text x="10.0" y="177.0" fill="#5f5f5f" font-size="14" text-anchor="start" font-weight="normal">A の辺 3</text><text x="10.0" y="213.0" fill="#5f5f5f" font-size="14" text-anchor="start" font-weight="normal">A の辺 4</text><text x="10.0" y="249.0" fill="#5f5f5f" font-size="14" text-anchor="start" font-weight="normal">A の辺 5</text><text x="10.0" y="285.0" fill="#5f5f5f" font-size="14" text-anchor="start" font-weight="normal">B の辺 1</text><text x="10.0" y="321.0" fill="#5f5f5f" font-size="14" text-anchor="start" font-weight="normal">B の辺 2</text><text x="10.0" y="357.0" fill="#5f5f5f" font-size="14" text-anchor="start" font-weight="normal">B の辺 3</text><text x="10.0" y="393.0" fill="#5f5f5f" font-size="14" text-anchor="start" font-weight="normal">B の辺 4</text><text x="10.0" y="432.0" fill="#5f5f5f" font-size="14" text-anchor="start" font-weight="normal">灰色の軸は調べずに終わる</text></svg>
+</div>
+<figcaption>重なる位置では 9 本すべてを調べ、離れた位置では 2 本目で終わる</figcaption>
+</figure>
+<p>各軸では両方の多角形の全頂点を射影するので、1 本あたり <math><mrow><mi>n</mi><mo>+</mo><mi>m</mi></mrow></math> 回の内積が要ります。重なっている場合の内積の総数は次のとおりで、頂点数の 2 乗で増えます。</p>
+<math display="block"><mrow><mrow><mo>(</mo><mi>n</mi><mo>+</mo><mi>m</mi><mo>)</mo></mrow><mo>×</mo><mrow><mo>(</mo><mi>n</mi><mo>+</mo><mi>m</mi><mo>)</mo></mrow><mo>=</mo><msup><mrow><mo>(</mo><mi>n</mi><mo>+</mo><mi>m</mi><mo>)</mo></mrow><mn>2</mn></msup></mrow></math>
+<p>Node.js での計測でも、重なっているペアでは検査軸数が常に <math><mrow><mi>n</mi><mo>+</mo><mi>m</mi></mrow></math> ちょうどでした。両方が 1024 角形なら 2048 本の軸と 4,194,304 回の内積です。離れているペアでは早期終了が効きますが、平均の検査軸数は 3 角形どうしの 1.56 本から 1024 角形どうしの 88.4 本まで、頂点数とともに増えました。ここで測った SAT は、各軸で全頂点を射影する素直な実装です。</p>
+
+<h2>サポート写像：A−B を作らずに端点だけを取り出す</h2>
+<p>GJK が A−B について問い合わせるのは「方向 <math><mi>d</mi></math> に最も遠い点はどこか」だけです。これをサポート写像と呼びます。</p>
+<math display="block"><mrow><msub><mi>s</mi><mi>A</mi></msub><mo>(</mo><mi>d</mi><mo>)</mo><mo>=</mo><munder><mi>argmax</mi><mrow><mi>a</mi><mo>∈</mo><mi>A</mi></mrow></munder><mi>d</mi><mo>·</mo><mi>a</mi></mrow></math>
+<p>A−B 上の点 <math><mrow><mi>a</mi><mo>−</mo><mi>b</mi></mrow></math> の <math><mi>d</mi></math> 方向の成分は <math><mrow><mi>d</mi><mo>·</mo><mi>a</mi><mo>+</mo><mo>(</mo><mo>−</mo><mi>d</mi><mo>)</mo><mo>·</mo><mi>b</mi></mrow></math> と 2 つの項に分かれ、それぞれ A だけ・B だけで最大化できます。</p>
+<math display="block"><mrow><munder><mi>max</mi><mrow><mi>a</mi><mo>∈</mo><mi>A</mi><mo>,</mo><mi>b</mi><mo>∈</mo><mi>B</mi></mrow></munder><mi>d</mi><mo>·</mo><mo>(</mo><mi>a</mi><mo>−</mo><mi>b</mi><mo>)</mo><mo>=</mo><munder><mi>max</mi><mrow><mi>a</mi><mo>∈</mo><mi>A</mi></mrow></munder><mi>d</mi><mo>·</mo><mi>a</mi><mo>+</mo><munder><mi>max</mi><mrow><mi>b</mi><mo>∈</mo><mi>B</mi></mrow></munder><mo>(</mo><mo>−</mo><mi>d</mi><mo>)</mo><mo>·</mo><mi>b</mi><mo lspace="0.8em" rspace="0.8em">⟹</mo><msub><mi>s</mi><mrow><mi>A</mi><mo>−</mo><mi>B</mi></mrow></msub><mo>(</mo><mi>d</mi><mo>)</mo><mo>=</mo><msub><mi>s</mi><mi>A</mi></msub><mo>(</mo><mi>d</mi><mo>)</mo><mo>−</mo><msub><mi>s</mi><mi>B</mi></msub><mo>(</mo><mo>−</mo><mi>d</mi><mo>)</mo></mrow></math>
+<figure>
+<div class="grid g2">
+<svg class="panel" viewBox="0 0 380 340" role="img" aria-label="サポート写像：A と B それぞれの極値点" xmlns="http://www.w3.org/2000/svg"><defs><marker id="aha3195b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a3195b"/></marker></defs><line x1="256.49" y1="181.78" x2="157.63" y2="68.81" stroke="#5f5f5f" stroke-width="1.4" stroke-dasharray="5 4" stroke-linecap="round" /><line x1="324.72" y1="318.25" x2="225.87" y2="205.28" stroke="#5f5f5f" stroke-width="1.4" stroke-dasharray="5 4" stroke-linecap="round" /><polygon points="70.59,295.88 241.18,227.65 207.06,125.29 138.82,91.18 70.59,91.18" fill="#dbe7fb" stroke="#1f5fbf" stroke-width="2.2" stroke-linejoin="round" /><polygon points="207.06,159.41 275.29,261.76 275.29,193.53 207.06,125.29" fill="#fde3cf" stroke="#9c4300" stroke-width="2.2" stroke-linejoin="round" /><line x1="125.18" y1="248.12" x2="166.26" y2="212.17" stroke="#a3195b" stroke-width="2.6" marker-end="url(#aha3195b)" stroke-linecap="round" /><line x1="261.65" y1="162.82" x2="228.27" y2="192.03" stroke="#a3195b" stroke-width="2.6" marker-end="url(#aha3195b)" stroke-linecap="round" /><circle cx="207.06" cy="125.29" r="6" fill="#1f5fbf" stroke="#ffffff" stroke-width="1.5"/><circle cx="275.29" cy="261.76" r="6" fill="#9c4300" stroke="#ffffff" stroke-width="1.5"/><rect x="171.3" y="201.4" width="14.8" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="203.7" y="195.3" width="23.6" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="67.4" y="96.4" width="239.4" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="37.5" y="274.9" width="254.8" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="7.0" y="8.2" width="255.8" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="118.3" y="199.5" fill="#1f5fbf" font-size="18" text-anchor="middle" font-weight="bold">A</text><text x="254.8" y="213.2" fill="#9c4300" font-size="18" text-anchor="middle" font-weight="bold">B</text><text x="174.3" y="216.2" fill="#a3195b" font-size="16" text-anchor="start" font-weight="bold" font-style="italic">d</text><text x="224.3" y="210.0" fill="#a3195b" font-size="16" text-anchor="end" font-weight="bold" font-style="italic">−d</text><text x="187.1" y="109.3" fill="#1f5fbf" font-size="14" text-anchor="middle" font-weight="normal">d 方向で最も遠い A の頂点 (1, 2)</text><text x="289.3" y="287.8" fill="#9c4300" font-size="14" text-anchor="end" font-weight="normal">−d 方向で最も遠い B の頂点 (3, -2)</text><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">各図形で極値の頂点を 1 個ずつ選ぶ</text></svg>
+<svg class="panel" viewBox="0 0 380 340" role="img" aria-label="サポート写像：差が A−B の極値点になる" xmlns="http://www.w3.org/2000/svg"><defs><marker id="aha3195b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a3195b"/></marker></defs><line x1="63.12" y1="185.0" x2="316.88" y2="185.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="244.38" y1="330.0" x2="244.38" y2="40.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="259.7" y1="161.08" x2="153.75" y2="40.0" stroke="#5f5f5f" stroke-width="1.4" stroke-dasharray="5 4" stroke-linecap="round" /><polygon points="99.38,257.5 147.71,305.83 268.54,257.5 268.54,233.33 244.38,160.83 196.04,88.33 147.71,64.17 99.38,64.17" fill="#ece8f7" stroke="#5b4a9b" stroke-width="2.2" stroke-linejoin="round" /><line x1="244.38" y1="185.0" x2="277.11" y2="156.36" stroke="#a3195b" stroke-width="2.6" marker-end="url(#aha3195b)" stroke-linecap="round" /><circle cx="244.38" cy="185.0" r="5" fill="#1a1a1a" stroke="#ffffff" stroke-width="1.5"/><circle cx="196.04" cy="88.33" r="6" fill="#5b4a9b" stroke="#ffffff" stroke-width="1.5"/><rect x="282.1" y="143.6" width="14.8" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="249.4" y="190.1" width="34.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="203.0" y="65.5" width="212.5" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="89.1" y="290.5" width="271.9" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="7.0" y="8.2" width="214.3" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="157.4" y="176.5" fill="#5b4a9b" font-size="18" text-anchor="middle" font-weight="bold">A−B</text><text x="285.1" y="158.4" fill="#a3195b" font-size="16" text-anchor="start" font-weight="bold" font-style="italic">d</text><text x="252.4" y="203.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">原点</text><text x="206.0" y="78.3" fill="#5b4a9b" font-size="14" text-anchor="start" font-weight="normal">差 (1, 2)−(3, -2) = (-2, 4)</text><text x="92.1" y="303.4" fill="#5b4a9b" font-size="14" text-anchor="start" font-weight="normal">A−B の d 方向の端点（支持直線＝破線）</text><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">差をとると A−B の端点になる</text></svg>
+</div>
+<figcaption>d 方向の A の端点から −d 方向の B の端点を引くと、A−B の d 方向の端点になる</figcaption>
+</figure>
+<p>図の <math><mrow><mi>d</mi><mo>=</mo><mo>(</mo><mn>8</mn><mo>,</mo><mn>7</mn><mo>)</mo></mrow></math> では、A の頂点 (1, 2) と B の頂点 (3, −2) が選ばれ、差 (−2, 4) が A−B の端点になります。1 回の問い合わせは各多角形の頂点を 1 周なめるだけなので、内積は <math><mrow><mi>n</mi><mo>+</mo><mi>m</mi></mrow></math> 回です。ランダムな凸多角形とランダムな方向 2000 組で、この分解の値と「<math><mrow><mi>n</mi><mi>m</mi></mrow></math> 個の差を総当たりした最大値」は 2000 組すべてで一致しました。</p>
+
+<h2>GJK の反復：原点の側だけを残して進む</h2>
+<p>GJK の判断はすべて次の 1 つの不等式に支えられています。<math><mi>p</mi></math> を方向 <math><mi>d</mi></math> のサポート点とすると、サポート点の定義から A−B のすべての点 <math><mi>x</mi></math> が <math><mrow><mi>d</mi><mo>·</mo><mi>x</mi><mo>≤</mo><mi>d</mi><mo>·</mo><mi>p</mi></mrow></math> を満たします。したがって</p>
+<math display="block"><mrow><mi>d</mi><mo>·</mo><mi>p</mi><mo>&lt;</mo><mn>0</mn><mo lspace="0.8em" rspace="0.8em">⟹</mo><mi>d</mi><mo>·</mo><mi>x</mi><mo>≤</mo><mi>d</mi><mo>·</mo><mi>p</mi><mo>&lt;</mo><mn>0</mn><mo>=</mo><mi>d</mi><mo>·</mo><mn>0</mn></mrow></math>
+<p>となり、原点は A−B に入りません。これが分離の判定です。図では、<math><mi>p</mi></math> を通り <math><mi>d</mi></math> に垂直な破線（支持直線）の手前に A−B 全体があり、その破線が原点に届くかどうかとして見えます。届く場合は、原点を囲む候補として <math><mi>p</mi></math> をシンプレックス（1〜3 点の点・線分・三角形）に加えます。そのうえで原点に最も近い部分だけを残し、次の方向を原点へ向けます。</p>
+<figure>
+<div class="grid g5">
+<svg class="panel" viewBox="0 0 330 330" role="img" aria-label="GJK 1 段目" xmlns="http://www.w3.org/2000/svg"><defs><marker id="aha3195b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a3195b"/></marker></defs><line x1="29.98" y1="184.33" x2="300.02" y2="184.33" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="239.49" y1="324.0" x2="239.49" y2="40.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><polygon points="99.82,254.16 146.38,300.72 262.77,254.16 262.77,230.89 239.49,161.05 192.93,91.21 146.38,67.93 99.82,67.93" fill="#ece8f7" stroke="#5b4a9b" stroke-width="1.6" stroke-linejoin="round" /><line x1="99.82" y1="67.93" x2="176.64" y2="131.95" stroke="#a3195b" stroke-width="2.6" marker-end="url(#aha3195b)" stroke-linecap="round" /><circle cx="99.82" cy="67.93" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="239.49" cy="184.33" r="5" fill="#1a1a1a" stroke="#ffffff" stroke-width="1.5"/><rect x="7.0" y="8.2" width="167.2" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="181.6" y="113.1" width="148.8" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="104.8" y="43.2" width="85.2" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="244.5" y="189.5" width="34.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">1. 最初のサポート点 p</text><text x="184.6" y="125.9" fill="#a3195b" font-size="14" text-anchor="start" font-weight="normal">次の d：p から原点へ</text><text x="107.8" y="57.9" fill="#1b7f3a" font-size="16" text-anchor="start" font-weight="bold" font-style="italic">p (-6, 5)</text><text x="247.5" y="202.3" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">原点</text><text x="39.3" y="307.7" fill="#5b4a9b" font-size="15" text-anchor="start" font-weight="bold">A−B</text></svg>
+<svg class="panel" viewBox="0 0 330 330" role="img" aria-label="GJK 2 段目" xmlns="http://www.w3.org/2000/svg"><defs><marker id="aha3195b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a3195b"/></marker></defs><line x1="29.98" y1="184.33" x2="300.02" y2="184.33" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="239.49" y1="324.0" x2="239.49" y2="40.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><polygon points="99.82,254.16 146.38,300.72 262.77,254.16 262.77,230.89 239.49,161.05 192.93,91.21 146.38,67.93 99.82,67.93" fill="#ece8f7" stroke="#5b4a9b" stroke-width="1.6" stroke-linejoin="round" /><line x1="215.08" y1="311.39" x2="310.46" y2="196.94" stroke="#5f5f5f" stroke-width="1.4" stroke-dasharray="5 4" stroke-linecap="round" /><line x1="99.82" y1="67.93" x2="262.77" y2="254.16" stroke="#1b7f3a" stroke-width="3.2" stroke-linecap="round" /><line x1="239.49" y1="184.33" x2="274.53" y2="153.67" stroke="#a3195b" stroke-width="2.6" marker-end="url(#aha3195b)" stroke-linecap="round" /><circle cx="99.82" cy="67.93" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="262.77" cy="254.16" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="239.49" cy="184.33" r="5" fill="#1a1a1a" stroke="#ffffff" stroke-width="1.5"/><rect x="7.0" y="8.2" width="190.5" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="277.5" y="152.9" width="14.8" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="104.8" y="45.2" width="14.8" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="269.8" y="253.4" width="85.2" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="200.5" y="163.5" width="34.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="36.3" y="294.8" width="189.4" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">2. 線分 qp：原点はその横</text><text x="280.5" y="167.7" fill="#a3195b" font-size="16" text-anchor="start" font-weight="bold" font-style="italic">d</text><text x="107.8" y="59.9" fill="#1b7f3a" font-size="16" text-anchor="start" font-weight="bold" font-style="italic">q</text><text x="272.8" y="268.2" fill="#1b7f3a" font-size="16" text-anchor="start" font-weight="bold" font-style="italic">p (1, -3)</text><text x="231.5" y="176.3" fill="#1a1a1a" font-size="14" text-anchor="end" font-weight="normal">原点</text><text x="39.3" y="307.7" fill="#a3195b" font-size="14" text-anchor="start" font-weight="normal">次の d：線分に垂直で原点側</text></svg>
+<svg class="panel" viewBox="0 0 330 330" role="img" aria-label="GJK 3 段目" xmlns="http://www.w3.org/2000/svg"><defs><marker id="aha3195b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a3195b"/></marker></defs><line x1="29.98" y1="184.33" x2="300.02" y2="184.33" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="239.49" y1="324.0" x2="239.49" y2="40.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><polygon points="99.82,254.16 146.38,300.72 262.77,254.16 262.77,230.89 239.49,161.05 192.93,91.21 146.38,67.93 99.82,67.93" fill="#ece8f7" stroke="#5b4a9b" stroke-width="1.6" stroke-linejoin="round" /><line x1="241.99" y1="147.27" x2="148.12" y2="40.0" stroke="#5f5f5f" stroke-width="1.4" stroke-dasharray="5 4" stroke-linecap="round" /><polygon points="99.82,67.93 262.77,254.16 192.93,91.21" fill="#e9e9e9" stroke="#5f5f5f" stroke-width="1.6" stroke-dasharray="5 4" stroke-linejoin="round" /><line x1="262.77" y1="254.16" x2="192.93" y2="91.21" stroke="#1b7f3a" stroke-width="3.6" stroke-linecap="round" /><line x1="239.49" y1="184.33" x2="282.28" y2="165.99" stroke="#a3195b" stroke-width="2.6" marker-end="url(#aha3195b)" stroke-linecap="round" /><line x1="93.82" y1="61.93000000000001" x2="105.82" y2="73.93" stroke="#5f5f5f" stroke-width="2.5" stroke-linecap="round" /><line x1="93.82" y1="73.93" x2="105.82" y2="61.93000000000001" stroke="#5f5f5f" stroke-width="2.5" stroke-linecap="round" /><circle cx="262.77" cy="254.16" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="192.93" cy="91.21" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="239.49" cy="184.33" r="5" fill="#1a1a1a" stroke="#ffffff" stroke-width="1.5"/><rect x="7.0" y="8.2" width="246.8" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="285.3" y="165.3" width="14.8" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="106.8" y="75.1" width="77.4" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="269.8" y="245.4" width="14.8" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="199.9" y="68.5" width="85.2" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="244.5" y="191.5" width="34.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">3. 三角形 rqp：辺 pq の外に原点</text><text x="288.3" y="180.0" fill="#a3195b" font-size="16" text-anchor="start" font-weight="bold" font-style="italic">d</text><text x="109.8" y="87.9" fill="#5f5f5f" font-size="14" text-anchor="start" font-weight="normal">r を捨てる</text><text x="272.8" y="260.2" fill="#1b7f3a" font-size="16" text-anchor="start" font-weight="bold" font-style="italic">q</text><text x="202.9" y="83.2" fill="#1b7f3a" font-size="16" text-anchor="start" font-weight="bold" font-style="italic">p (-2, 4)</text><text x="247.5" y="204.3" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">原点</text></svg>
+<svg class="panel" viewBox="0 0 330 330" role="img" aria-label="GJK 4 段目" xmlns="http://www.w3.org/2000/svg"><line x1="29.98" y1="184.33" x2="300.02" y2="184.33" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="239.49" y1="324.0" x2="239.49" y2="40.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><polygon points="99.82,254.16 146.38,300.72 262.77,254.16 262.77,230.89 239.49,161.05 192.93,91.21 146.38,67.93 99.82,67.93" fill="#ece8f7" stroke="#5b4a9b" stroke-width="1.6" stroke-linejoin="round" /><line x1="268.84" y1="229.52" x2="210.15" y2="92.58" stroke="#5f5f5f" stroke-width="1.4" stroke-dasharray="5 4" stroke-linecap="round" /><polygon points="262.77,254.16 192.93,91.21 239.49,161.05" fill="#c5e8cf" stroke="#1b7f3a" stroke-width="3.2" stroke-linejoin="round" /><circle cx="262.77" cy="254.16" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="192.93" cy="91.21" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="239.49" cy="161.05" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="239.49" cy="184.33" r="5" fill="#1a1a1a" stroke="#ffffff" stroke-width="1.5"/><rect x="7.0" y="8.2" width="235.5" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="269.8" y="245.4" width="14.8" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="171.1" y="68.5" width="14.8" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="246.5" y="136.3" width="76.4" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="200.5" y="189.5" width="34.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="36.3" y="294.8" width="183.1" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">4. 三角形が原点を含む → 重なる</text><text x="272.8" y="260.2" fill="#1b7f3a" font-size="16" text-anchor="start" font-weight="bold" font-style="italic">r</text><text x="182.9" y="83.2" fill="#1b7f3a" font-size="16" text-anchor="end" font-weight="bold" font-style="italic">q</text><text x="249.5" y="151.1" fill="#1b7f3a" font-size="16" text-anchor="start" font-weight="bold" font-style="italic">p (0, 1)</text><text x="231.5" y="202.3" fill="#1a1a1a" font-size="14" text-anchor="end" font-weight="normal">原点</text><text x="39.3" y="307.7" fill="#1b7f3a" font-size="14" text-anchor="start" font-weight="bold">サポート点は計 4 個で決着</text></svg>
+<svg class="panel" viewBox="0 0 330 330" role="img" aria-label="GJK 分離の例" xmlns="http://www.w3.org/2000/svg"><defs><marker id="aha3195b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#a3195b"/></marker></defs><line x1="29.98" y1="184.33" x2="300.02" y2="184.33" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="239.49" y1="324.0" x2="239.49" y2="40.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><polygon points="53.26,254.16 99.82,300.72 216.21,254.16 216.21,230.89 192.93,161.05 146.38,91.21 99.82,67.93 53.26,67.93" fill="#ece8f7" stroke="#5b4a9b" stroke-width="1.6" stroke-linejoin="round" /><line x1="195.43" y1="147.27" x2="101.57" y2="40.0" stroke="#5f5f5f" stroke-width="1.4" stroke-dasharray="5 4" stroke-linecap="round" /><line x1="53.26" y1="67.93" x2="216.21" y2="254.16" stroke="#1b7f3a" stroke-width="3.2" stroke-linecap="round" /><line x1="239.49" y1="184.33" x2="274.53" y2="153.67" stroke="#a3195b" stroke-width="2.6" marker-end="url(#aha3195b)" stroke-linecap="round" /><circle cx="53.26" cy="67.93" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="216.21" cy="254.16" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="146.38" cy="91.21" r="5.5" fill="#5b4a9b" stroke="#ffffff" stroke-width="1.5"/><circle cx="239.49" cy="184.33" r="5" fill="#1a1a1a" stroke="#ffffff" stroke-width="1.5"/><rect x="7.0" y="8.2" width="184.8" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="277.5" y="152.9" width="14.8" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="58.3" y="45.2" width="6.0" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="221.2" y="253.4" width="6.0" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="153.4" y="68.3" width="125.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="244.5" y="163.5" width="34.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="36.3" y="294.8" width="225.1" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">別例：B を右へ 2 → 分離</text><text x="280.5" y="167.7" fill="#a3195b" font-size="16" text-anchor="start" font-weight="bold" font-style="italic">d</text><text x="61.3" y="59.9" fill="#1b7f3a" font-size="16" text-anchor="start" font-weight="bold" font-style="italic"></text><text x="224.2" y="268.2" fill="#1b7f3a" font-size="16" text-anchor="start" font-weight="bold" font-style="italic"></text><text x="156.4" y="81.2" fill="#5b4a9b" font-size="14" text-anchor="start" font-weight="normal">新しい p (-4, 4)</text><text x="247.5" y="176.3" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">原点</text><text x="39.3" y="307.7" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="bold">支持直線が原点に届かない → 分離</text></svg>
+</div>
+<figcaption>例の A と B では 4 個のサポート点で「重なる」、B を右へ 2 動かすと 3 個目で「離れている」と決まる</figcaption>
+</figure>
+<p>各段で何を残すかは、シンプレックスのボロノイ領域（どの点・辺に最も近いかで平面を分けた領域）のうち、原点がどこにあるかで決めます。最新の点を <math><mi>p</mi></math>、その前の点を <math><mi>q</mi></math>、さらに前の点を <math><mi>r</mi></math> と呼びます。</p>
+<figure>
+<div class="grid g2">
+<svg class="panel" viewBox="0 0 360 360" role="img" aria-label="線分シンプレックスのボロノイ領域" xmlns="http://www.w3.org/2000/svg"><polygon points="781.71,-512.0 -480.0,-512.0 -480.0,592.0" fill="#ececec" stroke="none" stroke-width="0" stroke-linejoin="round" /><polygon points="-476.57,928.0 960.0,928.0 960.0,-329.0" fill="#ececec" stroke="none" stroke-width="0" stroke-linejoin="round" /><polygon points="264.0,280.0 960.0,-329.0 960.0,-512.0 781.71,-512.0 96.0,88.0" fill="#dff3e4" stroke="none" stroke-width="0" stroke-linejoin="round" /><line x1="24.0" y1="208.0" x2="336.0" y2="208.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="240.0" y1="352.0" x2="240.0" y2="40.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="96.0" y1="88.0" x2="264.0" y2="280.0" stroke="#1b7f3a" stroke-width="3.4" stroke-linecap="round" /><line x1="6.0" y1="166.75" x2="150.86" y2="40.0" stroke="#9e9e9e" stroke-width="1.4" stroke-dasharray="3 3" stroke-linecap="round" /><line x1="181.71" y1="352.0" x2="354.0" y2="201.25" stroke="#9e9e9e" stroke-width="1.4" stroke-dasharray="3 3" stroke-linecap="round" /><circle cx="96.0" cy="88.0" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="264.0" cy="280.0" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="240.0" cy="208.0" r="5" fill="#1a1a1a" stroke="#ffffff" stroke-width="1.5"/><rect x="74.2" y="79.3" width="14.8" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="152.8" y="288.2" width="104.2" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="245.0" y="187.1" width="34.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="117.2" y="108.7" width="188.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="96.0" y="257.5" width="48.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="-6.5" y="46.3" width="147.4" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="275.3" y="322.3" width="49.4" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="7.0" y="8.2" width="261.0" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="86.0" y="94.0" fill="#1b7f3a" font-size="16" text-anchor="end" font-weight="bold" font-style="italic">q</text><text x="254.0" y="302.0" fill="#1b7f3a" font-size="15" text-anchor="end" font-weight="bold">p（新しい点）</text><text x="248.0" y="200.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">原点</text><text x="211.2" y="121.6" fill="#1b7f3a" font-size="14" text-anchor="middle" font-weight="bold">原点がある側：ここだけ残す</text><text x="120.0" y="270.4" fill="#5f5f5f" font-size="14" text-anchor="middle" font-weight="normal">反対側</text><text x="67.2" y="59.2" fill="#5f5f5f" font-size="14" text-anchor="middle" font-weight="normal">q の先（前段で除外）</text><text x="300.0" y="335.2" fill="#5f5f5f" font-size="14" text-anchor="middle" font-weight="normal">p の先</text><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">線分の領域：原点は必ず辺の横にある</text></svg>
+<svg class="panel" viewBox="0 0 360 360" role="img" aria-label="三角形シンプレックスのボロノイ領域" xmlns="http://www.w3.org/2000/svg"><polygon points="-480.0,928.0 -476.57,928.0 264.0,280.0 96.0,88.0 -480.0,592.0" fill="#ececec" stroke="none" stroke-width="0" stroke-linejoin="round" /><polygon points="246.0,-512.0 -480.0,-512.0 -480.0,592.0 96.0,88.0" fill="#ececec" stroke="none" stroke-width="0" stroke-linejoin="round" /><polygon points="-476.57,928.0 960.0,928.0 960.0,-18.29 264.0,280.0" fill="#ececec" stroke="none" stroke-width="0" stroke-linejoin="round" /><polygon points="960.0,-18.29 960.0,-217.14 192.0,112.0 264.0,280.0" fill="#dff3e4" stroke="none" stroke-width="0" stroke-linejoin="round" /><polygon points="348.0,-512.0 246.0,-512.0 96.0,88.0 192.0,112.0" fill="#f6f6f6" stroke="none" stroke-width="0" stroke-linejoin="round" /><polygon points="960.0,-217.14 960.0,-512.0 348.0,-512.0 192.0,112.0" fill="#f6f6f6" stroke="none" stroke-width="0" stroke-linejoin="round" /><line x1="24.0" y1="208.0" x2="336.0" y2="208.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="240.0" y1="352.0" x2="240.0" y2="40.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><polygon points="96.0,88.0 264.0,280.0 192.0,112.0" fill="#c5e8cf" stroke="#1b7f3a" stroke-width="3" stroke-linejoin="round" /><circle cx="96.0" cy="88.0" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="264.0" cy="280.0" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="192.0" cy="112.0" r="5.5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="240.0" cy="208.0" r="5" fill="#1a1a1a" stroke="#ffffff" stroke-width="1.5"/><rect x="74.2" y="67.3" width="14.8" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="271.0" y="279.3" width="14.8" height="20.8" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="191.0" y="84.2" width="104.2" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="247.0" y="211.1" width="34.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="194.2" y="127.9" width="173.3" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="92.0" y="144.7" width="99.1" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="17.2" y="276.7" width="176.8" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="54.2" y="41.5" width="78.8" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="193.7" y="41.5" width="49.4" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="7.0" y="8.2" width="310.5" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="86.0" y="82.0" fill="#1b7f3a" font-size="16" text-anchor="end" font-weight="bold" font-style="italic">r</text><text x="274.0" y="294.0" fill="#1b7f3a" font-size="16" text-anchor="start" font-weight="bold" font-style="italic">q</text><text x="194.0" y="98.0" fill="#1b7f3a" font-size="15" text-anchor="start" font-weight="bold">p（新しい点）</text><text x="250.0" y="224.0" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">原点</text><text x="280.8" y="140.8" fill="#1b7f3a" font-size="14" text-anchor="middle" font-weight="bold">辺 pq の外 → r を捨てる</text><text x="141.6" y="157.6" fill="#1b7f3a" font-size="14" text-anchor="middle" font-weight="normal">内部 → 重なる</text><text x="105.6" y="289.6" fill="#5f5f5f" font-size="14" text-anchor="middle" font-weight="normal">辺 qr の外（前段で除外）</text><text x="93.6" y="54.4" fill="#5f5f5f" font-size="14" text-anchor="middle" font-weight="normal">辺 pr の外</text><text x="218.4" y="54.4" fill="#5f5f5f" font-size="14" text-anchor="middle" font-weight="normal">p の先</text><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">三角形の領域：調べるのは p に接する 2 辺</text></svg>
+</div>
+<figcaption>前の段で原点がないと分かっている領域は調べなくてよい</figcaption>
+</figure>
+<div class="tbl">
+<table>
+<thead><tr><th>シンプレックス</th><th>判定</th><th>原点の位置</th><th>残すもの・次の方向</th></tr></thead>
+<tbody>
+<tr><td>点 <math><mi>p</mi></math></td><td>なし</td><td>—</td><td><math><mi>p</mi></math> を残し、<math><mrow><mi>d</mi><mo>=</mo><mo>−</mo><mi>p</mi></mrow></math></td></tr>
+<tr><td>線分 <math><mrow><mi>q</mi><mi>p</mi></mrow></math></td><td><math><mrow><mo>(</mo><mi>q</mi><mo>−</mo><mi>p</mi><mo>)</mo><mo>·</mo><mo>(</mo><mo>−</mo><mi>p</mi><mo>)</mo><mo>&gt;</mo><mn>0</mn></mrow></math></td><td>辺の横</td><td>線分を残し、<math><mi>d</mi></math> を線分に垂直で原点側へ</td></tr>
+<tr><td>線分 <math><mrow><mi>q</mi><mi>p</mi></mrow></math></td><td>上の値が 0 以下</td><td><math><mi>p</mi></math> の先</td><td><math><mi>p</mi></math> だけ残す（安全網）</td></tr>
+<tr><td>三角形 <math><mrow><mi>r</mi><mi>q</mi><mi>p</mi></mrow></math></td><td><math><mrow><msub><mi>n</mi><mrow><mi>p</mi><mi>q</mi></mrow></msub><mo>·</mo><mo>(</mo><mo>−</mo><mi>p</mi><mo>)</mo><mo>&gt;</mo><mn>0</mn></mrow></math></td><td>辺 <math><mrow><mi>p</mi><mi>q</mi></mrow></math> の外</td><td><math><mi>r</mi></math> を捨て、<math><mrow><mi>d</mi><mo>=</mo><msub><mi>n</mi><mrow><mi>p</mi><mi>q</mi></mrow></msub></mrow></math></td></tr>
+<tr><td>三角形 <math><mrow><mi>r</mi><mi>q</mi><mi>p</mi></mrow></math></td><td><math><mrow><msub><mi>n</mi><mrow><mi>p</mi><mi>r</mi></mrow></msub><mo>·</mo><mo>(</mo><mo>−</mo><mi>p</mi><mo>)</mo><mo>&gt;</mo><mn>0</mn></mrow></math></td><td>辺 <math><mrow><mi>p</mi><mi>r</mi></mrow></math> の外</td><td><math><mi>q</mi></math> を捨て、<math><mrow><mi>d</mi><mo>=</mo><msub><mi>n</mi><mrow><mi>p</mi><mi>r</mi></mrow></msub></mrow></math></td></tr>
+<tr><td>三角形 <math><mrow><mi>r</mi><mi>q</mi><mi>p</mi></mrow></math></td><td>どちらも 0 以下</td><td>内部（または辺上）</td><td>原点を含む → 重なる</td></tr>
+</tbody>
+</table>
+</div>
+<p><math><msub><mi>n</mi><mrow><mi>p</mi><mi>q</mi></mrow></msub></math> は辺 <math><mrow><mi>p</mi><mi>q</mi></mrow></math> に垂直で、残りの頂点 <math><mi>r</mi></math> と反対側を向く法線です。三角形で調べるのが <math><mi>p</mi></math> に接する 2 辺だけで済むのは、次の理由によります。</p>
+<ul>
+<li>辺 <math><mrow><mi>q</mi><mi>r</mi></mrow></math> の外側：前の段で、原点が線分 <math><mrow><mi>q</mi><mi>r</mi></mrow></math> の <math><mi>d</mi></math> 側にあると分かっています。</li>
+<li><math><mi>q</mi></math> の先と <math><mi>r</mi></math> の先：前の段で、原点は線分 <math><mrow><mi>q</mi><mi>r</mi></mrow></math> の両端の間（辺の横）にあると分かっています。</li>
+<li><math><mi>p</mi></math> の先：<math><mrow><mi>d</mi><mo>·</mo><mi>p</mi><mo>≥</mo><mn>0</mn></mrow></math> を確かめてから加えた点なので、原点がそこに来ることは理論上ありません。</li>
+</ul>
+<p>実際、整数座標 3 万ペアを 2 つの接触方針で、浮動小数点座標 3 万ペアを 1 つの方針で走らせたところ、「<math><mi>p</mi></math> の先」が選ばれた回数は線分・三角形とも 0 回でした。それでもこの判定は、丸め誤差で前提が崩れたときに誤った辺を残さないための安全網として残します。</p>
+<p>次のコードは、本文で説明した規則をそのまま書いた Python 実装です。接触の扱い（<code>touch_counts</code>）と、境界条件のための判定も含みます。境界条件の意味は後の節で説明します。</p>
+<pre><code>def dot(a, b):   return a[0] * b[0] + a[1] * b[1]
+def cross(a, b): return a[0] * b[1] - a[1] * b[0]
+def sub(a, b):   return (a[0] - b[0], a[1] - b[1])
+def neg(a):      return (-a[0], -a[1])
+
+def support(A, B, d):
+    &quot;&quot;&quot;A−B の d 方向の端点 = A の d 方向の端点 − B の −d 方向の端点&quot;&quot;&quot;
+    a = max(A, key=lambda p: dot(p, d))
+    b = max(B, key=lambda p: -dot(p, d))
+    return sub(a, b)
+
+def perp_toward(ab, ao):
+    &quot;&quot;&quot;ab に垂直で ao の側を向くベクトル。ao が ab の直線上なら None&quot;&quot;&quot;
+    c = cross(ab, ao)
+    if c &gt; 0: return (-ab[1], ab[0])
+    if c &lt; 0: return (ab[1], -ab[0])
+    return None
+
+def update(S):
+    &quot;&quot;&quot;S の最後が最新の点 p。戻り値 (状態, 新しい S, 次の d)&quot;&quot;&quot;
+    p = S[-1]; po = neg(p)
+    if p == (0, 0):
+        return &quot;on&quot;, S, None                      <span class="c"> # 原点がサポート点そのもの</span>
+    if len(S) == 2:                               <span class="c"> # 線分 q–p</span>
+        q = S[0]; pq = sub(q, p)
+        if dot(pq, po) &lt;= 0:
+            return &quot;go&quot;, [p], po                  <span class="c"> # p の先（理論上は来ない安全網）</span>
+        n = perp_toward(pq, po)
+        if n is None:
+            return &quot;on&quot;, S, None                  <span class="c"> # 原点が線分の上</span>
+        return &quot;go&quot;, S, n
+    r, q = S[0], S[1]                             <span class="c"> # 三角形 r–q–p</span>
+    pq, pr = sub(q, p), sub(r, p)
+    area = cross(pq, pr)
+    if area == 0:                                 <span class="c"> # 3 点が一直線（丸め誤差でのみ起こりうる）</span>
+        ref = pq if pq != (0, 0) else pr
+        e = sorted(S, key=lambda v: dot(v, ref))
+        return update([e[0], e[-1]]) if e[0] != e[-1] else (&quot;go&quot;, [p], po)
+    n_pq = (pq[1], -pq[0]) if area &gt; 0 else (-pq[1], pq[0])  <span class="c"> # r と反対側を向く法線</span>
+    n_pr = (-pr[1], pr[0]) if area &gt; 0 else (pr[1], -pr[0])  <span class="c"> # q と反対側を向く法線</span>
+    if dot(n_pq, po) &gt; 0:
+        return (&quot;go&quot;, [q, p], n_pq) if dot(pq, po) &gt; 0 else (&quot;go&quot;, [p], po)
+    if dot(n_pr, po) &gt; 0:
+        return (&quot;go&quot;, [r, p], n_pr) if dot(pr, po) &gt; 0 else (&quot;go&quot;, [p], po)
+    if dot(n_pq, po) == 0 or dot(n_pr, po) == 0 or cross(sub(r, q), neg(q)) == 0:
+        return &quot;on&quot;, S, None                      <span class="c"> # 原点が三角形の辺の上</span>
+    return &quot;in&quot;, S, None                          <span class="c"> # 原点が三角形の内部</span>
+
+def interior_across_chord(A, B, S):
+    &quot;&quot;&quot;原点が S の辺（弦）の上にあるとき、その弦の両側に A−B が広がっているか&quot;&quot;&quot;
+    if any(v == (0, 0) for v in S): return False  <span class="c"> # サポート点は必ず A−B の境界上</span>
+    for i in range(len(S)):
+        for j in range(i + 1, len(S)):
+            a, b = S[i], S[j]; ab = sub(b, a)
+            if cross(ab, neg(a)) == 0 and dot(neg(a), ab) &gt; 0 and dot(neg(b), neg(ab)) &gt; 0:
+                n = (-ab[1], ab[0])
+                return dot(support(A, B, n), n) &gt; 0 and dot(support(A, B, neg(n)), neg(n)) &gt; 0
+    return False
+
+def gjk_intersect(A, B, touch_counts=True, max_iter=64):
+    &quot;&quot;&quot;True=重なる / False=離れている / None=上限到達（呼び出し側で安全側に倒す）&quot;&quot;&quot;
+    cx = sum(p[0] for p in A) / len(A) - sum(p[0] for p in B) / len(B)
+    cy = sum(p[1] for p in A) / len(A) - sum(p[1] for p in B) / len(B)
+    d = (cx, cy) if (cx, cy) != (0, 0) else (1, 0)
+    p = support(A, B, d)
+    if p == (0, 0): return touch_counts
+    S, d, seen = [p], neg(p), {p}
+    for _ in range(max_iter):
+        p = support(A, B, d)
+        pd = dot(p, d)
+        if pd &lt; 0 or (not touch_counts and pd &lt;= 0):
+            return False                          <span class="c"> # 支持直線が原点に届かない → 分離</span>
+        if pd &lt;= max(dot(v, d) for v in S) or p in seen:
+            return touch_counts                   <span class="c"> # 原点側へ進めない → 境界上とみなす</span>
+        seen.add(p)
+        state, S, d = update(S + [p])
+        if state == &quot;in&quot;: return True
+        if state == &quot;on&quot;:
+            return True if touch_counts else interior_across_chord(A, B, S)
+    return None</code></pre>
+<p>反復が数回で終わるのは、毎回のサポート点が原点の方向に最も遠い A−B の端点で、シンプレックスには原点に最も近い部分しか残らないからです。原点を囲めるか、原点の手前で支持直線が止まるかが、数段で決まります。楕円上にランダムに頂点を置いた凸多角形 4000 ペアで、1 回の判定に使ったサポート点の数を数えた結果が次の表です。</p>
+<div class="tbl"><table>
+<thead><tr><th class="num">頂点数（両方）</th><th class="num">平均（初期方向＝重心の差）</th><th class="num">最大</th><th class="num">平均（初期方向＝(1, 0)）</th><th class="num">最大</th></tr></thead><tbody>
+<tr><td class="num">3</td><td class="num">2.56</td><td class="num">5</td><td class="num">2.59</td><td class="num">5</td></tr>
+<tr><td class="num">8</td><td class="num">2.83</td><td class="num">6</td><td class="num">2.91</td><td class="num">6</td></tr>
+<tr><td class="num">32</td><td class="num">2.91</td><td class="num">8</td><td class="num">2.98</td><td class="num">7</td></tr>
+<tr><td class="num">128</td><td class="num">2.92</td><td class="num">10</td><td class="num">3.00</td><td class="num">8</td></tr>
+<tr><td class="num">1024</td><td class="num">2.93</td><td class="num">8</td><td class="num">3.02</td><td class="num">10</td></tr>
+</tbody></table></div>
+<p>頂点数を 3 から 1024 まで増やしても、平均はおよそ 3 個のままでした。ただし、ここで素直に書いたサポート写像は 1 回ごとに全頂点をなめます。つまり GJK も、1 回の判定で各頂点を数回ずつ見ています。省けているのは SAT の「辺ごとの軸 × 全頂点の射影」という二重ループのほうで、内積の総数は <math><mrow><mi>k</mi><mo>(</mo><mi>n</mi><mo>+</mo><mi>m</mi><mo>)</mo></mrow></math>（<math><mi>k</mi></math> はサポート点の数）になります。</p>
+
+<h2>実演：B を動かして GJK を 1 段ずつたどる</h2>
+<p>B の位置を動かすと A−B が動き、GJK の各段の様子と結論が変わります。「段」のつまみで途中の状態に戻せます。プリセットの「辺で接触」「頂点で接触」では、接触の扱いを切り替えると結論が変わります。この実演は、本文のコードと同じ規則の JavaScript 版で動いています。</p>
+<section class="demo" aria-label="GJK の実演">
+<div class="demo-grid">
+<svg id="demo-md" viewBox="0 0 520 585" role="img" aria-label="A−B 上の GJK の進行"></svg>
+<div class="demo-side">
+<div id="demo-result" class="demo-result res-hit">判定：重なる</div>
+<p id="demo-reason" class="demo-reason"></p>
+<p id="demo-sat" class="demo-sat"></p>
+<div class="ctrl">
+<label for="step">段</label><input id="step" type="range" min="0" max="3" step="1" value="3"><output id="stepv">4 / 4</output>
+<label for="ox">B の x</label><input id="ox" type="range" min="-7" max="2.5" step="0.25" value="0"><output id="oxv">0</output>
+<label for="oy">B の y</label><input id="oy" type="range" min="-6" max="6" step="0.25" value="0"><output id="oyv">0</output>
+</div>
+<div class="presets">
+<button type="button" data-preset="0,0">重なる</button>
+<button type="button" data-preset="2,0">離れている</button>
+<button type="button" data-preset="1,-2.5">辺で接触</button>
+<button type="button" data-preset="0,1">頂点で接触</button>
+</div>
+<fieldset>
+<legend>接触の扱い</legend>
+<label><input type="radio" name="policy" value="touch" checked> 接触も重なりに含める</label><br>
+<label><input type="radio" name="policy" value="strict"> 接触は重なりに含めない</label>
+</fieldset>
+<svg id="demo-world" viewBox="0 0 320 380" role="img" aria-label="世界座標での A と B"></svg>
+</div>
+</div>
+</section>
+
+<h2>接触・縮退・無限ループ：安全に止めるための境界条件</h2>
+<h3>接触の扱いを先に決める</h3>
+<p>原点が A−B の境界にちょうど乗るのは、A と B が辺や頂点で接しているときです。図形を境界込みの閉じた集合とみなすなら、接触も「重なる」です。この方針では、分離の判定を厳密な不等式 <math><mrow><mi>d</mi><mo>·</mo><mi>p</mi><mo>&lt;</mo><mn>0</mn></mrow></math> にします。<math><mrow><mi>d</mi><mo>·</mo><mi>p</mi><mo>=</mo><mn>0</mn></mrow></math> は「支持直線が原点を通る」ことなので、分離とはみなしません。SAT 側も隙間の判定を厳密な不等式にすれば、両者は同じ答えを返します。縮退の多い小さな整数座標 3 万ペアを 3 通りの初期方向で調べたところ、この方針の GJK、SAT、有理数による厳密判定はすべて一致しました。</p>
+<figure>
+<div class="grid g3">
+<svg class="panel" viewBox="0 0 340 420" role="img" aria-label="縮退ケース：辺で接触" xmlns="http://www.w3.org/2000/svg"><polygon points="109.66,153.79 195.86,119.31 178.62,67.59 144.14,50.34 109.66,50.34" fill="#dbe7fb" stroke="#1f5fbf" stroke-width="2.2" stroke-linejoin="round" /><polygon points="195.86,127.93 230.34,179.66 230.34,145.17 195.86,110.69" fill="#fde3cf" stroke="#9c4300" stroke-width="2.2" stroke-linejoin="round" /><line x1="87.03" y1="330.22" x2="252.97" y2="330.22" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="228.84" y1="380.0" x2="228.84" y2="205.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><polygon points="123.23,337.76 153.41,367.93 228.84,337.76 228.84,322.67 213.75,277.41 183.58,232.16 153.41,217.07 123.23,217.07" fill="#ece8f7" stroke="#5b4a9b" stroke-width="2.2" stroke-linejoin="round" /><circle cx="228.84" cy="330.22" r="5" fill="#1a1a1a" stroke="#ffffff" stroke-width="1.5"/><rect x="7.0" y="8.2" width="66.0" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="235.8" y="307.3" width="34.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="147.6" y="94.3" fill="#1f5fbf" font-size="15" text-anchor="middle" font-weight="bold">A</text><text x="213.1" y="146.9" fill="#9c4300" font-size="15" text-anchor="middle" font-weight="bold">B</text><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">辺で接触</text><text x="238.8" y="320.2" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">原点</text><text x="12.0" y="404.0" fill="#5b4a9b" font-size="14" text-anchor="start" font-weight="normal">原点が A−B の辺の上</text><text x="115.2" y="342.8" fill="#5b4a9b" font-size="15" text-anchor="end" font-weight="bold">A−B</text></svg>
+<svg class="panel" viewBox="0 0 340 420" role="img" aria-label="縮退ケース：頂点で接触" xmlns="http://www.w3.org/2000/svg"><polygon points="107.5,177.5 211.67,135.83 190.83,73.33 149.17,52.5 107.5,52.5" fill="#dbe7fb" stroke="#1f5fbf" stroke-width="2.2" stroke-linejoin="round" /><polygon points="190.83,73.33 232.5,135.83 232.5,94.17 190.83,52.5" fill="#fde3cf" stroke="#9c4300" stroke-width="2.2" stroke-linejoin="round" /><line x1="87.03" y1="277.41" x2="252.97" y2="277.41" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="213.75" y1="380.0" x2="213.75" y2="205.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><polygon points="123.23,337.76 153.41,367.93 228.84,337.76 228.84,322.67 213.75,277.41 183.58,232.16 153.41,217.07 123.23,217.07" fill="#ece8f7" stroke="#5b4a9b" stroke-width="2.2" stroke-linejoin="round" /><circle cx="213.75" cy="277.41" r="5" fill="#1a1a1a" stroke="#ffffff" stroke-width="1.5"/><rect x="7.0" y="8.2" width="81.0" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="220.8" y="254.5" width="34.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="153.3" y="104.3" fill="#1f5fbf" font-size="15" text-anchor="middle" font-weight="bold">A</text><text x="211.7" y="95.0" fill="#9c4300" font-size="15" text-anchor="middle" font-weight="bold">B</text><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">頂点で接触</text><text x="223.8" y="267.4" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">原点</text><text x="12.0" y="404.0" fill="#5b4a9b" font-size="14" text-anchor="start" font-weight="normal">原点が A−B の頂点そのもの</text><text x="115.2" y="342.8" fill="#5b4a9b" font-size="15" text-anchor="end" font-weight="bold">A−B</text></svg>
+<svg class="panel" viewBox="0 0 340 420" role="img" aria-label="縮退ケース：弦の上に原点（重なっている）" xmlns="http://www.w3.org/2000/svg"><polygon points="123.12,161.88 216.88,161.88 216.88,68.12 123.12,68.12" fill="#dbe7fb" stroke="#1f5fbf" stroke-width="2.2" stroke-linejoin="round" /><polygon points="76.25,68.12 76.25,115.0 263.75,161.88" fill="#fde3cf" stroke="#9c4300" stroke-width="2.2" stroke-linejoin="round" /><line x1="13.75" y1="292.5" x2="326.25" y2="292.5" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="182.5" y1="380.0" x2="182.5" y2="205.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><polygon points="88.75,292.5 213.75,355.0 276.25,355.0 276.25,261.25 151.25,230.0 88.75,230.0" fill="#ece8f7" stroke="#5b4a9b" stroke-width="2.2" stroke-linejoin="round" /><line x1="276.25" y1="355.0" x2="88.75" y2="230.0" stroke="#1b7f3a" stroke-width="3.2" stroke-linecap="round" /><circle cx="276.25" cy="355.0" r="5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="88.75" cy="230.0" r="5" fill="#1b7f3a" stroke="#ffffff" stroke-width="1.5"/><circle cx="182.5" cy="292.5" r="5" fill="#1a1a1a" stroke="#ffffff" stroke-width="1.5"/><rect x="7.0" y="8.2" width="216.0" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="281.2" y="358.1" width="59.9" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="23.8" y="209.1" width="59.9" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><rect x="189.5" y="269.6" width="34.0" height="18.2" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="170.0" y="121.0" fill="#1f5fbf" font-size="15" text-anchor="middle" font-weight="bold">A</text><text x="138.8" y="121.0" fill="#9c4300" font-size="15" text-anchor="middle" font-weight="bold">B</text><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">弦の上に原点（重なっている）</text><text x="284.2" y="371.0" fill="#1b7f3a" font-size="14" text-anchor="start" font-weight="normal">(3, -2)</text><text x="80.8" y="222.0" fill="#1b7f3a" font-size="14" text-anchor="end" font-weight="normal">(-3, 2)</text><text x="192.5" y="282.5" fill="#1a1a1a" font-size="14" text-anchor="start" font-weight="normal">原点</text><text x="12.0" y="404.0" fill="#5b4a9b" font-size="14" text-anchor="start" font-weight="normal">2 点を結ぶ線分が原点を通る</text><text x="80.8" y="297.5" fill="#5b4a9b" font-size="15" text-anchor="end" font-weight="bold">A−B</text></svg>
+</div>
+<figcaption>原点が A−B の辺上・頂点上・内部の弦上にある 3 つのケース</figcaption>
+</figure>
+<h3>原点がシンプレックスの辺や頂点に乗る場合</h3>
+<p>サポート点が原点そのもの（頂点で接触）なら、原点は A−B の境界上にあります。サポート点はつねに A−B の境界上の点だからです。原点がシンプレックスの線分や三角形の辺の上に乗った場合、A−B は凸なので原点は A−B に属します。ただし、その辺が A−B の境界なのか、内部を横切る弦なのかはまだ分かりません。右端の図は後者の例です。正方形と三角形はきちんと重なっていますが、最初の 2 つのサポート点を結ぶ線分がちょうど原点を通ります。</p>
+<p>接触も重なりに含める方針なら、どちらでも「重なる」で終了できます。接触を含めない方針なら、原点が乗った弦の両側にもサポート点を問い合わせ、両側に A−B が広がっていれば内部、片側だけなら境界と判定します。この追加は 2 回のサポート問い合わせで済みます。上の 3 万ペア × 3 通りの検査で、接触を含めない方針の判定も厳密判定と全件一致しました。なお、この弦の確認を入れる前の版では、初期方向を重心の差にした 3 万ペアで 1603 件の誤りが出ていました。弦上の原点を境界上と決めつけていたためです。</p>
+<h3>停止判定を「≤」に変えるだけでは接触を除外できない</h3>
+<p>接触を除外したいからといって、停止判定を <math><mrow><mi>d</mi><mo>·</mo><mi>p</mi><mo>≤</mo><mn>0</mn></mrow></math> に変えるだけでは壊れます。よく見かける三重積で垂直方向を作る実装では、原点が線分の延長線上にあると探索方向が <math><mrow><mi>d</mi><mo>=</mo><mo>(</mo><mn>0</mn><mo>,</mo><mn>0</mn><mo>)</mo></mrow></math> に潰れます。すると <math><mrow><mi>d</mi><mo>·</mo><mi>p</mi><mo>=</mo><mn>0</mn></mrow></math> が成り立ち、「分離」と答えてしまいます。右端の図の正方形と三角形はまさにこの経路をたどり、境界を共有しない本物の重なりなのに「離れている」と答えました。</p>
+<p>同じ 3 万ペア × 3 通りで、この変更版は接触ではない本物の重なりを 660〜1030 件、「分離」と誤判定しました。しかも接触の扱いも一貫しません。辺で接触する例では「重なる」と答え、頂点で接触する例では「離れている」と答えました。一方、厳密な <math><mrow><mi>d</mi><mo>·</mo><mi>p</mi><mo>&lt;</mo><mn>0</mn></mrow></math> のままの三重積版は、整数座標（誤差のない演算）では誤判定が 0 件でした。方向が 0 に潰れたケースは各 2000 件余りありましたが、それでも誤判定にはなりませんでした。方向が 0 に潰れること自体が即座に誤答を生むわけではなく、「≤」の停止判定と組み合わさったときに誤答になります。堅牢な実装では、垂直方向を外積の符号から選び、外積が 0（原点が直線上）なら、その場で「原点が線分上」として扱います。</p>
+<h3>3 点が一直線に並ぶ場合</h3>
+<p>三角形の 3 点が一直線に並ぶと、辺の法線の向きが決まりません。三重積版ではこのとき両方の法線が 0 になり、どちらの領域判定も成り立たないため「内部」と誤って結論します。誤差のない演算では、この状況は起こりません。原点が線分の直線上にあれば線分の段階で終了しますし、そうでなければ新しい点は <math><mrow><mi>d</mi><mo>·</mo><mi>p</mi><mo>≥</mo><mn>0</mn></mrow></math> を満たすので、元の直線から外れるからです。今回の実験でも一度も発生しませんでした。それでも浮動小数点の丸めに備え、面積（外積）が 0 なら両端の 2 点だけを残して線分に戻す処理を入れておきます。</p>
+<h3>浮動小数点での無限ループと、その止め方</h3>
+<p>浮動小数点では、実数上はちょうど接触する入力で別の問題が起きます。正 3〜12 角形を辺の法線方向にちょうど接する距離へ置いた 2 万ペアで、三重積版を反復上限 5000 回で走らせると、11 ペアが上限まで回り続けました。トレースを見ると、探索方向の長さが <math><msup><mn>10</mn><mrow><mo>−</mo><mn>16</mn></mrow></msup></math> 程度まで潰れていました。<math><mrow><mi>d</mi><mo>·</mo><mi>p</mi></mrow></math> は 5.7 × 10<sup>−17</sup> や 2.9 × 10<sup>−17</sup> といった丸め誤差程度の正の値で、停止判定をすり抜けていました。そのうえで、原点が乗った辺の両端 2 点を交互に拾う周期 2 のループに入っていました。</p>
+<div class="tbl">
+<table>
+<thead><tr><th>実装（同じ接触配置 2 万ペア）</th><th class="num">上限まで回ったペア</th></tr></thead>
+<tbody>
+<tr><td>三重積版、ガードなし</td><td class="num">11</td></tr>
+<tr><td>三重積版＋「今のシンプレックスより原点側へ進んだか」の判定</td><td class="num">11</td></tr>
+<tr><td>三重積版＋「一度拾ったサポート点をまた拾ったか」の判定</td><td class="num">0</td></tr>
+<tr><td>三重積版＋反復上限 32 回</td><td class="num">11（未決定のまま終了）</td></tr>
+<tr><td>外積符号版（本文のコード）から前進判定と既出判定を外したもの</td><td class="num">225</td></tr>
+<tr><td>外積符号版（本文のコード）</td><td class="num">0</td></tr>
+</tbody>
+</table>
+</div>
+<p>周期ループでは、今のシンプレックスにない点（2 段前に捨てた点）を拾い直します。そのため、今のシンプレックスとの比較だけでは検出できません。一度拾った点の記録と照合するか、反復上限で打ち切る必要があります。反復上限はどんな場合でも停止を保証する最後の砦ですが、上限で止まったときの答えは「未決定」です。呼び出し側で、重なりとして扱うなど安全側の結論を決めておく必要があります。本文のコードは、前進しない・既出の点を拾うのどちらかが起きた時点で「原点は境界上」とみなし、接触の方針どおりに答えます。この配置では反復は最大 6 回で終わりました。</p>
+<p>実数上ちょうど接触する入力では、浮動小数点の丸めしだいで「重なる」と「離れている」のどちらの答えにも転びます。同じ 2 万ペアで、三重積版と本文のコードの結論は 1775 ペアで分かれました。一方、隙間が ±10<sup>−6</sup> や ±10<sup>−12</sup> の配置（各 5000 ペア）では、どちらの実装も符号どおりに正しく答えました。接触の判定を安定させる必要がある場合は、ブール判定の GJK だけでは足りません。距離を求める版の GJK や貫通深度を求める EPA に許容幅を組み合わせる設計が必要ですが、これは本記事の範囲外です。</p>
+<div class="tbl">
+<table>
+<thead><tr><th>境界ケース</th><th>何が起きるか</th><th>素朴な三重積版（図の例での実測）</th><th>本文のコードでの扱い</th></tr></thead>
+<tbody>
+<tr><td>辺で接触</td><td>支持直線が原点を通る（<math><mrow><mi>d</mi><mo>·</mo><mi>p</mi><mo>=</mo><mn>0</mn></mrow></math>）</td><td>「&lt;」なら重なる。「≤」でも重なる</td><td>方針どおり。含めない方針では弦の両側を確認</td></tr>
+<tr><td>頂点で接触</td><td>サポート点が原点そのもの</td><td>「&lt;」なら重なる。「≤」なら離れている</td><td>原点 = サポート点を検出し、方針どおりに返す</td></tr>
+<tr><td>内部の弦の上に原点</td><td>三重積の方向が 0 に潰れる</td><td>「&lt;」なら正答。「≤」では誤って分離</td><td>外積 0 を検出し「原点は A−B に属する」</td></tr>
+<tr><td>3 点が一直線</td><td>辺の法線が決まらない</td><td>「内部」と誤って結論しうる</td><td>両端の 2 点に縮めて続行</td></tr>
+<tr><td>実数上で接触・浮動小数</td><td>方向が丸め誤差程度に潰れる</td><td>2 万ペア中 11 ペアで無限ループ</td><td>前進判定・既出判定で停止、反復上限も併用</td></tr>
+<tr><td>同じ図形どうし</td><td>重心の差が 0 で初期方向が作れない</td><td>初期方向 (1, 0) で正答</td><td>初期方向を (1, 0) に置き換える</td></tr>
+</tbody>
+</table>
+</div>
+<h3>安全な実装のための確認項目</h3>
+<ol class="check">
+<li>接触を重なりに含めるかを決め、分離の判定は <math><mrow><mi>d</mi><mo>·</mo><mi>p</mi><mo>&lt;</mo><mn>0</mn></mrow></math> を基本にする。接触を除外するなら「≤」への変更ではなく、原点が乗った弦の両側を確認する。</li>
+<li>線分の垂直方向は外積の符号で選び、外積が 0 なら「原点が線分上」として終了する。三重積の結果をそのまま方向に使わない。</li>
+<li>サポート点が原点そのもの、三角形の辺上に原点、3 点が一直線、の各場合を明示的に分岐する。</li>
+<li>「今のシンプレックスより原点側へ進んだか」と「一度拾った点ではないか」を毎回確かめる。</li>
+<li>反復上限を置き、上限で止まった場合の扱い（安全側の結論）を呼び出し側と取り決める。</li>
+<li>初期方向が 0 になる場合（重心が一致する場合）に備えて代わりの方向を用意する。</li>
+</ol>
+
+<h2>実測：頂点数を増やしたときの手間と時間</h2>
+<p>楕円上にランダムに頂点を置いた凸多角形を両方とも <math><mi>n</mi></math> 角形にし、重なるペアと離れているペアを各 300 組作りました。GJK は本文と同じ判定規則のまま、記録用の処理を省いた版を使いました。SAT と GJK の 1 回あたりの時間を Node.js で測った結果が次のグラフです。どちらの実装も、全ペアで答えが一致しました。</p>
+<figure>
+<div class="scroll">
+<svg class="chart" viewBox="0 0 720 440" role="img" aria-label="SAT と GJK の判定時間の比較グラフ" xmlns="http://www.w3.org/2000/svg"><line x1="92" y1="380.0" x2="560" y2="380.0" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="92" y1="315.8615211990678" x2="560" y2="315.8615211990678" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="92" y1="251.7230423981356" x2="560" y2="251.7230423981356" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="92" y1="187.58456359720338" x2="560" y2="187.58456359720338" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="92" y1="123.44608479627118" x2="560" y2="123.44608479627118" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="92" y1="59.307605995338974" x2="560" y2="59.307605995338974" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="92.0" y1="40" x2="92.0" y2="380" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="170.696921994614" y1="40" x2="170.696921994614" y2="380" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="281.9263728532958" y1="40" x2="281.9263728532958" y2="380" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="393.1558237119774" y1="40" x2="393.1558237119774" y2="380" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="504.38527457065913" y1="40" x2="504.38527457065913" y2="380" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><line x1="560.0" y1="40" x2="560.0" y2="380" stroke="#d4d4d4" stroke-width="1" stroke-linecap="round" /><path d="M92.0,352.7 L115.1,336.7 L147.6,313.9 L170.7,299.8 L203.2,281.0 L226.3,266.8 L258.8,250.6 L281.9,236.8 L337.5,206.0 L393.2,171.0 L448.8,134.8 L504.4,96.7 L560.0,57.6" stroke="#00695c" stroke-width="2.6" fill="none" /><circle cx="92.0" cy="352.73668217434016" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="115.08219656527315" cy="336.72907577957005" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="147.61472542934087" cy="313.88508000398923" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="170.696921994614" cy="299.82511869187204" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="203.22945085868173" cy="280.96578301939974" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="226.3116474239549" cy="266.77113808212505" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="258.8441762880226" cy="250.58091888275445" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="281.9263728532958" cy="236.83252746947642" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="337.5410982826366" cy="205.99174035027687" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="393.1558237119774" cy="171.04304068627448" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="448.7705491413183" cy="134.76252652809296" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="504.38527457065913" cy="96.72771199372443" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="560.0" cy="57.632632992598246" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><path d="M92.0,309.8 L115.1,309.7 L147.6,307.9 L170.7,306.3 L203.2,305.0 L226.3,303.2 L258.8,302.2 L281.9,298.6 L337.5,293.0 L393.2,282.6 L448.8,265.8 L504.4,248.3 L560.0,234.6" stroke="#5b4a9b" stroke-width="2.6" fill="none" /><circle cx="92.0" cy="309.7823062602685" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="115.08219656527315" cy="309.70773230206197" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="147.61472542934087" cy="307.8953627996891" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="170.696921994614" cy="306.3285827394504" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="203.22945085868173" cy="304.9971613820767" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="226.3116474239549" cy="303.1764164085359" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="258.8441762880226" cy="302.21110772482865" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="281.9263728532958" cy="298.58925821528294" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="337.5410982826366" cy="293.0110781723214" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="393.1558237119774" cy="282.5584066063329" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="448.7705491413183" cy="265.82777572553925" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="504.38527457065913" cy="248.34893634479386" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="560.0" cy="234.5552962544184" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><path d="M92.0,376.7 L115.1,381.2 L147.6,365.7 L170.7,356.9 L203.2,342.2 L226.3,333.2 L258.8,320.2 L281.9,312.4 L337.5,286.3 L393.2,254.6 L448.8,222.7 L504.4,183.3 L560.0,145.7" stroke="#00695c" stroke-width="2.6" fill="none" stroke-dasharray="7 5" /><circle cx="92.0" cy="376.6510617074181" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="115.08219656527315" cy="381.2475638372326" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="147.61472542934087" cy="365.6778248211505" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="170.696921994614" cy="356.913662325848" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="203.22945085868173" cy="342.20909857812865" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="226.3116474239549" cy="333.23047503100054" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="258.8441762880226" cy="320.2446844314769" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="281.9263728532958" cy="312.4185166461929" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="337.5410982826366" cy="286.3401597473891" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="393.1558237119774" cy="254.58888654101224" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="448.7705491413183" cy="222.72026097268176" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="504.38527457065913" cy="183.2706102111152" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><circle cx="560.0" cy="145.70118869409026" r="3.2" fill="#00695c" stroke="#ffffff" stroke-width="1"/><path d="M92.0,314.9 L115.1,314.8 L147.6,314.2 L170.7,310.1 L203.2,309.7 L226.3,306.7 L258.8,306.1 L281.9,305.3 L337.5,299.7 L393.2,287.9 L448.8,276.5 L504.4,257.0 L560.0,237.8" stroke="#5b4a9b" stroke-width="2.6" fill="none" stroke-dasharray="7 5" /><circle cx="92.0" cy="314.8713027338572" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="115.08219656527315" cy="314.7512571044757" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="147.61472542934087" cy="314.1727719169994" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="170.696921994614" cy="310.0913478695186" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="203.22945085868173" cy="309.73577966649776" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="226.3116474239549" cy="306.72399141866794" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="258.8441762880226" cy="306.0830997213784" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="281.9263728532958" cy="305.2673526850479" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="337.5410982826366" cy="299.7209853032872" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="393.1558237119774" cy="287.9499969254323" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="448.7705491413183" cy="276.4843756874725" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="504.38527457065913" cy="256.9563002228932" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><circle cx="560.0" cy="237.83242368381042" r="3.2" fill="#5b4a9b" stroke="#ffffff" stroke-width="1"/><rect x="7.0" y="8.2" width="366.3" height="19.5" rx="3" fill="#ffffff" fill-opacity="0.93"/><text x="84.0" y="385.0" fill="#5f5f5f" font-size="14" text-anchor="end" font-weight="normal">100 ns</text><text x="84.0" y="320.9" fill="#5f5f5f" font-size="14" text-anchor="end" font-weight="normal">1 µs</text><text x="84.0" y="256.7" fill="#5f5f5f" font-size="14" text-anchor="end" font-weight="normal">10 µs</text><text x="84.0" y="192.6" fill="#5f5f5f" font-size="14" text-anchor="end" font-weight="normal">100 µs</text><text x="84.0" y="128.4" fill="#5f5f5f" font-size="14" text-anchor="end" font-weight="normal">1 ms</text><text x="84.0" y="64.3" fill="#5f5f5f" font-size="14" text-anchor="end" font-weight="normal">10 ms</text><text x="92.0" y="402.0" fill="#5f5f5f" font-size="14" text-anchor="middle" font-weight="normal">3</text><text x="170.7" y="402.0" fill="#5f5f5f" font-size="14" text-anchor="middle" font-weight="normal">8</text><text x="281.9" y="402.0" fill="#5f5f5f" font-size="14" text-anchor="middle" font-weight="normal">32</text><text x="393.2" y="402.0" fill="#5f5f5f" font-size="14" text-anchor="middle" font-weight="normal">128</text><text x="504.4" y="402.0" fill="#5f5f5f" font-size="14" text-anchor="middle" font-weight="normal">512</text><text x="560.0" y="402.0" fill="#5f5f5f" font-size="14" text-anchor="middle" font-weight="normal">1024</text><text x="326.0" y="428.0" fill="#1a1a1a" font-size="14" text-anchor="middle" font-weight="normal">各多角形の頂点数 n（両方とも n 角形、対数目盛）</text><text x="10.0" y="22.0" fill="#1a1a1a" font-size="15" text-anchor="start" font-weight="bold">1 回の交差判定にかかる時間（Node.js、対数目盛）</text><text x="570.0" y="62.6" fill="#00695c" font-size="14" text-anchor="start" font-weight="bold">SAT・重なる</text><text x="570.0" y="150.7" fill="#00695c" font-size="14" text-anchor="start" font-weight="bold">SAT・離れている</text><text x="570.0" y="239.6" fill="#5b4a9b" font-size="14" text-anchor="start" font-weight="bold">GJK・重なる</text><text x="570.0" y="259.6" fill="#5b4a9b" font-size="14" text-anchor="start" font-weight="bold">GJK・離れている</text></svg>
+</div>
+<figcaption>重なるペアでは SAT が頂点数の 2 乗で、GJK はほぼ 1 乗で増える</figcaption>
+</figure>
+<div class="tbl"><table>
+<thead><tr><th class="num">頂点数</th><th>場合</th><th class="num k-sat">SAT の軸</th><th class="num k-sat">SAT の内積</th><th class="num k-gjk">GJK のサポート点</th><th class="num k-gjk">GJK の内積</th><th class="num k-sat">SAT の時間</th><th class="num k-gjk">GJK の時間</th></tr></thead><tbody>
+<tr><td class="num">3</td><td>重なる</td><td class="num">6</td><td class="num">36</td><td class="num">3.12</td><td class="num">18.7</td><td class="num">266 ns</td><td class="num">1.24 µs</td></tr>
+<tr><td class="num">8</td><td>重なる</td><td class="num">16</td><td class="num">256</td><td class="num">3.17</td><td class="num">50.7</td><td class="num">1.78 µs</td><td class="num">1.41 µs</td></tr>
+<tr><td class="num">32</td><td>重なる</td><td class="num">64</td><td class="num">4,096</td><td class="num">3.25</td><td class="num">208</td><td class="num">17.1 µs</td><td class="num">1.86 µs</td></tr>
+<tr><td class="num">128</td><td>重なる</td><td class="num">256</td><td class="num">65,536</td><td class="num">3.24</td><td class="num">829</td><td class="num">181 µs</td><td class="num">3.31 µs</td></tr>
+<tr><td class="num">1024</td><td>重なる</td><td class="num">2,048</td><td class="num">4,194,304</td><td class="num">3.19</td><td class="num">6,533</td><td class="num">10.6 ms</td><td class="num">18.5 µs</td></tr>
+<tr><td class="num">3</td><td>離れている</td><td class="num">1.56</td><td class="num">9.38</td><td class="num">2.38</td><td class="num">14.3</td><td class="num">113 ns</td><td class="num">1.04 µs</td></tr>
+<tr><td class="num">8</td><td>離れている</td><td class="num">2.35</td><td class="num">37.7</td><td class="num">2.36</td><td class="num">37.8</td><td class="num">229 ns</td><td class="num">1.23 µs</td></tr>
+<tr><td class="num">32</td><td>離れている</td><td class="num">4.25</td><td class="num">272</td><td class="num">2.29</td><td class="num">146</td><td class="num">1.13 µs</td><td class="num">1.46 µs</td></tr>
+<tr><td class="num">128</td><td>離れている</td><td class="num">12.4</td><td class="num">3,165</td><td class="num">2.27</td><td class="num">581</td><td class="num">9.02 µs</td><td class="num">2.72 µs</td></tr>
+<tr><td class="num">1024</td><td>離れている</td><td class="num">88.4</td><td class="num">181,036</td><td class="num">2.28</td><td class="num">4,676</td><td class="num">450 µs</td><td class="num">16.5 µs</td></tr>
+</tbody></table></div>
+<p>増え方は内積の回数の構造どおりです。重なるペアでは SAT の内積が <math><msup><mrow><mo>(</mo><mn>2</mn><mi>n</mi><mo>)</mo></mrow><mn>2</mn></msup></math> 回、GJK は約 <math><mrow><mn>3</mn><mo>×</mo><mn>2</mn><mi>n</mi></mrow></math> 回です。一方、頂点数が少ないうちは GJK の分岐やシンプレックス管理の固定費が目立ちます。この計測では、重なるペアでは 6 角形と 8 角形の間で、離れているペアでは 32 角形と 64 角形の間で速さが逆転しました。離れているペアでは SAT の早期終了が効くので、逆転が遅くなります。逆転点の値は実装の書き方と処理系に左右されるので、目安として読んでください。</p>
+
+<h2>SAT と GJK の使い分け</h2>
+<p>ここまでの仕組みと実測から、判断の軸ごとにどちらが向くかを整理します。</p>
+<div class="tbl">
+<table>
+<thead><tr><th>判断の軸</th><th class="k-sat">SAT が向く場合</th><th class="k-gjk">GJK が向く場合</th></tr></thead>
+<tbody>
+<tr><td>頂点数</td><td>三角形や四角形など少ない場合。この計測では重なりで 6 角形まで、分離で 32 角形まで SAT が速かった</td><td>頂点数が多い場合。1024 角形どうしの重なりで約 570 倍速かった</td></tr>
+<tr><td>押し戻し量（最小移動ベクトル）</td><td>軸ごとの重なり量の最小値がそのまま得られる。重なる 1657 ペアで A−B の境界までの距離と一致した</td><td>ブール判定だけでは得られない。EPA などの追加処理が要る</td></tr>
+<tr><td>形の表し方</td><td>辺の一覧が必要。円などの曲線には辺以外の候補軸を別に足す必要がある</td><td>サポート関数さえ書ければよい。円と多角形の 5000 ペアで厳密判定と全件一致した</td></tr>
+<tr><td>実装の落とし穴</td><td>軸ごとの区間比較だけで、縮退の分岐が少ない</td><td>接触・ゼロ方向・一直線・無限ループの分岐を正しく書く必要がある</td></tr>
+<tr><td>離れていることが多い場面</td><td>早期終了が効き、頂点数が中程度までは有利</td><td>この計測では平均 2.1〜2.4 個のサポート点で分離が確定した</td></tr>
+</tbody>
+</table>
+</div>
+<p>まとめると、頂点の少ない多角形どうしで押し戻し量も欲しいなら、SAT が単純で速い選択です。頂点数が多い場合や、曲線を含む形をサポート関数だけで扱いたい場合は、GJK の構造的な利点が効きます。ただし GJK を選ぶなら、前の節の境界条件をすべて実装し、縮退の多い入力で厳密判定と突き合わせるテストを用意することが前提です。</p>
+
+<h2>再現条件と参照</h2>
+<ul class="refs">
+<li>実行環境：Windows、Node.js v26.7.0、Python 3.15.2。数値はすべて、この記事のために作成した SAT・GJK の実装を実行して得たものです。</li>
+<li>正解の基準：有理数（Python の <code>fractions</code>）による厳密判定を、SAT とも GJK とも独立に実装して使いました。接触も含める方針では「片方の頂点がもう片方の内部か境界上にある」か「辺どうしが交わる（端点の接触を含む）」場合を重なりとしました。接触を含めない方針では、多角形どうしを切り抜いた共通部分の面積が正である場合を重なりとしました。</li>
+<li>JavaScript 版（実演と時間計測）と Python 版の GJK は、1 万ペア × 2 方針で判定・理由・反復回数・サポート点数がすべて一致することを確かめました。本文のコードは、重心の計算に Python の <code>sum</code>（補償付き加算）を使うため、実数上ちょうど接触する入力に限って結論が分かれることがあります（2 万判定中 34 件）。それ以外の入力では厳密判定と一致しました。</li>
+<li>時間計測は 1 回の計測値で、各ペア群を合計 0.2 秒以上回して平均しました。値の絶対値は実装と環境に依存します。</li>
+<li>簡略化の範囲：2D のブール交差判定に限ります。3D の四面体シンプレックス、距離を求める版の GJK、EPA、ブロードフェーズは扱っていません。サポート写像は全頂点の走査で実装しており、それ以外の高速化は計測していません。</li>
+<li>原論文：E. G. Gilbert, D. W. Johnson, S. S. Keerthi, “A fast procedure for computing the distance between complex objects in three-dimensional space”, IEEE Journal of Robotics and Automation, 1988。本記事の主張は原論文の記述ではなく、上記の実験と本文中の証明に基づいています。</li>
+</ul>
+</main>
+<script>
+// GJK (robust boolean 2D) + SAT core. Shared by the HTML demo and the Node tests.
+(function (root) {
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+  const neg = (a) => [-a[0], -a[1]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+  const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+  const key = (p) => p[0] + "," + p[1];
+  const isZero = (p) => p[0] === 0 && p[1] === 0;
+
+  function supportPoly(P, d, cnt) {
+    let best = P[0], bv = dot(P[0], d);
+    for (let i = 1; i < P.length; i++) { const v = dot(P[i], d); if (v > bv) { bv = v; best = P[i]; } }
+    if (cnt) cnt.dots += P.length;
+    return best;
+  }
+  function supportMD(A, B, d, cnt) {
+    if (cnt) cnt.support++;
+    const a = supportPoly(A, d, cnt), b = supportPoly(B, neg(d), cnt);
+    return { p: sub(a, b), a, b };
+  }
+  function centroid(P) {
+    let x = 0, y = 0; for (const p of P) { x += p[0]; y += p[1]; }
+    return [x / P.length, y / P.length];
+  }
+
+  function sat(A, B, cnt, touchCounts = true) {
+    for (const P of [A, B]) {
+      for (let i = 0; i < P.length; i++) {
+        const e = sub(P[(i + 1) % P.length], P[i]);
+        const ax = [-e[1], e[0]];
+        if (cnt) cnt.axes++;
+        let amin = Infinity, amax = -Infinity, bmin = Infinity, bmax = -Infinity;
+        for (const p of A) { const v = dot(p, ax); if (v < amin) amin = v; if (v > amax) amax = v; }
+        for (const p of B) { const v = dot(p, ax); if (v < bmin) bmin = v; if (v > bmax) bmax = v; }
+        if (cnt) cnt.dots += A.length + B.length;
+        if (touchCounts ? (amax < bmin || bmax < amin) : (amax <= bmin || bmax <= amin)) return false;
+      }
+    }
+    return true;
+  }
+
+  function perpToward(ab, ao) {
+    const c = cross(ab, ao);
+    if (c > 0) return [-ab[1], ab[0]];
+    if (c < 0) return [ab[1], -ab[0]];
+    return null;
+  }
+
+  function doSimplex(S) {
+    const a = S[S.length - 1];
+    if (isZero(a)) return { hit: "touch", S, d: [0, 0], why: "origin-is-vertex" };
+    if (S.length === 2) {
+      const b = S[0], ab = sub(b, a), ao = neg(a);
+      if (dot(ab, ao) <= 0) return { hit: null, S: [a], d: ao, why: "line:vertex-a" };
+      const n = perpToward(ab, ao);
+      if (n === null) return { hit: "touch", S, d: [0, 0], why: "line:origin-on-segment" };
+      return { hit: null, S: [b, a], d: n, why: "line:edge" };
+    }
+    const c = S[0], b = S[1];
+    const ab = sub(b, a), ac = sub(c, a), ao = neg(a);
+    const area = cross(ab, ac);
+    if (area === 0) {
+      const ref = isZero(ab) ? ac : ab;
+      const pts = S.slice().sort((p, q) => dot(p, ref) - dot(q, ref));
+      if (key(pts[0]) !== key(pts[2])) return doSimplex([pts[0], pts[2]]);
+      return { hit: null, S: [a], d: ao, why: "tri:collapsed" };
+    }
+    const nab = area > 0 ? [ab[1], -ab[0]] : [-ab[1], ab[0]];
+    const nac = area > 0 ? [-ac[1], ac[0]] : [ac[1], -ac[0]];
+    if (dot(nab, ao) > 0) {
+      if (dot(ab, ao) > 0) return { hit: null, S: [b, a], d: nab, why: "tri:edge-ab" };
+      return { hit: null, S: [a], d: ao, why: "tri:vertex-a" };
+    }
+    if (dot(nac, ao) > 0) {
+      if (dot(ac, ao) > 0) return { hit: null, S: [c, a], d: nac, why: "tri:edge-ac" };
+      return { hit: null, S: [a], d: ao, why: "tri:vertex-a" };
+    }
+    if (dot(nab, ao) === 0 || dot(nac, ao) === 0 || cross(sub(c, b), neg(b)) === 0)
+      return { hit: "touch", S, d: [0, 0], why: "tri:origin-on-edge" };
+    return { hit: true, S, d: [0, 0], why: "tri:inside" };
+  }
+
+  function strictOnChord(A, B, S, cnt) {
+    if (S.some(isZero)) return false;
+    for (let i = 0; i < S.length; i++) for (let j = i + 1; j < S.length; j++) {
+      const a = S[i], b = S[j], ab = sub(b, a);
+      if (cross(ab, neg(a)) === 0 && dot(neg(a), ab) > 0 && dot(neg(b), neg(ab)) > 0) {
+        const n = [-ab[1], ab[0]];
+        const p = supportMD(A, B, n, cnt).p, q = supportMD(A, B, neg(n), cnt).p;
+        return dot(p, n) > 0 && dot(q, neg(n)) > 0;
+      }
+    }
+    return false;
+  }
+
+  // returns {result: true|false|null, why, trace}
+  function gjk(A, B, opt = {}) {
+    const touchCounts = opt.touchCounts !== false, maxIter = opt.maxIter ?? 64, cnt = opt.cnt;
+    const progress = opt.progress !== false;
+    const trace = [];
+    let d = opt.initDir ?? sub(centroid(A), centroid(B));
+    if (isZero(d)) d = [1, 0];
+    const s0 = supportMD(A, B, d, cnt);
+    trace.push({ kind: "init", d, p: s0.p, pa: s0.a, pb: s0.b, S: [s0.p] });
+    if (isZero(s0.p)) return { result: touchCounts, why: "origin-is-support-vertex", trace };
+    let S = [s0.p]; d = neg(s0.p);
+    const seen = new Set([key(s0.p)]);
+    for (let k = 0; k < maxIter; k++) {
+      if (cnt) cnt.iters++;
+      const s = supportMD(A, B, d, cnt), p = s.p, pd = dot(p, d);
+      if (pd < 0 || (!touchCounts && pd <= 0)) {
+        trace.push({ kind: "stop", d, p, pa: s.a, pb: s.b, S: S.slice(), why: "support-not-past-origin" });
+        return { result: false, why: "support-not-past-origin", trace };
+      }
+      let smax = -Infinity; for (const q of S) smax = Math.max(smax, dot(q, d));
+      if (progress && (pd <= smax || seen.has(key(p)))) {
+        trace.push({ kind: "noprogress", d, p, pa: s.a, pb: s.b, S: S.slice(), why: "no-progress" });
+        return { result: touchCounts, why: "no-progress", trace };
+      }
+      seen.add(key(p));
+      const before = S.concat([p]);
+      const r = doSimplex(before);
+      trace.push({ kind: "step", d, p, pa: s.a, pb: s.b, before, S: r.S.slice(), nextD: r.d, why: r.why, hit: r.hit });
+      S = r.S; d = r.d;
+      if (r.hit !== null) {
+        if (r.hit === "touch") {
+          if (touchCounts) return { result: true, why: r.why, trace };
+          return { result: strictOnChord(A, B, S, cnt), why: r.why + "+chord-check", trace };
+        }
+        return { result: true, why: r.why, trace };
+      }
+    }
+    return { result: null, why: "iteration-cap", trace };
+  }
+
+  const api = { sub, neg, dot, cross, supportPoly, supportMD, centroid, sat, gjk, doSimplex };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.GJK = api;
+})(typeof window !== "undefined" ? window : globalThis);
+
+</script>
+<script>
+(function () {
+  const G = window.GJK;
+  const A = [[-3, -3], [2, -1], [1, 2], [-1, 3], [-3, 3]];
+  const B0 = [[1, 1], [3, -2], [3, 0], [1, 2]];
+  const C = { A: "#1f5fbf", Af: "#dbe7fb", B: "#9c4300", Bf: "#fde3cf", M: "#5b4a9b", Mf: "#ece8f7", S: "#1b7f3a", Sf: "#c5e8cf", D: "#a3195b", ink: "#1a1a1a", grid: "#d4d4d4", gray: "#5f5f5f" };
+  const $ = (id) => document.getElementById(id);
+  const el = { ox: $("ox"), oy: $("oy"), oxv: $("oxv"), oyv: $("oyv"), step: $("step"), stepv: $("stepv"), md: $("demo-md"), world: $("demo-world"),
+    result: $("demo-result"), reason: $("demo-reason"), policy: [...document.querySelectorAll('input[name="policy"]')], sat: $("demo-sat") };
+
+  function hull(pts) {
+    const P = pts.map((p) => [p[0], p[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], up = [];
+    for (const p of P) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (let i = P.length - 1; i >= 0; i--) { const p = P[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+    return lo.slice(0, -1).concat(up.slice(0, -1));
+  }
+  const fmtN = (v) => (Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : v.toFixed(2).replace(/0+$/, "").replace(/\.$/, "")).replace("-", "−");
+  const fmtP = (p) => "(" + fmtN(p[0]) + ", " + fmtN(p[1]) + ")";
+  const tw = (s, size) => { let w = 0; for (const ch of s) w += size * (ch.charCodeAt(0) > 0x2e80 ? 1.0 : 0.58); return w; };
+
+  function Layer(map) {
+    const L = { shapes: [], halos: [], texts: [], P: map };
+    L.poly = (pts, stroke, fill, sw, dash) => L.shapes.push(`<polygon points="${pts.map((p) => map(p).join(",")).join(" ")}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dash ? ` stroke-dasharray="${dash}"` : ""} stroke-linejoin="round"/>`);
+    L.line = (a, b, stroke, sw, opt = {}) => { const [x1, y1] = opt.px ? a : map(a), [x2, y2] = opt.px ? b : map(b); L.shapes.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${sw}"${opt.dash ? ` stroke-dasharray="${opt.dash}"` : ""}${opt.arrow ? ` marker-end="url(#${opt.arrow})"` : ""} stroke-linecap="round"/>`); };
+    L.dot = (p, r, fill) => { const [x, y] = map(p); L.shapes.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="#fff" stroke-width="1.5"/>`); };
+    L.label = (x, y, s, color, size = 15, anchor = "start", weight = "normal", halo = true, italic = false) => {
+      const w = tw(s, size); const lx = anchor === "middle" ? x - w / 2 : anchor === "end" ? x - w : x;
+      if (halo) L.halos.push(`<rect x="${(lx - 3).toFixed(1)}" y="${(y - size * 0.92).toFixed(1)}" width="${(w + 6).toFixed(1)}" height="${(size * 1.3).toFixed(1)}" rx="3" fill="#ffffff" fill-opacity="0.93"/>`);
+      L.texts.push(`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" fill="${color}" font-size="${size}" text-anchor="${anchor}" font-weight="${weight}"${italic ? ' font-style="italic"' : ""}>${s}</text>`);
+    };
+    L.boxes = [];
+    // place a label at the first candidate offset whose box does not collide with already placed labels
+    L.place = (px, py, s, color, size, weight, cands) => {
+      const w = tw(s, size), h = size * 1.3;
+      const boxOf = ([dx, dy, anc]) => { const x = px + dx, lx = anc === "end" ? x - w : anc === "middle" ? x - w / 2 : x; return [lx - 3, py + dy - size * 0.92, w + 6, h]; };
+      const hit = (b) => L.boxes.some((o) => b[0] < o[0] + o[2] && o[0] < b[0] + b[2] && b[1] < o[1] + o[3] && o[1] < b[1] + b[3]);
+      let pick = cands[0];
+      for (const c of cands) { if (!hit(boxOf(c))) { pick = c; break; } }
+      L.boxes.push(boxOf(pick));
+      L.label(px + pick[0], py + pick[1], s, color, size, pick[2], weight);
+    };
+    L.html = () => L.shapes.join("") + L.halos.join("") + L.texts.join("");
+    return L;
+  }
+  const mapper = (x0, y0, w, h, xr, yr) => {
+    const s = Math.min(w / (xr[1] - xr[0]), h / (yr[1] - yr[0])), cx = x0 + w / 2, cy = y0 + h / 2, mx = (xr[0] + xr[1]) / 2, my = (yr[0] + yr[1]) / 2;
+    return (p) => [+(cx + (p[0] - mx) * s).toFixed(2), +(cy - (p[1] - my) * s).toFixed(2)];
+  };
+  const DEFS = `<defs><marker id="dm-ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${C.D}"/></marker></defs>`;
+
+  const REASON = {
+    "init": "最初の方向 d でサポート点 p を 1 個取得。次は p から原点へ向かう方向を探す。",
+    "line:edge": "原点は線分 qp の横にある。線分に垂直で原点側を向く方向を次の d にする。",
+    "line:vertex-a": "原点は点 p の先にある。q を捨てて p だけ残す。",
+    "tri:edge-ab": "原点は辺 pq の外側にある。r を捨てて辺 pq を残す。",
+    "tri:edge-ac": "原点は辺 pr の外側にある。q を捨てて辺 pr を残す。",
+    "tri:vertex-a": "原点は頂点 p の先にある。p だけ残す。",
+    "tri:inside": "原点は三角形の内部にある。A−B が原点を含むので重なる。",
+    "tri:origin-on-edge": "原点が三角形の辺の上にある。A−B は凸なので原点は A−B に属する。",
+    "line:origin-on-segment": "原点が線分 qp の上にある。A−B は凸なので原点は A−B に属する。",
+    "origin-is-vertex": "サポート点が原点そのもの。原点は A−B の境界上にある。",
+    "origin-is-support-vertex": "最初のサポート点が原点そのもの。原点は A−B の境界上にある。",
+    "support-not-past-origin": "新しい p で p·d < 0。p を通る支持直線の手前に A−B 全体があり、原点に届かないので分離。",
+    "support-not-past-origin-zero": "新しい p で p·d = 0。原点は支持直線の上、つまり A−B の境界上にある。接触を含めない方針なので分離。",
+    "no-progress": "新しい点が今のシンプレックスより原点側へ進まない。原点は境界上にあるとみなし、方針に従って終了。",
+  };
+
+  let state = { ox: 0, oy: 0, step: 99, policy: "touch" };
+
+  function render() {
+    const B = B0.map((p) => [p[0] + state.ox, p[1] + state.oy]);
+    const touchCounts = state.policy === "touch";
+    const r = G.gjk(A, B, { touchCounts });
+    const tr = r.trace;
+    const k = Math.min(state.step, tr.length - 1);
+    el.step.max = String(tr.length - 1);
+    el.step.value = String(k);
+    el.stepv.textContent = (k + 1) + " / " + tr.length;
+    el.oxv.textContent = fmtN(state.ox); el.oyv.textContent = fmtN(state.oy);
+
+    // ---- A-B panel ----
+    const map = mapper(10, 46, 500, 500, [-9.5, 9.5], [-11.5, 11.5]);
+    const L = Layer(map);
+    L.line([-9.5, 0], [9.5, 0], C.grid, 1); L.line([0, -11.5], [0, 11.5], C.grid, 1);
+    const MD = hull(A.flatMap((a) => B.map((b) => [a[0] - b[0], a[1] - b[1]])));
+    L.poly(MD, C.M, C.Mf, 1.8);
+    let cx = 0, cy = 0; for (const p of MD) { cx += p[0]; cy += p[1]; } cx /= MD.length; cy /= MD.length;
+    const t = tr[k];
+    const names = ["r", "q", "p"];
+    const drawSimplex = (S, color, sw) => {
+      if (S.length === 2) L.line(S[0], S[1], color, sw);
+      if (S.length === 3) L.poly(S, color, C.Sf, sw);
+    };
+    const supLine = (p, d) => {
+      const n = Math.hypot(d[0], d[1]); if (n === 0) return;
+      const u = [-d[1] / n, d[0] / n];
+      L.line([p[0] - 4 * u[0], p[1] - 4 * u[1]], [p[0] + 4 * u[0], p[1] + 4 * u[1]], C.gray, 1.4, { dash: "5 4" });
+    };
+    const arrow = (d, txt) => {
+      const n = Math.hypot(d[0], d[1]); if (n === 0) return;
+      const e = [2.4 * d[0] / n, 2.4 * d[1] / n];
+      L.line([0, 0], e, C.D, 2.6, { arrow: "dm-ah" });
+      const [x, y] = map(e); const a1 = e[0] >= 0 ? [8, "start"] : [-8, "end"];
+      L.place(x, y, txt, C.D, 15, "bold", [[a1[0], e[1] >= 0 ? -6 : 18, a1[1]], [a1[0], e[1] >= 0 ? 18 : -6, a1[1]], [0, -14, "middle"], [0, 26, "middle"]]);
+    };
+    const [ox0, oy0] = map([0, 0]);
+    L.boxes.push([ox0 - 7, oy0 - 7, 14, 14]);
+    const lab = (p, s, color) => {
+      const [x, y] = map(p); const right = p[0] >= cx, up = p[1] >= cy;
+      const h = right ? [10, "start"] : [-10, "end"], h2 = right ? [-10, "end"] : [10, "start"];
+      const v = up ? -8 : 18, v2 = up ? 18 : -8;
+      L.place(x, y, s, color, 15, "bold", [[h[0], v, h[1]], [h[0], v2, h[1]], [h2[0], v, h2[1]], [h2[0], v2, h2[1]], [0, v - 14, "middle"], [0, v2 + 14, "middle"]]);
+    };
+    let usedD = t.d;
+    if (t.kind === "init") {
+      supLine(t.p, t.d);
+      L.dot(t.p, 6, C.S); lab(t.p, "p " + fmtP(t.p), C.S);
+      if (!(t.p[0] === 0 && t.p[1] === 0)) arrow([-t.p[0], -t.p[1]], "次の d");
+    } else if (t.kind === "step") {
+      supLine(t.p, t.d);
+      if (t.before.length >= 2) {
+        if (t.before.length === 3) L.poly(t.before, C.gray, "#e9e9e9", 1.4, "5 4"); else L.line(t.before[0], t.before[1], C.gray, 1.4, { dash: "5 4" });
+      }
+      drawSimplex(t.S, C.S, 3.2);
+      const keep = new Set(t.S.map((p) => p.join()));
+      t.before.forEach((p, i) => {
+        const nm = t.before.length === 3 ? names[i] : names[i + 1];
+        if (keep.has(p.join())) { L.dot(p, 6, C.S); lab(p, i === t.before.length - 1 ? nm + " " + fmtP(p) : nm, C.S); }
+        else { const [x, y] = map(p); L.line([x - 6, y - 6], [x + 6, y + 6], C.gray, 2.5, { px: true }); L.line([x - 6, y + 6], [x + 6, y - 6], C.gray, 2.5, { px: true }); lab(p, nm + " を捨てる", C.gray); }
+      });
+      if (t.hit === null) arrow(t.nextD, "次の d");
+    } else {
+      supLine(t.p, t.d);
+      drawSimplex(t.S, C.S, 3.2);
+      t.S.forEach((p) => L.dot(p, 5, C.S));
+      L.dot(t.p, 6, C.M); lab(t.p, "新しい p " + fmtP(t.p), C.M);
+      arrow(t.d, "d");
+    }
+    L.dot([0, 0], 5.5, C.ink);
+    L.place(ox0, oy0, "原点", C.ink, 15, "bold", [[9, 20, "start"], [-9, 20, "end"], [9, -10, "start"], [-9, -10, "end"], [0, 34, "middle"], [0, -24, "middle"], [40, 20, "start"], [-40, 20, "end"]]);
+    const [mx, my] = map([cx, cy]);
+    L.label(mx, my + 6, "A−B", C.M, 17, "middle", "bold");
+    L.label(12, 24, "A−B 上の GJK（表示用に A−B を描画。アルゴリズムは作らない）", C.ink, 14, "start", "normal", false);
+    L.label(12, 572, "破線＝新しい p を通る支持直線", C.gray, 14, "start", "normal", false);
+    el.md.innerHTML = DEFS + L.html();
+
+    // ---- world panel ----
+    const wmap = mapper(8, 36, 304, 330, [-7.2, 6.2], [-8.4, 8.4]);
+    const W = Layer(wmap);
+    W.poly(A, C.A, C.Af, 2); W.poly(B, C.B, C.Bf, 2);
+    const cen = (P) => [P.reduce((s, p) => s + p[0], 0) / P.length, P.reduce((s, p) => s + p[1], 0) / P.length];
+    let [ax, ay] = wmap(cen(A)); W.label(ax - 8, ay + 6, "A", C.A, 17, "middle", "bold", false);
+    let [bx, by] = wmap(cen(B)); W.label(bx + 6, by + 6, "B", C.B, 17, "middle", "bold", false);
+    W.label(10, 22, "世界座標（A は固定、B を動かす）", C.ink, 14, "start", "normal", false);
+    el.world.innerHTML = W.html();
+
+    // ---- result ----
+    let txt, cls;
+    if (r.result === true) { txt = "重なる"; cls = "res-hit"; } else if (r.result === false) { txt = "離れている"; cls = "res-miss"; } else { txt = "未決定（上限到達）"; cls = "res-miss"; }
+    const final = k === tr.length - 1;
+    el.result.textContent = final ? "判定：" + txt : "途中（" + (k + 1) + " 段目）";
+    el.result.className = "demo-result " + (final ? cls : "res-mid");
+    let key = t.kind === "init" ? "init" : t.why;
+    if (key === "support-not-past-origin" && G.dot(t.p, t.d) === 0) key = "support-not-past-origin-zero";
+    let reason = REASON[key] || REASON[(t.why || "").replace("+chord-check", "")] || "";
+    if (final && t.why && /origin-on|origin-is/.test(t.why)) {
+      reason += touchCounts ? " 接触も重なりに含める方針なので「重なる」。" : (r.why.endsWith("+chord-check") ? (r.result ? " 弦の両側へ 2 回追加で問い合わせると、両側に A−B が広がっている。原点は内部なので「重なる」。" : " 弦の両側へ 2 回追加で問い合わせると、片側にしか A−B がない。原点は境界上なので、接触を含めない方針で「離れている」。") : " 接触を含めない方針なので「離れている」。");
+    }
+    el.reason.textContent = reason;
+    el.sat.textContent = "SAT（同じ方針）の答え：" + (G.sat(A, B, null, touchCounts) ? "重なる" : "離れている") + "　／　GJK のサポート点：" + (k + 1) + " 個目まで";
+  }
+
+  el.ox.addEventListener("input", () => { state.ox = +el.ox.value; state.step = 99; render(); });
+  el.oy.addEventListener("input", () => { state.oy = +el.oy.value; state.step = 99; render(); });
+  el.step.addEventListener("input", () => { state.step = +el.step.value; render(); });
+  el.policy.forEach((r) => r.addEventListener("change", () => { if (r.checked) { state.policy = r.value; state.step = 99; render(); } }));
+  document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
+    const [x, y] = b.dataset.preset.split(",").map(Number);
+    state.ox = x; state.oy = y; state.step = 99; el.ox.value = String(x); el.oy.value = String(y); render();
+  }));
+  window.__demoSet = (x, y, policy, step) => { state.ox = x; state.oy = y; if (policy) state.policy = policy; state.step = step ?? 99; el.ox.value = String(x); el.oy.value = String(y); el.policy.forEach((r) => (r.checked = r.value === state.policy)); render(); };
+  render();
+})();
+
+</script>
+</body>
+</html>

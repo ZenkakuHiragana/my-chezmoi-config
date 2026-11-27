@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="UTF-8のビット構造、再同期の限界、Python・Node.js・Rustの長さと安全な切り出しを実測で理解する解説"><title>UTF-8の境界と、文字列の長さの単位</title><style>
+:root{--bg:#fff;--ink:#1e293b;--muted:#475569;--line:#cbd5e1;--surface:#f8fafc;--role-start-ink:#14532d;--role-start-bg:#edf8ef;--role-start-line:#39814e;--role-cont-ink:#1e40af;--role-cont-bg:#eff4ff;--role-cont-line:#647fc2;--role-payload-ink:#713f12;--role-payload-bg:#fff8df;--role-payload-line:#b0903b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic UI","Meiryo",system-ui,sans-serif;font-size:16px;line-height:1.8;line-break:strict}main{max-width:48rem;margin:0 auto;padding:28px 20px 72px}h1{font-size:1.85rem;line-height:1.38;margin:0 0 .75em}h2{font-size:1.28rem;line-height:1.42;margin:2.6em 0 .8em;padding-top:.7em;border-top:2px solid var(--line)}h3{font-size:1.08rem;line-height:1.45;margin:1.9em 0 .55em}p{margin:0 0 1em;max-width:42em}figure{margin:1.4em 0}figcaption{margin-top:.6em;font-size:.9rem;color:var(--muted)}.scroll-strip{overflow-x:auto;padding-bottom:6px}a{color:#1e40af;text-underline-offset:.2em}code,pre,.mono{font-family:Consolas,"Cascadia Code",ui-monospace,monospace}code{font-size:.93em}p code,li code,td code{background:#f1f5f9;padding:.08em .23em;border-radius:3px}pre{font-size:.88rem;line-height:1.7;margin:1em 0;padding:16px;background:var(--surface);border:1px solid var(--line);overflow-x:auto}pre code{font-size:inherit}.eyebrow{font-size:.84rem;letter-spacing:.08em;color:var(--muted);margin-bottom:12px}.lead{font-size:1.08rem}.answer{border-left:4px solid #475569;background:var(--surface);padding:16px 18px;margin:20px 0}.answer p:last-child,aside p:last-child{margin:0}nav{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:.9rem;margin:22px 0}aside{border-left:3px solid var(--line);padding:12px 16px;margin:20px 0;background:var(--surface)}.warning{border-color:#a63636;background:#fff5f4}.warning strong{color:#902525}.stop{color:var(--muted);padding-top:1em;border-top:1px dashed var(--line)}table{border-collapse:collapse;width:100%;font-size:.91rem;text-align:left}th,td{border-bottom:1px solid var(--line);padding:10px 12px;vertical-align:top}th{background:var(--surface);font-weight:600}caption{text-align:left;font-weight:600;margin:0 0 10px}.wide{min-width:620px}.hint{font-size:.85rem;color:var(--muted);margin-bottom:6px}.pill{display:inline-block;padding:0 .35em;border-radius:3px;border:1px solid} [data-role="start"]{color:var(--role-start-ink);background:var(--role-start-bg);border-color:var(--role-start-line)}[data-role="cont"]{color:var(--role-cont-ink);background:var(--role-cont-bg);border-color:var(--role-cont-line)}[data-role="payload"]{color:var(--role-payload-ink);background:var(--role-payload-bg);text-decoration:underline;text-underline-offset:3px}.byte-row{display:flex;flex-wrap:nowrap;gap:8px;align-items:stretch;width:max-content}.byte{flex:0 0 140px;border:1px solid;padding:8px 10px;border-radius:6px}.byte[data-role="cont"]{border-style:dashed}.byte b{font-size:.82rem;display:block}.bits{display:block;white-space:nowrap;font-family:Consolas,monospace;font-size:1rem;letter-spacing:.035em}.hex{font-size:.82rem}.figure-title{font-weight:600;margin:16px 0 6px}.sum{font-size:1.08rem;padding:12px 16px;background:var(--surface);margin:16px 0}.refs{font-size:.9rem}.refs li{margin:.6em 0}ul,ol{padding-left:1.45em}li{margin-bottom:.55em}details{margin-top:1em}summary{cursor:pointer;color:#1e40af;font-weight:600}.units{min-width:600px}section{scroll-margin-top:16px}footer{color:var(--muted);font-size:.85rem;margin-top:40px;border-top:1px solid var(--line);padding-top:14px}@media(max-width:480px){h1{font-size:1.58rem}main{padding:22px 18px 56px}th,td{padding:8px}h2{margin-top:2.2em}.answer{padding:12px 14px}}
+</style></head><body><main>
+<header data-layer="L0">
+<p class="eyebrow">文字列を「どの単位」で読むか</p>
+<h1>UTF-8 は、なぜ文字の区切りを<br>見失わないのでしょうか</h1>
+<p class="lead"><code>Aあ😀</code> を区切り記号なしで保存しても、1・3・4 バイトの文字を順に取り出せます。一方、同じ文字列の「長さ」は、言語によって違うことがあります。</p>
+<div class="answer"><p>UTF-8 は、各バイトの上位ビットに「ここから始まる」「これは続き」という印を持たせています。区切り記号の代わりに、バイト自身の形が境界を教えます。</p><p>ただし、境界を見つけ直すことと、壊れた文字を元に戻すことは別です。また、バイト数と、画面でひとまとまりに見える文字の数も別です。</p></div>
+<nav aria-label="章の案内"><a href="#bits">境界の仕組み</a><a href="#length">長さの単位</a><a href="#limits">破損と限界</a><a href="#slice">安全な切り出し</a><a href="#sources">実測と参照</a></nav>
+</header>
+<section data-layer="L1" id="bits">
+<h2>1. 先頭と続きでは、上位ビットが違います</h2>
+<p>1 バイトは 8 ビットです。以下では左が上位ビットです。<code>x</code> は文字の番号を運ぶビットを表します。Unicode で文字などに割り当てる番号を<strong>コードポイント</strong>と呼び、<code>U+3042</code> のように16進数で書きます。</p>
+<div class="scroll-strip" tabindex="0" role="region" aria-label="UTF-8 の形式表">
+<table class="wide"><caption>UTF-8 の基本形</caption><thead><tr><th>全長</th><th>先頭または単独</th><th>残りのバイト</th><th>番号を運ぶビット数</th></tr></thead><tbody>
+<tr><td>1 バイト</td><td><code data-role="start">0xxxxxxx</code></td><td>なし</td><td>7</td></tr>
+<tr><td>2 バイト</td><td><code data-role="start">110xxxxx</code></td><td><code data-role="cont">10xxxxxx</code> × 1</td><td>5 + 6 = 11</td></tr>
+<tr><td>3 バイト</td><td><code data-role="start">1110xxxx</code></td><td><code data-role="cont">10xxxxxx</code> × 2</td><td>4 + 6 + 6 = 16</td></tr>
+<tr><td>4 バイト</td><td><code data-role="start">11110xxx</code></td><td><code data-role="cont">10xxxxxx</code> × 3</td><td>3 + 6 + 6 + 6 = 21</td></tr>
+</tbody></table></div>
+<p><span class="pill" data-role="start">先頭・単独</span>の形と、<span class="pill" data-role="cont">継続</span>の形は重なりません。正しい列を先頭から読む場合、先頭の印から全長を決め、その数だけ読み進めると次の先頭に着きます。継続バイトを文字の先頭と取り違えることはありません。</p>
+<figure aria-label="A あ 😀 のバイトとビット配置">
+<p class="hint">狭い画面では各ビット列を横にスクロールできます。</p>
+<div class="figure-title">A · U+0041 · 1 バイト</div><div class="scroll-strip" tabindex="0" role="region" aria-label="A のビット列"><div class="byte-row" data-rigid-rows="1"><div class="byte" data-role="start"><b>単独・完結 · 1 バイト目</b><span class="bits"><strong>0</strong><span data-role="payload">1000001</span></span><span class="hex">16進 41</span></div></div></div><div class="figure-title">あ · U+3042 · 3 バイト</div><div class="scroll-strip" tabindex="0" role="region" aria-label="あ のビット列"><div class="byte-row" data-rigid-rows="1"><div class="byte" data-role="start"><b>先頭 · 1 バイト目</b><span class="bits"><strong>1110</strong><span data-role="payload">0011</span></span><span class="hex">16進 E3</span></div><div class="byte" data-role="cont"><b>継続 · 2 バイト目</b><span class="bits"><strong>10</strong><span data-role="payload">000001</span></span><span class="hex">16進 81</span></div><div class="byte" data-role="cont"><b>継続 · 3 バイト目</b><span class="bits"><strong>10</strong><span data-role="payload">000010</span></span><span class="hex">16進 82</span></div></div></div><div class="figure-title">😀 · U+1F600 · 4 バイト</div><div class="scroll-strip" tabindex="0" role="region" aria-label="😀 のビット列"><div class="byte-row" data-rigid-rows="1"><div class="byte" data-role="start"><b>先頭 · 1 バイト目</b><span class="bits"><strong>11110</strong><span data-role="payload">000</span></span><span class="hex">16進 F0</span></div><div class="byte" data-role="cont"><b>継続 · 2 バイト目</b><span class="bits"><strong>10</strong><span data-role="payload">011111</span></span><span class="hex">16進 9F</span></div><div class="byte" data-role="cont"><b>継続 · 3 バイト目</b><span class="bits"><strong>10</strong><span data-role="payload">011000</span></span><span class="hex">16進 98</span></div><div class="byte" data-role="cont"><b>継続 · 4 バイト目</b><span class="bits"><strong>10</strong><span data-role="payload">000000</span></span><span class="hex">16進 80</span></div></div></div>
+<figcaption>実際の UTF-8 符号化結果です。太字は形を決める印、<span data-role="payload">下線部は番号を運ぶデータ</span>です。この 3 行を順に連結すると、<code>Aあ😀</code> の 8 バイトになります。</figcaption>
+</figure>
+<h3>印が合うだけでは、妥当とは限りません</h3>
+<p>デコーダーは、必要な数の継続バイトがあるかを確認します。さらに、短く書ける番号を長く書いていないか、禁止された番号でないかも調べます。たとえば <code>C0 80</code> は形だけなら 2 バイトに見えますが、UTF-8 としては不正です。</p>
+<p>有効な UTF-8 が表すのは、<code>U+0000</code>～<code>U+10FFFF</code> から <code>U+D800</code>～<code>U+DFFF</code> を除いた番号です。これを<strong>Unicode スカラー値</strong>と呼びます。除外部分は UTF-16 のサロゲート用です。つまり「先頭候補を見つける」と「有効な文字だと確認する」は別の段階です。</p>
+<h3>途中から読むなら、継続バイトを飛ばせます</h3>
+<p><code>あA</code> のバイト列は <code>E3 81 82 41</code> です。途中の <code>81</code> から始めると、<code>81</code> と <code>82</code> はどちらも <code>10</code> で始まるので続きだと分かります。次の <code>41</code> は <code>0</code> で始まり、単独で有効な <code>A</code> です。これが<strong>再同期</strong>、つまり読み始める境界を見つけ直す仕組みです。</p>
+<p>残りが正常な UTF-8 なら、この方法で次の境界に戻れます。1 文字は最大 4 バイトなので、正常な文字の途中からなら、次の先頭までに飛ばす継続バイトは最大 3 個です。ただし、末尾なら次の文字はありません。</p>
+<aside class="warning"><p><strong>破損した領域では、距離も元の境界も保証できません。</strong> 不正な候補は妥当性検査で捨て、先へ探します。壊れたバイトが偶然有効な先頭や文字になることもあります。残りに正常な領域があればそこで再び境界が合いますが、欠けた元の文字は復元できず、破損そのものを必ず検出できるわけでもありません。</p></aside>
+</section>
+<section data-layer="L1" id="length">
+<h2>2. 長さが違うのは、数える単位が違うからです</h2>
+<p>共通の例を <code>Aあ😀e\u0301</code> とします。末尾は <code>e</code> と結合用のアクセント <code>U+0301</code> です。通常は合わせて <code>é</code> のように見えますが、番号は 2 個あります。以下の文字列に区切り用の空白は入っていません。</p>
+<div class="scroll-strip" tabindex="0" role="region" aria-label="コードポイントと符号化の対応">
+<table class="units"><caption>同じ内容を、異なる単位に並べ直します</caption><thead><tr><th>要素</th><th>コードポイント</th><th>UTF-8 のバイト</th><th>UTF-16 のコード単位</th></tr></thead><tbody><tr><td>A</td><td><code>U+0041</code></td><td><code>41</code></td><td><code>0041</code></td></tr><tr><td>あ</td><td><code>U+3042</code></td><td><code>E3 81 82</code></td><td><code>3042</code></td></tr><tr><td>😀</td><td><code>U+1F600</code></td><td><code>F0 9F 98 80</code></td><td><code>D83D DE00</code></td></tr><tr><td>e</td><td><code>U+0065</code></td><td><code>65</code></td><td><code>0065</code></td></tr><tr><td>◌́（結合アクセント）</td><td><code>U+0301</code></td><td><code>CC 81</code></td><td><code>0301</code></td></tr></tbody></table></div>
+<p>UTF-16 では、<code>😀</code> のように <code>U+FFFF</code> より大きい番号を 2 個の 16 ビット単位で表します。この 2 個が<strong>サロゲートペア</strong>です。UTF-8 の継続バイトとは別の仕組みです。</p>
+<div class="scroll-strip" tabindex="0" role="region" aria-label="各言語の長さの実測">
+<table class="wide"><caption>共通の文字列に対する実測値</caption><thead><tr><th>処理</th><th>結果</th><th>数えているもの</th></tr></thead><tbody>
+<tr><td>Python <code>len(s)</code></td><td><strong>5</strong></td><td>コードポイント</td></tr>
+<tr><td>Node.js <code>s.length</code></td><td><strong>6</strong></td><td>UTF-16 コード単位</td></tr>
+<tr><td>Rust <code>s.len()</code></td><td><strong>11</strong></td><td>UTF-8 バイト</td></tr>
+<tr><td>Rust <code>s.chars().count()</code></td><td><strong>5</strong></td><td>Unicode スカラー値</td></tr>
+</tbody></table></div>
+<div class="sum">バイトなら 1 + 3 + 4 + 1 + 2 = <strong>11</strong><br>UTF-16 単位なら 1 + 1 + 2 + 1 + 1 = <strong>6</strong><br>番号なら 1 + 1 + 1 + 1 + 1 = <strong>5</strong></div>
+<p>見た目のひとまとまりに近い単位は<strong>書記素クラスタ</strong>です。この例は <code>A</code>・<code>あ</code>・<code>😀</code>・<code>é</code> の <strong>4 個</strong>に分かれます。これは UTF-8 の境界ではなく、複数の番号をまとめる別の規則です。書記素数も、表示幅やフォントが描く図形の数と同一ではありません。</p>
+<p>ここでは有効な Unicode スカラー値からなる文字列を比べています。Python と JavaScript は単独のサロゲートも文字列に保持できますが、Rust の通常の <code>str</code> には入りません。上の 5 と 5 の一致は、この共通の入力範囲での比較です。</p>
+<p class="stop">ここまでで、正常な UTF-8 の境界を追う方法と、再同期が復元ではない理由、長さを決める単位が分かります。切り出しでは、この単位の違いがそのまま切断位置の違いになります。</p>
+</section>
+<section data-layer="L2" id="limits">
+<h2>3. ビットの印を外すと、文字の番号になります</h2>
+<p><code>あ</code> の各バイトから印を外すと、<span data-role="payload">0011</span>・<span data-role="payload">000001</span>・<span data-role="payload">000010</span> が残ります。順に連結すると、元の番号に戻ります。</p>
+<div class="scroll-strip" tabindex="0" role="region" aria-label="あの番号の復号式"><div class="sum mono" data-rigid-rows="1" style="white-space:nowrap;width:max-content"><span data-role="payload">0011</span> | <span data-role="payload">000001</span> | <span data-role="payload">000010</span> → 0011000001000010₂ = 3042₁₆</div></div>
+<p>番号を運ぶビットだけを見ると、どこから始めたかは分かりません。先頭と継続の印を予約しているからこそ、混在する長さを読めます。文字ごとの区切り文字も、前の文字の長さの表も必要ありません。</p>
+<h3>厳密な検査は、取り出した番号の範囲まで確認します</h3>
+<p>各番号には最短の表現だけが許されます。次の制約で、長すぎる表現、サロゲート、上限を超える番号を除外できます。</p>
+<div class="scroll-strip" tabindex="0" role="region" aria-label="UTF-8 の有効範囲">
+<table class="wide"><thead><tr><th>全長</th><th>有効な番号</th><th>バイト側の制約</th></tr></thead><tbody>
+<tr><td>1</td><td>U+0000～U+007F</td><td>00～7F</td></tr>
+<tr><td>2</td><td>U+0080～U+07FF</td><td>先頭 C2～DF</td></tr>
+<tr><td>3</td><td>U+0800～U+FFFF<br>サロゲート領域は除外</td><td>先頭 E0～EF。E0 の次は A0～BF、ED の次は 80～9F</td></tr>
+<tr><td>4</td><td>U+10000～U+10FFFF</td><td>先頭 F0～F4。F0 の次は 90～BF、F4 の次は 80～8F</td></tr>
+</tbody></table></div>
+<p>表で特記しない継続バイトはすべて <code>80</code>～<code>BF</code> です。<code>C0</code>・<code>C1</code>・<code>F5</code>～<code>FF</code> は有効な先頭ではありません。先頭だけでなく、その後のバイトも検査しなければなりません。</p>
+<ul><li><code>C0 80</code> や <code>E0 80 80</code> は、0 を過剰に長く書く不正な表現です。</li><li><code>ED A0 80</code> は U+D800 に相当するため不正です。</li><li><code>F4 90 80 80</code> は U+10FFFF を超えるため不正です。</li><li><code>E3 81</code> は必要な継続バイトが足りず、完結した文字ではありません。</li></ul>
+<h3>再同期の保証は「正常な後続領域」に対するものです</h3>
+<p>破損後の探索では、見つけた有効な文字が元からあった文字とは限りません。正常な例、明らかな不正バイトへの破損、有効なバイトへの破損を比べます。</p>
+<div class="scroll-strip" tabindex="0" role="region" aria-label="破損と再同期の例">
+<table class="wide"><caption>16進バイト列を、左から探索した場合</caption><thead><tr><th>入力</th><th>観測と解釈</th></tr></thead><tbody>
+<tr><td><code>E3 81 82 41</code></td><td>あA。81 から読めば、81・82 を飛ばして 41 の A へ戻れます。</td></tr>
+<tr><td><code>E3 FF 82 41</code></td><td>あ の一部が FF に破損した例です。FF は不正、82 は継続なので、41 の A へ戻れます。あ は復元できません。</td></tr>
+<tr><td><code>E3 41 82 42</code></td><td>元が あB で、81 が 41 に化けた例です。途中の 41 は A として有効ですが、元の文字境界ではありません。42 の B で元の境界に合います。</td></tr>
+</tbody></table></div>
+<p>UTF-8 には、元の内容を照合するチェックサムはありません。どの有効文字が元からあったかを、このビット構造だけで判定することはできません。破損が続く領域には「最大 3 バイトで必ず復帰」という上限もありません。</p>
+<p>厳密なデコーダーは不正な列で停止することがあります。エラー後に自動で探索を続けるか、置換文字 <code>�</code> にするかは API の方針です。再同期できる符号構造を持つことと、すべてのデコーダーが黙って回復することは同じではありません。</p>
+<h3>チャンクの切れ目は、文字の切れ目ではありません</h3>
+<p>通信で <code>E3 81</code> と <code>82 41</code> に分割されても、連結すれば正しい <code>あA</code> です。各チャンクを別々にデコードすると、前者は未完、後者は継続バイトからの開始になります。通常のストリームでは読み飛ばして再同期するのではなく、未完のバイトを次回へ保持します。</p>
+<pre><code>import codecs
+
+dec = codecs.getincrementaldecoder("utf-8")()
+print(repr(dec.decode(bytes.fromhex("E3 81"))))
+print(repr(dec.decode(bytes.fromhex("82 41"), final=True)))
+# ''
+# 'あA'</code></pre>
+</section>
+<section data-layer="L2" id="units">
+<h2>4. 番号の数も、見た目の数とは限りません</h2>
+<p>結合アクセントだけでなく、絵文字も複数の番号でひとまとまりを作ります。入力を変えると、どの単位が増えるのかを比較できます。</p>
+<div class="scroll-strip" tabindex="0" role="region" aria-label="入力別の長さの比較">
+<table class="wide"><caption>各単位の実測比較</caption><thead><tr><th>入力</th><th>UTF-8<br>バイト</th><th>UTF-16<br>単位</th><th>スカラー値</th><th>書記素</th></tr></thead><tbody><tr><td>A</td><td>1</td><td>1</td><td>1</td><td>1</td></tr><tr><td>あ</td><td>3</td><td>1</td><td>1</td><td>1</td></tr><tr><td>😀</td><td>4</td><td>2</td><td>1</td><td>1</td></tr><tr><td>e + U+0301</td><td>3</td><td>2</td><td>2</td><td>1</td></tr><tr><td>é</td><td>2</td><td>1</td><td>1</td><td>1</td></tr><tr><td>Aあ😀e + U+0301</td><td>11</td><td>6</td><td>5</td><td>4</td></tr><tr><td>👩‍💻</td><td>11</td><td>5</td><td>3</td><td>1</td></tr><tr><td>🇯🇵</td><td>8</td><td>4</td><td>2</td><td>1</td></tr></tbody></table></div>
+<p><code>e</code> と結合アクセントを合わせた <code>é</code> と、あらかじめ 1 個の番号を持つ <code>é</code> は、似た表示でも並びが違います。NFC 正規化で前者を後者にすると、この共通文字列は 11 バイトから 10 バイトに、5 コードポイントから 4 コードポイントになります。正規化は長さだけの修正ではなく、番号の列そのものを変える処理です。</p>
+<p><code>👩‍💻</code> は女性・結合用の ZWJ・PC の 3 スカラー値、<code>🇯🇵</code> は地域指示記号 2 個です。今回の書記素分割では、それぞれ 1 個のまとまりになります。Python の <code>len()</code> や Rust の <code>chars()</code> は、このまとめ方を行いません。</p>
+<aside><p>書記素クラスタはユーザー向けの文字数や削除位置に有用ですが、画面の列幅は別に測る必要があります。分割規則の版や用途による調整もあり、任意の環境で人間の直感と必ず一致する数ではありません。</p></aside>
+</section>
+<section data-layer="L3" id="slice">
+<h2>5. 切り出す前に、終点の単位を決めます</h2>
+<p>長さを測る単位と、位置を指定する単位を混ぜると、途中のバイト・サロゲートペア・結合文字のまとまりを切ってしまいます。共通の例で「先頭 3 個」を切り出してみます。</p>
+<h3>Python：番号の途中は切りませんが、まとまりは切ります</h3>
+<pre><code>s = "Aあ😀e\u0301"
+print(s[:3])               # Aあ😀
+print(repr(s[:4]))          # 'Aあ😀e'
+print(len(s.encode("utf-8")))  # 11</code></pre>
+<p><code>s[:4]</code> は正しい文字列ですが、末尾のアクセントを落とします。UTF-8 バイト数が必要なら、<code>str</code> の長さではなく、符号化した <code>bytes</code> の長さを測ります。<code>bytes</code> を任意の位置で切れば、今度は UTF-8 の途中になり得ます。</p>
+<h3>Node.js：コード単位の位置は、絵文字を半分にできます</h3>
+<pre><code>const s = "Aあ😀e\u0301";
+console.log(JSON.stringify(s.slice(0, 3))); // "Aあ\ud83d"
+console.log(Array.from(s).slice(0, 3).join("")); // Aあ😀
+console.log(Buffer.byteLength(s, "utf8")); // 11</code></pre>
+<p><code>slice(0, 3)</code> の 3 単位目は、<code>😀</code> のサロゲートペアの前半です。得られた文字列には単独のサロゲートが残ります。今回の Node でこれを UTF-8 の <code>Buffer</code> にすると、その部分は <code>�</code> に置き換わりました。</p>
+<p><code>Array.from(s)</code> はコードポイント単位の反復を使うので、有効なサロゲートペアを分断しません。ただし結合アクセントや ZWJ のまとまりは保護しません。入力中の単独サロゲートを修復する処理でもありません。</p>
+<h3>Rust：バイト位置を指定し、境界の検査を受けます</h3>
+<pre><code>let s = "Aあ😀e\u{301}";
+assert_eq!(s.get(..3), None);       // あ のバイトの途中
+assert_eq!(s.get(..4), Some("Aあ"));
+let prefix: String = s.chars().take(3).collect();
+assert_eq!(prefix, "Aあ😀");</code></pre>
+<p><code>&amp;s[..3]</code> のような直接スライスは、UTF-8 境界でなければ panic になります。<code>get()</code> は同じ境界検査で <code>None</code> を返せるため、失敗を分岐として処理できます。番号 3 個が欲しいなら、バイト位置 3 ではなく <code>chars().take(3)</code> を使います。</p>
+<h3>目的が違えば、守る境界も変わります</h3>
+<p>まず「サイズの上限を守る」のか「文字のまとまりを守る」のかを決めます。その目的に合わせて、終点を検査する規則を選びます。</p>
+<table><thead><tr><th>目的</th><th>選ぶ単位と理由</th></tr></thead><tbody>
+<tr><td>保存・通信の上限</td><td>UTF-8 のバイト数を使います。文字として返すなら、上限以下の有効な境界に終点を戻します。書記素が途中で切れる可能性は残ります。</td></tr>
+<tr><td>番号単位の走査</td><td>Python の文字列反復、JS の文字列イテレーター、Rust の chars を使います。UTF-8 や有効なサロゲートペアの途中を切る問題を避けます。</td></tr>
+<tr><td>入力欄の文字数・削除</td><td>書記素分割を使います。複数の番号をひとまとまりとして扱い、e とアクセントの間などを切らないためです。</td></tr>
+</tbody></table>
+<p>たとえば Node.js では、次のように書記素を分割してから切れます。<code>n</code> は 0 以上の整数とします。</p>
+<pre><code>const segmenter = new Intl.Segmenter("ja", { granularity: "grapheme" });
+const prefixGraphemes = (s, n) =&gt;
+  Array.from(segmenter.segment(s), x =&gt; x.segment).slice(0, n).join("");
+
+prefixGraphemes("Aあ😀e\u0301", 4); // "Aあ😀é" 全体を保持</code></pre>
+<p>Rust で「UTF-8 が壊れない、最大 n バイトの接頭辞」が必要なら、今回の版では次の方法を使えます。これは書記素の保存ではなく、スカラー値の境界の保存です。</p>
+<pre><code>let s = "Aあ😀e\u{301}";
+let n = 3usize;
+let end = s.floor_char_boundary(n.min(s.len()));
+let prefix = &amp;s[..end];
+assert_eq!(prefix, "A");</code></pre>
+<p>番号単位から書記素単位への切り替えや、バイト上限への切り詰めは、同じ操作の高速版ではありません。「何を 1 個とするか」という仕様を変えます。不正な入力はライブラリーの厳密なデコードで扱い、置換・拒否の方針を決めます。エラーを無視して消す方法を、文字の復元として使ってはいけません。</p>
+</section>
+<section data-layer="L4" id="sources">
+<h2>実測の再現と参照</h2>
+<p>長さと切り出しは Python 3.15.2、Node.js v26.7.0、rustc 1.94.1 で確認しました。書記素数は Node.js の <code>Intl.Segmenter</code> による実測です。実測時の ICU は 78.3、Unicode は 17.0 です。</p>
+<p>ビット図は、実際の UTF-8 符号化から生成しています。処理系の内部メモリ配置を描いたものではありません。ここでの長さ比較は API の単位の比較であり、Python や JavaScript が内部で常にその形式の配列を持つという主張ではありません。</p>
+<details><summary>共通の入力を各言語で測る最小コード</summary>
+<h3>Python</h3><pre><code>s = "Aあ😀e\u0301"
+print(len(s), len(s.encode("utf-8")))
+# 5 11</code></pre>
+<p>Windows で実行するときは UTF-8 モードを有効にします。</p>
+<pre><code>PYTHONUTF8=1 python example.py</code></pre>
+<h3>Node.js</h3><pre><code>const s = "Aあ😀e\u0301";
+const seg = new Intl.Segmenter("ja", { granularity: "grapheme" });
+console.log(s.length, Buffer.byteLength(s, "utf8"),
+            Array.from(s).length, Array.from(seg.segment(s)).length);
+// 6 11 5 4</code></pre>
+<h3>Rust</h3><pre><code>fn main() {
+    let s = "Aあ😀e\u{301}";
+    println!("{} {}", s.len(), s.chars().count());
+    // 11 5
+}</code></pre>
+</details>
+<h3>一次資料</h3>
+<ul class="refs"><li><a href="https://www.rfc-editor.org/rfc/rfc3629#section-3">RFC 3629 §3・§4：UTF-8 のビット形式、禁止領域、妥当なバイト列の文法</a></li>
+<li><a href="https://docs.python.org/3/library/stdtypes.html#text-sequence-type-str">Python 公式：str は Unicode コードポイントの列</a> ／ <a href="https://docs.python.org/3/library/functions.html#len">len の定義</a></li>
+<li><a href="https://tc39.es/ecma262/multipage/ecmascript-data-types-and-values.html#sec-ecmascript-language-types-string-type">ECMAScript §6.1.4：String の要素と長さ</a></li>
+<li><a href="https://doc.rust-lang.org/std/primitive.str.html">Rust 公式：str の len・chars・get・floor_char_boundary</a></li>
+<li><a href="https://www.unicode.org/reports/tr29/">Unicode UAX #29：書記素クラスタの境界</a></li></ul>
+</section>
+<footer>符号化の境界、番号の境界、見た目のまとまりの境界を、別のものとして扱うための資料です。</footer>
+</main></body></html>

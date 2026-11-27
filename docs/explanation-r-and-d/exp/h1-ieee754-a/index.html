@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0.1 + 0.2 はなぜ 0.3 にならないのか — IEEE 754 倍精度をビットから理解して誤差事故を防ぐ</title>
+<style>
+:root{
+  --bg:#fbfaf7; --fg:#1d1f23; --muted:#5f6670; --line:#d9d6cf; --card:#ffffff;
+  --accent:#2156c9; --sign:#d1495b; --exp:#2a9d8f; --frac:#e9a03b; --ok:#2b8a3e; --ng:#c92a2a; --warn:#b26b00;
+  --code:#f2efe8;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#16181c; --fg:#e7e5e0; --muted:#a2a8b1; --line:#353a42; --card:#1e2127; --accent:#7aa2ff; --code:#262a31; --ok:#69db7c; --ng:#ff8787; --warn:#ffc078;}
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.8 system-ui,-apple-system,"Segoe UI","Hiragino Sans","Noto Sans JP","Yu Gothic UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 20px 80px}
+h1{font-size:1.75rem;line-height:1.4;margin:.4em 0 .2em}
+h2{font-size:1.35rem;margin:2.4em 0 .6em;padding-top:.6em;border-top:2px solid var(--line)}
+h3{font-size:1.1rem;margin:1.8em 0 .4em}
+p{margin:.6em 0}
+a{color:var(--accent)}
+body,code,kbd,.mono,pre{font-variant-ligatures:none}
+code,kbd,.mono{font-family:ui-monospace,"Cascadia Code",Consolas,"Courier New",monospace;font-size:.92em}
+code{background:var(--code);padding:.05em .35em;border-radius:4px}
+pre{background:var(--code);padding:12px 14px;border-radius:8px;overflow:auto;line-height:1.55;font-size:.88rem}
+pre code{background:none;padding:0}
+.lead{color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:14px 0}
+.tldr{border-left:6px solid var(--accent)}
+.note{border-left:6px solid var(--warn)}
+.good{border-left:6px solid var(--ok)}
+.bad{border-left:6px solid var(--ng)}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:.93rem}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{background:var(--code)}
+td.num{font-family:ui-monospace,Consolas,monospace;overflow-wrap:break-word}
+td.num.long{word-break:break-all}
+.ok{color:var(--ok);font-weight:600}
+.ng{color:var(--ng);font-weight:600}
+.wn{color:var(--warn);font-weight:600}
+nav.toc{font-size:.95rem}
+nav.toc ol{margin:.3em 0;padding-left:1.4em}
+.tool{background:var(--card);border:2px dashed var(--accent);border-radius:10px;padding:14px 18px;margin:18px 0}
+.tool h4{margin:0 0 .4em;font-size:1rem;color:var(--accent)}
+.tool input[type=text],.tool input[type=number]{font:inherit;font-family:ui-monospace,Consolas,monospace;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);min-width:12em}
+.tool button{font:inherit;font-size:.88rem;padding:3px 10px;margin:2px;border:1px solid var(--line);border-radius:6px;background:var(--code);color:var(--fg);cursor:pointer}
+.tool button:hover{border-color:var(--accent)}
+.out{margin-top:10px}
+.bits{display:flex;flex-wrap:wrap;gap:1px;font-family:ui-monospace,Consolas,monospace;font-size:.9rem;margin:8px 0}
+.bits span{display:inline-block;width:1.15em;text-align:center;border-radius:2px;color:#fff}
+.bits .s{background:var(--sign)} .bits .e{background:var(--exp)} .bits .f{background:var(--frac)}
+.bits .gap{width:.5em;background:none}
+.legend span{display:inline-block;padding:0 .5em;border-radius:4px;color:#fff;margin-right:.4em;font-size:.85rem}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:2px 14px;font-size:.92rem}
+.kv div:nth-child(odd){color:var(--muted)}
+.kv div:nth-child(even){font-family:ui-monospace,Consolas,monospace;word-break:break-all}
+.flow{display:flex;flex-direction:column;gap:0;margin:14px 0}
+.flow .q{background:var(--card);border:2px solid var(--accent);border-radius:10px;padding:8px 14px;font-weight:600}
+.flow .arrow{padding:2px 0 2px 26px;color:var(--muted);font-size:.9rem}
+.flow .a{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--ok);border-radius:8px;padding:8px 14px;margin-left:26px}
+.flow .a.n{border-left-color:var(--warn)}
+svg text{font-family:system-ui,sans-serif}
+details{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 14px;margin:8px 0}
+details summary{cursor:pointer;font-weight:600}
+.small{font-size:.86rem;color:var(--muted)}
+.align{font-family:ui-monospace,Consolas,monospace;font-size:.82rem;white-space:pre;overflow:auto;background:var(--code);padding:10px 12px;border-radius:8px;line-height:1.5}
+.hl-s{color:var(--sign);font-weight:700}.hl-e{color:var(--exp);font-weight:700}.hl-f{color:var(--frac);font-weight:700}
+.hl-x{background:rgba(201,42,42,.18);color:var(--ng);font-weight:700}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:720px){.two{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+
+<h1>0.1 + 0.2 はなぜ 0.3 にならないのか<br><small style="font-size:.65em;color:var(--muted)">IEEE 754 倍精度をビットから理解して、比較・集計での誤差事故を防ぐ</small></h1>
+<p class="lead">「浮動小数点は誤差がある」で終わらせず、<strong>どの値がぴったり表せて、どこで・どれだけ・なぜずれるのか</strong>をビット単位で追います。最後に、比較・金額計算・集計・ID の扱いをどう決めればいいかの判断基準をまとめます。ページ内の数値は Python 3.15.2 と Node.js v26.7.0 で実測した結果です。<span class="mono">◆</span> 印のツールは、このページを開いているブラウザでその場で計算します。</p>
+
+<div class="card tldr">
+<strong>先に結論（3 行）</strong>
+<ol style="margin:.3em 0">
+<li>倍精度は <strong>「53 ビットの 2 進整数 × 2 の累乗」</strong> だけを表せる。分母が 2 の累乗の小数（0.5, 0.375 など）と、絶対値が 2<sup>53</sup> 以下の整数はぴったり表せる。<strong>0.1 は分母に 5 が入っているので 2 進数では無限小数になり、途中で丸められる</strong>。</li>
+<li>計算のたびに結果は <strong>「表せる数のうち一番近いもの」に丸められる</strong>。表せる数の間隔（ULP）は値の大きさに比例して広がるので、1e16 付近では間隔が 2 になり、<strong>+1 は丸めで消える</strong>。</li>
+<li>だから <strong>計算結果を <code>==</code> で比べない（相対＋絶対の許容誤差で比べる）</strong>、<strong>金額は整数（最小単位）か Decimal で持つ</strong>、<strong>大量の合計は補償加算（fsum / Kahan）を使う</strong>、<strong>2<sup>53</sup> を超える整数 ID は数値型（JS の Number や JSON の数値）に通さない</strong>。</li>
+</ol>
+</div>
+
+<nav class="toc card">
+<strong>目次</strong>
+<ol>
+<li><a href="#s1">まず実測：何が起きているか</a></li>
+<li><a href="#s2">64 ビットの中身：符号・指数・仮数</a></li>
+<li><a href="#s3">0.1 が 2 進数で表せない理由</a></li>
+<li><a href="#s4">0.1 + 0.2 を 1 ビット単位で追う</a></li>
+<li><a href="#s5">表せる数の「目盛り」は大きさとともに粗くなる</a></li>
+<li><a href="#s6">大きい数 + 小さい数 で小さい方が消える仕組み</a></li>
+<li><a href="#s7">ぴったり表せる数の範囲</a></li>
+<li><a href="#s8">誤差の積み重なり・順序依存・桁落ち</a></li>
+<li><a href="#s9">実務での扱い方：判断フローと処方箋</a></li>
+<li><a href="#s10">理解度チェック</a></li>
+<li><a href="#s11">付録：実測環境と再現コード</a></li>
+</ol>
+</nav>
+
+<!-- ============================================================ -->
+<h2 id="s1">1. まず実測：何が起きているか</h2>
+<p>下の表の「Python 実測」は Python 3.15.2 で実行した結果です。「ブラウザ ◆」列はこのページを開いた時点で、あなたのブラウザの JavaScript が計算した結果です。Python と JavaScript はどちらも同じ IEEE 754 倍精度で計算するので、表示形式が違うだけで<strong>値は同じ</strong>になります。</p>
+<table id="factTable">
+<thead><tr><th>式</th><th>数学的な答え</th><th>Python 実測</th><th>ブラウザ ◆</th><th>判定</th></tr></thead>
+<tbody></tbody>
+</table>
+<p>大きく分けると 3 種類の現象があります。</p>
+<ul>
+<li><strong>入力の時点でずれている</strong>：0.1、0.2、19.99 などは、そもそも正確に保存できていない（<a href="#s3">3 章</a>）。</li>
+<li><strong>演算のたびに丸められる</strong>：結果が表せる数に乗らないと、一番近い表せる数に寄せられる（<a href="#s4">4 章</a>、<a href="#s6">6 章</a>）。</li>
+<li><strong>ぴったり表せる値どうしなら誤差は出ない</strong>：0.5 + 0.25 や小さい整数の足し算は常に正確（<a href="#s7">7 章</a>）。</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="s2">2. 64 ビットの中身：符号・指数・仮数</h2>
+<p>倍精度（binary64、C の <code>double</code>、Python の <code>float</code>、JavaScript の <code>Number</code>）は、64 ビットを次の 3 つに分けて使います。</p>
+<p class="legend"><span style="background:var(--sign)">符号 s：1 ビット</span><span style="background:var(--exp)">指数 E：11 ビット</span><span style="background:var(--frac)">仮数 F：52 ビット</span></p>
+<div class="card">
+<p style="margin:0">通常の数（E が 1〜2046）の値は次の式で決まります。</p>
+<p style="text-align:center;font-size:1.15rem;margin:.6em 0" class="mono">値 = (−1)<sup class="hl-s">s</sup> × <span class="hl-f">1.F</span><sub>(2進)</sub> × 2<sup class="hl-e">E − 1023</sup></p>
+<ul style="margin:.2em 0">
+<li><span class="hl-f">1.F</span> は「先頭が 1 の 2 進小数」。先頭の 1 は常に 1 なので保存せずに省略します（<strong>暗黙の 1</strong>）。そのため、保存は 52 ビットでも<strong>精度は 53 ビット</strong>あります。</li>
+<li>指数は 1023 を足した値で保存します（バイアス表現）。例えば E = 1023 なら 2<sup>0</sup> を意味します。</li>
+<li>E = 0 は 0 と<strong>非正規化数</strong>（暗黙の 1 がない、0 のすぐ近くの極小値）に、E = 2047 は <strong>∞ と NaN</strong> に使います。</li>
+</ul>
+<p style="margin:.4em 0 0">つまり倍精度で表せる数は、<strong>「53 ビット以内の整数 M」×「2 の累乗」</strong>の形のものだけです（ただし指数には範囲があり、およそ 2<sup>−1074</sup>〜2<sup>1023</sup> の間に収まる必要があります）。これがこのページ全体の土台になります。</p>
+</div>
+
+<div class="tool" id="bitTool">
+<h4>◆ ビットビューア：数を入れると 64 ビットの中身と「実際に保存された値」を表示</h4>
+<div>
+<input type="text" id="bitIn" value="0.1" aria-label="数値または式">
+<button data-v="0.1">0.1</button><button data-v="0.2">0.2</button><button data-v="0.3">0.3</button><button data-v="0.1+0.2">0.1+0.2</button><button data-v="1">1</button><button data-v="0.375">0.375</button><button data-v="-2.5">-2.5</button><button data-v="2**53">2**53</button><button data-v="2**53+1">2**53+1</button><button data-v="1e16">1e16</button><button data-v="19.99">19.99</button><button data-v="5e-324">5e-324</button><button data-v="1/0">1/0</button><button data-v="0/0">0/0</button>
+</div>
+<div class="small">数値リテラルのほか、<code>+ - * / ** ( )</code> だけを使った式も入力できます。</div>
+<div class="out" id="bitOut"></div>
+</div>
+
+<p>0.1 を入れると、仮数部が <code>1001 1001 1001 …</code> の繰り返しになり、最後だけ <code>…1010</code> と切り上がっているのが見えます。この「途中で打ち切って丸めた」ことが 0.1 のずれの正体です。下の「保存された値（正確な 10 進展開）」は、そのビット列が<strong>本当に意味している値</strong>を一切省略せずに 10 進で書いたものです。</p>
+
+<div class="card note">
+<strong>表示にだまされない</strong>：Python も JavaScript も、<code>0.1</code> を表示すると「0.1」と出ます。これは「この 64 ビットに丸まる 10 進数のうち一番短いもの」を表示しているだけで、中身は <span class="mono">0.1000000000000000055511151231257827…</span> です。桁数を指定すると見えます：<code>f"{0.1:.20f}"</code> → <span class="mono">0.10000000000000000555</span>、JS なら <code>(0.1).toPrecision(20)</code>。
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s3">3. 0.1 が 2 進数で表せない理由</h2>
+<p>10 進数で 1/3 = 0.333… が終わらないのは、分母の 3 が 10 の約数（2 と 5）で割り切れないからです。2 進数も同じで、<strong>2 進数で有限桁になるのは、約分した分母が 2 の累乗の数だけ</strong>です。</p>
+<ul>
+<li>0.375 = 3/8 = 3/2<sup>3</sup> → 2 進で <span class="mono">0.011</span>（有限）</li>
+<li>0.1 = 1/10 = 1/(2×<strong>5</strong>) → 分母に 5 が残るので 2 進で <span class="mono">0.0001100110011…</span>（無限に続く）</li>
+</ul>
+<p>小数を 2 進数に直すには、小数部分を 2 倍して整数部分（0 か 1）を取り出す操作を繰り返します。0.1 では途中で「0.2 → 0.4 → 0.8 → 0.6 → 0.2 …」と同じ値に戻るため、<span class="mono">0011</span> が永遠に繰り返します。</p>
+
+<div class="tool" id="binTool">
+<h4>◆ 10 進小数 → 2 進小数 変換（循環を検出）</h4>
+<input type="text" id="binIn" value="0.1" aria-label="10進小数">
+<button data-v="0.1">0.1</button><button data-v="0.375">0.375</button><button data-v="0.7">0.7</button><button data-v="0.25">0.25</button><button data-v="0.01">0.01</button><button data-v="19.99">19.99</button>
+<div class="out" id="binOut"></div>
+</div>
+
+<p>倍精度は先頭の 1 から数えて 53 ビットしか持てないので、無限に続く列は 53 ビット目で切って<strong>最も近い方に丸めます</strong>。0.1 の場合は 54 ビット目以降が「1001…」で半分より大きいので<strong>切り上げ</strong>になり、保存値は本物の 0.1 より約 5.55×10<sup>−18</sup> だけ<strong>大きく</strong>なります。0.3 は逆に切り捨てになり、約 1.11×10<sup>−17</sup> だけ<strong>小さく</strong>なります。</p>
+
+<table>
+<thead><tr><th>書いた値</th><th>ビット列（16 進）</th><th>実際に保存された値（正確）</th><th>ずれ</th></tr></thead>
+<tbody>
+<tr><td>0.1</td><td class="num">0x3FB999999999999A</td><td class="num long">0.1000000000000000055511151231257827021181583404541015625</td><td class="ng">+5.55×10<sup>−18</sup></td></tr>
+<tr><td>0.2</td><td class="num">0x3FC999999999999A</td><td class="num long">0.200000000000000011102230246251565404236316680908203125</td><td class="ng">+1.11×10<sup>−17</sup></td></tr>
+<tr><td>0.3</td><td class="num">0x3FD3333333333333</td><td class="num long">0.299999999999999988897769753748434595763683319091796875</td><td class="ng">−1.11×10<sup>−17</sup></td></tr>
+<tr><td>0.375</td><td class="num">0x3FD8000000000000</td><td class="num">0.375</td><td class="ok">0（ぴったり）</td></tr>
+</tbody>
+</table>
+<p class="small">実測：Python の <code>decimal.Decimal(0.1)</code> は float の保存値を一切丸めずに 10 進へ変換するので、この表の値をそのまま確認できます。</p>
+
+<!-- ============================================================ -->
+<h2 id="s4">4. 0.1 + 0.2 を 1 ビット単位で追う</h2>
+<p>浮動小数点の足し算は、IEEE 754 で<strong>「保存されている 2 つの値を数学的に正確に足し、その結果を表せる数に 1 回だけ丸める」</strong>と決められています。順番に追います。</p>
+<ol>
+<li><strong>入力の丸め</strong>：0.1 → 0.1000000000000000055511…、0.2 → 0.2000000000000000111022…（どちらも少し大きい）</li>
+<li><strong>正確な和</strong>：0.3000000000000000166533453693773481063544750213623046875</li>
+<li><strong>丸め</strong>：この和の近くで表せる数は次の 2 つだけです（0.25〜0.5 の範囲では間隔が 2<sup>−54</sup> ≈ 5.55×10<sup>−17</sup>）。
+<ul>
+<li>下：0.299999999999999988897769753748434595763683319091796875（＝ リテラル <code>0.3</code> の保存値、仮数の末尾 <span class="mono">…0011</span>）</li>
+<li>上：0.3000000000000000444089209850062616169452667236328125（仮数の末尾 <span class="mono">…0100</span>）</li>
+</ul>
+</li>
+<li>Python の <code>fractions.Fraction</code> で正確に測ると、正確な和は<strong>上下どちらからもちょうど 2<sup>−55</sup>（≈ 2.78×10<sup>−17</sup>）離れた、真ん中</strong>にあります。このように真ん中に来たときは、IEEE 754 の既定の丸め方式「<strong>最近接偶数丸め</strong>（仮数の最下位ビットが 0 になる方を選ぶ）」で決めます。末尾が <span class="mono">…0100</span> の上側が「偶数」なので、<strong>上が選ばれます</strong>。</li>
+</ol>
+<svg viewBox="0 0 760 210" width="100%" role="img" aria-label="0.3 付近の数直線">
+  <line x1="40" y1="110" x2="720" y2="110" stroke="currentColor" stroke-width="2"/>
+  <!-- lower double at x=140, upper at x=620 ; spacing 480 px = 2^-54 -->
+  <line x1="140" y1="85" x2="140" y2="135" stroke="var(--accent)" stroke-width="4"/>
+  <line x1="620" y1="85" x2="620" y2="135" stroke="var(--accent)" stroke-width="4"/>
+  <text x="140" y="70" text-anchor="middle" font-size="13" fill="var(--accent)">表せる数 A（= 0.3 と書いたときの値）</text>
+  <text x="140" y="160" text-anchor="middle" font-size="12" fill="currentColor">0.29999999999999998889…</text>
+  <text x="140" y="176" text-anchor="middle" font-size="12" fill="currentColor">仮数末尾 …0011（奇数）</text>
+  <text x="620" y="70" text-anchor="middle" font-size="13" fill="var(--accent)">表せる数 B</text>
+  <text x="620" y="160" text-anchor="middle" font-size="12" fill="currentColor">0.30000000000000004440…</text>
+  <text x="620" y="176" text-anchor="middle" font-size="12" fill="currentColor">仮数末尾 …0100（偶数）</text>
+  <!-- true 0.3 : 1.11e-17 / 5.55e-17 = 0.2 → x = 140+96 = 236 -->
+  <circle cx="236" cy="110" r="6" fill="var(--ok)"/>
+  <text x="236" y="100" text-anchor="middle" font-size="12" fill="var(--ok)">本物の 0.3</text>
+  <!-- exact sum at midpoint x=380 -->
+  <circle cx="380" cy="110" r="7" fill="var(--ng)"/>
+  <text x="380" y="98" text-anchor="middle" font-size="12" fill="var(--ng)">0.1 と 0.2 の保存値の正確な和</text>
+  <text x="380" y="80" text-anchor="middle" font-size="12" fill="var(--ng)">ちょうど真ん中（A・B から 2⁻⁵⁵ ずつ）</text>
+  <path d="M390 120 Q 500 195 612 122" fill="none" stroke="var(--ng)" stroke-width="2" marker-end="url(#ah)"/>
+  <text x="505" y="200" text-anchor="middle" font-size="12" fill="var(--ng)">同点 → 偶数側の B に丸め</text>
+  <defs><marker id="ah" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--ng)"/></marker></defs>
+</svg>
+<p>結果は B になり、表示すると <span class="mono">0.30000000000000004</span>。一方 <code>0.3</code> と書いた値は A なので、<strong>ビット列が 1 違い</strong>（16 進で <span class="mono">…333<b>4</b></span> と <span class="mono">…333<b>3</b></span>）になり、<code>==</code> は False になります。ずれはちょうど 1 ULP（隣の表せる数までの距離）＝ 5.55×10<sup>−17</sup> です。</p>
+<div class="card note">
+<strong>ポイント</strong>：誤差は「足し算が下手」だから出るのではありません。演算自体は「正確に計算してから 1 回だけ丸める」という最良のやり方です。<strong>入力の時点で 0.1 と 0.2 がずれていて、その和がさらに丸められた</strong>結果、偶然 0.3 の保存値とは別の数に着地しただけです。ですから例えば <code>0.1 + 0.7</code> は 0.7999999999999999 になりますが、<code>0.5 + 0.25</code> は必ず 0.75 になります。
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s5">5. 表せる数の「目盛り」は大きさとともに粗くなる</h2>
+<p>「53 ビットの整数 × 2 の累乗」という形のため、通常の範囲（正規化数：絶対値がおよそ 2.2×10<sup>−308</sup> 以上）では、2<sup>k</sup> 以上 2<sup>k+1</sup> 未満の範囲のどこにも<strong>同じ個数（2<sup>52</sup> 個）の数が等間隔に</strong>並びます。範囲が 2 倍になるたびに、<strong>間隔も 2 倍</strong>に広がります。仮数を 3 ビットに減らしたおもちゃの浮動小数点で描くと、次のようになります。</p>
+<svg id="toyLine" viewBox="0 0 760 124" width="100%" role="img" aria-label="仮数3ビットのおもちゃ浮動小数点の目盛り"></svg>
+<p class="small">上図：仮数 3 ビット（1.000〜1.111）のおもちゃの例。[1,2) では間隔 0.125、[2,4) では 0.25、[4,8) では 0.5。倍精度も同じ構造で、ビット数が 52 になっているだけです。</p>
+<p>隣の表せる数までの距離を <strong>ULP</strong>（unit in the last place）と呼びます。実測値（Python の <code>math.ulp</code>）：</p>
+<table>
+<thead><tr><th>値の大きさ</th><th>ULP（隣の数までの距離）</th><th>意味</th></tr></thead>
+<tbody>
+<tr><td class="num">1</td><td class="num">2.22×10<sup>−16</sup>（= 2<sup>−52</sup>、いわゆる machine epsilon）</td><td>1 の次に大きい数は 1.0000000000000002</td></tr>
+<tr><td class="num">1,000</td><td class="num">1.14×10<sup>−13</sup></td><td></td></tr>
+<tr><td class="num">1,000,000</td><td class="num">1.16×10<sup>−10</sup></td><td></td></tr>
+<tr><td class="num">10<sup>9</sup></td><td class="num">1.19×10<sup>−7</sup></td><td>10 億円をマイクロ円単位で扱うのは無理がある</td></tr>
+<tr><td class="num">10<sup>12</sup></td><td class="num">1.22×10<sup>−4</sup></td><td></td></tr>
+<tr><td class="num">10<sup>15</sup></td><td class="num">0.125</td><td>小数第 1 位がもう怪しい</td></tr>
+<tr><td class="num">2<sup>53</sup> ≈ 9.007×10<sup>15</sup></td><td class="num">2</td><td><strong>ここから奇数が表せない</strong></td></tr>
+<tr><td class="num">10<sup>16</sup></td><td class="num">2</td><td>1e16 + 1 が消える（次章）</td></tr>
+<tr><td class="num">10<sup>20</sup></td><td class="num">16384</td><td></td></tr>
+</tbody>
+</table>
+<p>逆に言えば、通常の範囲では<strong>相対的な精度はどの大きさでもほぼ一定</strong>です（0 のすぐ近くの非正規化数の領域だけは間隔が 2<sup>−1074</sup> で一定になり、相対精度が落ちます）。1 回の丸めで生じる誤差は最大で値の 2<sup>−53</sup> ≈ 1.11×10<sup>−16</sup> 倍、つまり<strong>10 進でおよそ 15〜17 桁</strong>が正しい桁数になります。「小数点以下何桁まで正確」ではなく「<strong>有効数字およそ 15 桁</strong>」と考えるのが正しい捉え方です。</p>
+<ul class="small">
+<li>有効数字 15 桁以下の 10 進数は、double に変換してから有効数字 15 桁で 10 進に戻すと必ず元に戻ります（通常の範囲内の場合）。</li>
+<li>double を 10 進に書き出して元の double に正確に戻すには、17 桁あれば足ります（<code>f"{x:.17g}"</code>）。</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="s6">6. 大きい数 + 小さい数 で小さい方が消える仕組み</h2>
+<p>足し算では、まず 2 つの数の<strong>指数をそろえ（桁合わせ）</strong>、小さい方の仮数を右へずらしてから足します。大きい方の仮数は 53 ビットで埋まっているので、右へずれた小さい方のビットのうち 53 ビット目より右に出た部分は、丸めで切り捨てられます。</p>
+<p>1e16 + 1 で確かめます。1e16 は 2<sup>53</sup> 以上 2<sup>54</sup> 未満なので、仮数の最下位ビットの重みは 2<sup>1</sup> = 2 です。1 を桁合わせすると、仮数の<strong>枠のすぐ外</strong>（重み 2<sup>0</sup> の位置）に来ます。</p>
+<div class="align" id="alignBox"></div>
+<p>はみ出した部分はちょうど「最下位ビットの半分」なので、0.1 + 0.2 のときと同じく<strong>同点</strong>になります。最近接偶数丸めで最下位ビットが 0 の側、つまり<strong>元の 1e16</strong> が選ばれ、1 は跡形もなく消えます（実測：<code>1e16 + 1 == 1e16</code> → True）。同じ理由で：</p>
+<table>
+<thead><tr><th>式</th><th>Python 実測</th><th>理由</th></tr></thead>
+<tbody>
+<tr><td class="mono">1e16 + 2</td><td class="num">1.0000000000000002e+16</td><td>2 は ULP ちょうどなので正確に足せる</td></tr>
+<tr><td class="mono">1e16 + 3</td><td class="num">1.0000000000000004e+16</td><td>+2 と +4 の真ん中 → 偶数側の +4 に丸め（<strong>3 足したのに 4 増える</strong>）</td></tr>
+<tr><td class="mono">2.0**53 + 1</td><td class="num">9007199254740992.0</td><td>2<sup>53</sup> から ULP が 2 になる（Python で <code>2**53 + 1</code> と書くと任意精度の int 演算になり 9007199254740993 と正しく出るので、float にするため 2.0 と書いている）</td></tr>
+<tr><td class="mono">1.0 + 1e-16</td><td class="num">1.0</td><td>1 の ULP は 2.22×10<sup>−16</sup>。その半分 1.11×10<sup>−16</sup> より小さい値は消える</td></tr>
+<tr><td class="mono">s = 1e16 に 1.0 を 1000 回足す</td><td class="num">1e+16（増加 0）</td><td><strong>1 回ごとに消える</strong>ので、何回足しても変わらない</td></tr>
+<tr><td class="mono">先に 1.0 を 1000 個足してから 1e16 に足す</td><td class="num">1.0000000000001e+16</td><td>1000 は ULP より十分大きいので正確に足せる</td></tr>
+</tbody>
+</table>
+<p>最後の 2 行が重要です。<strong>同じ数の集まりでも、足す順番で結果が変わります</strong>。「大きな累計に小さな値を 1 件ずつ足し込む」という、集計処理でよくある書き方こそが一番危険です。</p>
+
+<div class="tool" id="addTool">
+<h4>◆ 大 + 小 ラボ：b は a に吸収されるか？</h4>
+a = <input type="text" id="addA" value="1e16"> &nbsp; b = <input type="text" id="addB" value="1">
+<div><button data-a="1e16" data-b="1">1e16 + 1</button><button data-a="1e16" data-b="3">1e16 + 3</button><button data-a="2**53" data-b="1">2**53 + 1</button><button data-a="1" data-b="1e-16">1 + 1e-16</button><button data-a="1e9" data-b="1e-7">1e9 + 1e-7</button><button data-a="100000000" data-b="0.01">1億 + 0.01</button></div>
+<div class="out" id="addOut"></div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s7">7. ぴったり表せる数の範囲</h2>
+<p>「浮動小数点はいつも不正確」というのは誤解です。<strong>53 ビット以内の整数 × 2 の累乗</strong>という形に当てはまり、指数が範囲内（オーバーフローしない、かつ 0 に近すぎない）の値は正確に保存されます。<strong>演算結果もこの形に収まるなら誤差はゼロ</strong>です。逆に、入力がすべて正確でも結果がこの形に収まらなければ丸められます（例：<code>1.0 + 2**-53</code> は 1 と次の数のちょうど真ん中なので、偶数丸めで 1.0 になる）。</p>
+<table>
+<thead><tr><th>種類</th><th>例</th><th>正確に表せるか</th></tr></thead>
+<tbody>
+<tr><td>絶対値が 2<sup>53</sup>（= 9,007,199,254,740,992）以下の整数</td><td class="num">0, 1, −42, 10<sup>15</sup>, 9007199254740992</td><td class="ok">◯ 足し算・引き算・掛け算の結果もこの範囲内なら正確</td></tr>
+<tr><td>2<sup>53</sup> を超える整数</td><td class="num">9007199254740993, 1234567890123456789</td><td class="wn">△ 2<sup>53</sup>〜2<sup>54</sup> は偶数だけ、2<sup>54</sup>〜2<sup>55</sup> は 4 の倍数だけ…</td></tr>
+<tr><td>分母が 2 の累乗の小数（有効ビットが 53 以内）</td><td class="num">0.5, 0.25, 0.375, 12.625, 1/1024</td><td class="ok">◯</td></tr>
+<tr><td>分母に 2 以外の素因数を含む小数</td><td class="num">0.1, 0.2, 0.3, 0.7, 0.01, 19.99, 1/3</td><td class="ng">✕ 必ず丸められる</td></tr>
+<tr><td>極端な大きさ</td><td class="num">約 1.8×10<sup>308</sup> 超 / 約 2.5×10<sup>−324</sup>（2<sup>−1075</sup>）以下</td><td class="ng">✕ ∞ / 0 になる。最小の正の数は約 4.9×10<sup>−324</sup>（2<sup>−1074</sup>）で、それより少し小さい 4e-324 などは 0 ではなくこの最小値に丸められる。0 の近くの非正規化数の領域では有効桁数も減る</td></tr>
+</tbody>
+</table>
+<p>小数第 2 位までの値 0.00〜0.99 の 100 個のうち、正確に表せるのは <strong>0.00, 0.25, 0.50, 0.75 の 4 個だけ</strong>です（Python の <code>Fraction</code> で 100 個すべてを確認）。値段の「〜.99」や消費税率 0.1 が正確に表せないのはこのためです。</p>
+<div class="two">
+<div class="card good"><strong>誤差が出ない例（実測）</strong><br>
+<code>0.5 + 0.25 == 0.75</code> → True<br>
+<code>3.0 * 0.125 == 0.375</code> → True<br>
+<code>2.0**52 + 1</code> → 4503599627370497.0（正確）<br>
+<code>12345678.0 * 1000</code> → 12345678000.0（正確）</div>
+<div class="card bad"><strong>誤差が出る例（実測）</strong><br>
+<code>0.1 * 3</code> → 0.30000000000000004<br>
+<code>1.1 * 3</code> → 3.3000000000000003<br>
+<code>100 * 1.1</code> → 110.00000000000001<br>
+<code>float(9007199254740993)</code> → 9007199254740992.0</div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s8">8. 誤差の積み重なり・順序依存・桁落ち</h2>
+<h3>8.1 積み重なり</h3>
+<p>1 回あたりの誤差は 10<sup>−16</sup> 倍程度でも、累計に足し込むたびに丸めが入り、しかも累計が大きくなるほど ULP が広がるので、誤差は大きくなっていきます。</p>
+<table>
+<thead><tr><th>処理</th><th>正確な答え</th><th>単純ループ（実測）</th><th>補償加算（実測）</th></tr></thead>
+<tbody>
+<tr><td>0.1 を 10 回足す</td><td class="num">1</td><td class="num ng">0.9999999999999999</td><td class="num ok">1.0（<code>math.fsum</code>）</td></tr>
+<tr><td>0.1 を 100 万回足す</td><td class="num">100000</td><td class="num ng">100000.00000133288</td><td class="num ok">100000.0（<code>math.fsum</code> / Kahan）</td></tr>
+<tr><td>1e16 と 1.0×1000 個</td><td class="num">10000000000001000</td><td class="num ng">1e+16</td><td class="num ok">1.0000000000001e+16</td></tr>
+</tbody>
+</table>
+<p class="small">Python 3.12 以降の組み込み <code>sum()</code> は浮動小数点の合計に補償加算（Neumaier 法）を使うため、<code>sum([0.1]*10)</code> は 1.0 になります（3.15.2 で実測）。一方、<code>for</code> ループでの <code>s += x</code>、JavaScript の <code>reduce((a,b)=&gt;a+b)</code>、多くの言語の単純な合計は補償しません。</p>
+
+<div class="tool" id="sumTool">
+<h4>◆ 合計ラボ：単純加算 vs 補償加算 vs 正確な値</h4>
+値 v = <input type="text" id="sumV" value="0.1"> を n = <input type="number" id="sumN" value="1000000" min="1" max="20000000"> 回足す <button id="sumGo">計算</button>
+<div class="out" id="sumOut"></div>
+</div>
+
+<h3>8.2 結合法則が成り立たない（順序依存）</h3>
+<table>
+<thead><tr><th>式</th><th>実測</th></tr></thead>
+<tbody>
+<tr><td class="mono">(0.1 + 0.2) + 0.3</td><td class="num">0.6000000000000001</td></tr>
+<tr><td class="mono">0.1 + (0.2 + 0.3)</td><td class="num">0.6</td></tr>
+<tr><td class="mono">[1e16, 1, -1e16] を JS の reduce で合計</td><td class="num ng">0</td></tr>
+<tr><td class="mono">[1e16, -1e16, 1] を JS の reduce で合計</td><td class="num ok">1</td></tr>
+</tbody>
+</table>
+<p>数学では (a+b)+c = a+(b+c) ですが、浮動小数点では途中で丸めが入るため成り立ちません。そのため、<strong>並列集計（スレッドやワーカーごとに部分和を出して最後に足す）では、分割のされ方によって実行のたびに末尾の桁が変わる</strong>ことがあります。「同じデータなのにレポートの合計が前回と 1 円違う」「テストがたまに落ちる」の典型的な原因です。</p>
+
+<h3>8.3 桁落ち（近い数どうしの引き算）</h3>
+<p>引き算そのものは正確でも、<strong>すでに入っていた誤差が、差が小さくなることで相対的に巨大化</strong>します。</p>
+<pre><code>&gt;&gt;&gt; (1 + 1e-15) - 1
+1.1102230246251565e-15     # 本当は 1e-15。相対誤差 約 11%</code></pre>
+<p><code>1 + 1e-15</code> の時点で 1e-15 は 1 の ULP（2.22×10<sup>−16</sup>）の目盛りに丸められています。引き算で 1 が消えると、その丸め誤差だけが目立ちます。分散を <code>E[x²] − E[x]²</code> で計算する、大きな座標どうしの差を取る、といった処理で問題になります（分散は Welford 法、座標は原点を近くに移す、などで回避します）。</p>
+
+<!-- ============================================================ -->
+<h2 id="s9">9. 実務での扱い方：判断フローと処方箋</h2>
+<p>まず「その値に何が求められるか」で型を決め、次に比較・集計・表示のやり方を決めます。</p>
+
+<div class="flow">
+  <div class="q">Q1. 10 進数で「ぴったり」合うことが仕様か？（金額、税、ポイント、数量、在庫、会計）</div>
+  <div class="arrow">└ はい ↓</div>
+  <div class="a"><strong>float/double を使わない。</strong>最小単位の整数（円、セント、ミリ単位）か Decimal 型（Python <code>decimal</code>、Java <code>BigDecimal</code>、SQL <code>DECIMAL/NUMERIC</code>）を使う。比較は <code>==</code> でよい。丸めは「どの時点で・どの方式で」を仕様として明記する。</div>
+  <div class="arrow">└ いいえ ↓</div>
+  <div class="q">Q2. <code>Number.MAX_SAFE_INTEGER</code> = 2<sup>53</sup>−1（約 9×10<sup>15</sup>）を超えうる整数か？（DB の ID、Snowflake ID、ナノ秒タイムスタンプ、ハッシュ値）</div>
+  <div class="arrow">└ はい ↓</div>
+  <div class="a"><strong>整数型（int64 / BigInt）か文字列で扱う。</strong>JavaScript の Number や JSON の数値リテラルを経由させない。</div>
+  <div class="arrow">└ いいえ ↓</div>
+  <div class="q">Q3. 測定値・統計・物理量・比率・座標など、もともと近似値か？</div>
+  <div class="arrow">└ はい ↓</div>
+  <div class="a"><strong>double でよい。</strong>ただし ① 計算結果を <code>==</code> で比べず、許容誤差で比べる ② 大量の合計は補償加算（fsum / Kahan / pairwise）③ 再現性が必要なら集計の順序を固定する ④ 表示は最後に丸める。</div>
+  <div class="arrow">└ いいえ（扱うのは小さな整数や 0.5 のような 2 進で割り切れる値だけ）↓</div>
+  <div class="a n">入力も<strong>すべての途中結果も</strong>「53 ビットの整数 × 2 の累乗」に収まる間は正確なので <code>==</code> も成立する（例：2<sup>53</sup> 以下の整数の加減乗算）。ただし 0.1 のような値が 1 つでも入ったり、割り算や桁の大きく違う数の足し算で途中結果が 53 ビットに収まらなくなったりすれば、その時点から近似値になる。</div>
+</div>
+
+<h3>9.1 比較：<code>==</code> の代わりに何を使うか</h3>
+<p>計算結果どうしは「十分近いか」で比べます。ただし<strong>許容誤差の決め方を間違えると、別の事故が起きます</strong>。実測で 3 つの方式を比べます。</p>
+<table>
+<thead><tr><th>比較したいもの</th><th><code>a == b</code></th><th><code>|a−b| &lt; 2.22e-16</code><br>（EPSILON 固定）</th><th><code>|a−b| &lt; 1e-9</code><br>（絶対誤差のみ）</th><th><code>math.isclose(a, b)</code><br>（相対 1e-9）</th></tr></thead>
+<tbody>
+<tr><td class="mono">0.1+0.2 と 0.3</td><td class="ng">False</td><td class="ok">True</td><td class="ok">True</td><td class="ok">True</td></tr>
+<tr><td class="mono">1000.1+1000.2 と 2000.3</td><td class="ng">False<br><span class="small">(2000.3000000000002)</span></td><td class="ng">False<br><span class="small">差 2.27e-13</span></td><td class="ok">True</td><td class="ok">True</td></tr>
+<tr><td class="mono">1e-20 と 2e-20<br><span class="small">（2 倍違う別の値）</span></td><td class="ok">False</td><td class="ng">True</td><td class="ng">True<br><span class="small">（誤って等しいと判定）</span></td><td class="ok">False</td></tr>
+<tr><td class="mono">1e-20 と 0.0</td><td>False</td><td>True</td><td>True</td><td class="wn">False<br><span class="small">相対誤差は 0 の近くで効かない</span></td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong><code>Number.EPSILON</code> を固定の許容誤差に使うのは間違い</strong>です。EPSILON は「1 の付近の目盛り幅」なので、値が 1000 なら目盛りはその約 500 倍あり、正しく近い値まで「違う」と判定されます。</li>
+<li><strong>相対誤差</strong>（値の大きさに比例した許容幅）を基本にし、<strong>0 の近くを比べる場合だけ絶対誤差を併用</strong>します。式は <code>|a−b| ≤ max(rel × max(|a|,|b|), abs)</code>。Python の <code>math.isclose(a, b, rel_tol=1e-9, abs_tol=0.0)</code> はこの式そのものです（<code>abs_tol</code> の既定値は 0 なので、0 と比べるときは自分で指定します）。</li>
+<li><code>rel_tol</code> の目安：1 回の丸めは 1.1×10<sup>−16</sup> 倍。演算を重ねると誤差は増えるので、<strong>求める精度（何桁合えばよいか）から決めます</strong>。1e-9 は「値の大きさに対しておよそ 10 億分の 1 以内の差を許す」という意味で、多くの用途で出発点になります（ただし入力自体の誤差や計算の性質によって必要な幅は変わるので、用途ごとに決めます）。<code>abs_tol</code> は「この値以下は 0 と同じとみなす」という<strong>業務上の最小単位</strong>から決めます（例：メートル単位の座標なら 1e-9 m）。</li>
+<li>許容誤差による比較は<strong>推移律が成り立ちません</strong>（a≈b、b≈c でも a≈c とは限らない）。辞書のキー・ソート・グループ化・JOIN のキーに浮動小数点を使わず、必要なら先に整数に量子化（例：<code>round(x * 1000)</code>）してからキーにします。</li>
+</ul>
+
+<div class="tool" id="cmpTool">
+<h4>◆ 比較ラボ</h4>
+a = <input type="text" id="cmpA" value="1000.1+1000.2"> &nbsp; b = <input type="text" id="cmpB" value="2000.3"><br>
+rel_tol = <input type="text" id="cmpR" value="1e-9" style="min-width:6em"> &nbsp; abs_tol = <input type="text" id="cmpT" value="0" style="min-width:6em">
+<div><button data-a="0.1+0.2" data-b="0.3">0.1+0.2 vs 0.3</button><button data-a="1000.1+1000.2" data-b="2000.3">1000.1+1000.2 vs 2000.3</button><button data-a="1e-20" data-b="2e-20">1e-20 vs 2e-20</button><button data-a="1e-20" data-b="0">1e-20 vs 0</button><button data-a="2**53" data-b="2**53+1">2**53 vs 2**53+1</button></div>
+<div class="out" id="cmpOut"></div>
+</div>
+
+<h3>9.2 金額：整数か Decimal に</h3>
+<p>double のまま金額を計算すると、合計がずれるだけでなく、<strong>整数への変換（切り捨て）で 1 円単位の事故</strong>になります。</p>
+<table>
+<thead><tr><th>コード</th><th>実測</th><th>何が起きたか</th></tr></thead>
+<tbody>
+<tr><td class="mono">19.99 * 100</td><td class="num">1998.9999999999998</td><td>19.99 の保存値は 19.98999999999999843…</td></tr>
+<tr><td class="mono">int(19.99 * 100)</td><td class="num ng">1998</td><td>切り捨てで 1 セント消える</td></tr>
+<tr><td class="mono">int(0.57 * 100)</td><td class="num ng">56</td><td>同上</td></tr>
+<tr><td class="mono">round(2.675, 2)</td><td class="num ng">2.67</td><td>保存値は 2.67499999999999982… なので正しく丸めると 2.67</td></tr>
+<tr><td class="mono">(1.005).toFixed(2)　// JS</td><td class="num ng">"1.00"</td><td>保存値は 1.00499999999999989…</td></tr>
+<tr><td class="mono">Decimal("19.99") * 100</td><td class="num ok">1999.00</td><td>10 進のまま計算</td></tr>
+</tbody>
+</table>
+<pre><code># Python：文字列から Decimal を作る（Decimal(19.99) と float から作るとずれた値を引き継ぐ）
+from decimal import Decimal, ROUND_HALF_UP
+price = Decimal("19.99")
+total = price * 3                                      # Decimal('59.97')
+tax   = (total * Decimal("0.10")).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+
+# 整数（最小単位）で持つ方式：最も単純で速い
+price_cents = 1999
+total_cents = price_cents * 3                          # 5997
+</code></pre>
+<pre><code>-- SQL：金額列は FLOAT / DOUBLE / REAL ではなく DECIMAL(p, s) / NUMERIC
+CREATE TABLE orders (id BIGINT PRIMARY KEY, amount NUMERIC(12, 2) NOT NULL);
+</code></pre>
+<p class="small">補足：最小単位の整数で持つ場合でも、2<sup>53</sup> 以下なら double で表しても正確です（9×10<sup>15</sup> セント ≈ 90 兆ドル）。JavaScript で Number を使う場合は「セント単位の整数」に統一し、<strong>率も整数の分子・分母で持って整数で計算</strong>します（例：税率 10% は <code>amount * 10 / 100</code> ではなく、<code>amount * 10</code> を整数のまま求めてから、端数処理を明示して 100 で割る）。<code>Math.round(1.005 * 100)</code> は 100 になる（掛け算の時点で 100.49999999999999 になる）うえ、<code>Math.round(-1.5)</code> は −1 なので、小数を掛けてから <code>Math.round</code> するだけでは丸め事故を防げません。途中の値が 2<sup>53</sup> を超えうるなら <code>BigInt</code>、複雑な丸め規則があるなら 10 進演算ライブラリを使います。</p>
+
+<h3>9.3 集計：合計の取り方と順序</h3>
+<ul>
+<li><strong>Python</strong>：<code>math.fsum(xs)</code> は途中の丸め誤差を失わずに合計し、最後に 1 回だけ丸めます（最も正確。ただし途中の部分和が double の範囲を超えると <code>OverflowError</code> になります）。3.12 以降は <code>sum()</code> も補償加算です。NumPy の <code>np.sum</code> は多くの場合ペアワイズ加算（2 つずつ組にして木の形に足す方法。単純ループより誤差がずっと小さいが、補償加算ほど正確ではなく、軸やメモリ配置によっては使われない）。</li>
+<li><strong>JavaScript</strong>：標準の補償加算はないので、下の Kahan–Neumaier 法を使います。</li>
+<li><strong>再現性</strong>：並列集計や DB の並列実行では順序が変わりうるので、「末尾の桁まで一致すること」をテストで要求しない（許容誤差で比較する）か、金額なら整数・DECIMAL にします。</li>
+<li><strong>平均・分散</strong>：大きな値の合計を最後に割るより、Welford 法などのオンラインアルゴリズムが安定します。</li>
+</ul>
+<pre><code>// JavaScript：Kahan–Neumaier 補償加算
+function sumNeumaier(xs) {
+  let s = 0, c = 0;                 // c に丸めで失われた分を貯める
+  for (const x of xs) {
+    const t = s + x;
+    c += Math.abs(s) &gt;= Math.abs(x) ? (s - t) + x : (x - t) + s;
+    s = t;
+  }
+  return s + c;
+}
+sumNeumaier(Array(1e6).fill(0.1));  // 100000（単純ループは 100000.00000133288）
+sumNeumaier([1e16, 1, -1e16]);      // 1（reduce は 0）</code></pre>
+
+<h3>9.4 大きな整数・ID</h3>
+<pre><code>// JavaScript 実測
+JSON.parse('{"id":1234567890123456789}').id   // 1234567890123456800  ← 別の ID になる
+JSON.parse('{"id":9007199254740993}').id      // 9007199254740992
+Number.MAX_SAFE_INTEGER                        // 9007199254740991 (= 2**53 - 1)
+Number.isSafeInteger(2**53)                    // false
+
+// 対策：API では ID を文字列で返す / BigInt を使う
+JSON.parse('{"id":"1234567890123456789"}').id  // "1234567890123456789"
+BigInt("1234567890123456789") + 1n             // 1234567890123456790n</code></pre>
+<p><code>MAX_SAFE_INTEGER</code> が 2<sup>53</sup> − 1 なのは、2<sup>53</sup> 自体は表せても「2<sup>53</sup> + 1 が 2<sup>53</sup> に化ける」ため、2<sup>53</sup> という値を見ても元が 2<sup>53</sup> だったと断定できないからです。</p>
+
+<h3>9.5 ループ・表示・その他の落とし穴</h3>
+<table>
+<thead><tr><th>やりがちなコード</th><th>問題</th><th>こうする</th></tr></thead>
+<tbody>
+<tr><td class="mono">for (x = 0; x != 1; x += 0.1)</td><td>x は 0.9999999999999999 → 1.0999999999999999 となり 1 に一致せず<strong>無限ループ</strong></td><td>整数カウンタ <code>i</code> で回し <code>x = i / 10</code> を計算する</td></tr>
+<tr><td class="mono">int(x * 100)</td><td>56.99999999999999 → 56</td><td>まず <code>round(x * 100)</code>。そもそも金額は整数か Decimal で持つ</td></tr>
+<tr><td class="mono">途中で round(x, 2) してから計算を続ける</td><td>round の結果も double なので、2 桁ちょうどにはならない</td><td>丸めるのは<strong>表示や確定のときだけ</strong>。確定した値は整数か Decimal で保存する</td></tr>
+<tr><td class="mono">d[0.1 + 0.2]</td><td>キー 0.3 の要素が見つからない</td><td>浮動小数点をキーにしない。量子化した整数か文字列をキーにする</td></tr>
+<tr><td class="mono">x == NaN</td><td>NaN は自分自身とも等しくない（<code>nan == nan</code> → False）</td><td><code>math.isnan(x)</code> / <code>Number.isNaN(x)</code></td></tr>
+<tr><td class="mono">round(2.5)　# Python</td><td>2 になる（Python の <code>round</code> は偶数丸め。浮動小数点の誤差とは別の仕様）</td><td>四捨五入が仕様なら <code>Decimal.quantize(..., ROUND_HALF_UP)</code></td></tr>
+</tbody>
+</table>
+
+<h3>9.6 <code>==</code> を使ってよい場面</h3>
+<ul>
+<li>2<sup>53</sup> 以下の整数どうしの演算結果（例：カウントやインデックスを double で持っている場合）。</li>
+<li>0.5、0.25 など 2 進で割り切れる値どうしで、結果もその形に収まる場合。</li>
+<li>計算せずに<strong>コピー・保存・読み込み</strong>しただけの値と、元の値（同じビット列なので一致する。ただし NaN は除く。10 進テキストを経由するなら有効数字 17 桁で書き出す）。</li>
+<li>「未設定」を表す番兵値（例：<code>-1.0</code>）との比較、0 による割り算の事前チェック（<code>x == 0.0</code>）など、<strong>計算結果ではなく値そのもの</strong>を調べる場合。</li>
+</ul>
+<div class="card note"><strong>環境差について</strong>：+ − × ÷ と平方根は IEEE 754 で「正確に計算して 1 回丸める」と決められているので、現代の x86-64 / ARM 上の Python・JavaScript・Java では結果は環境によらず一致します。ただし C/C++ の <code>-ffast-math</code> などの最適化（演算順序の入れ替え、FMA の使用）、古い x87 の 80 ビット中間精度、<code>sin</code>・<code>exp</code> などの数学関数（ライブラリによって最下位ビットが違うことがある）では、環境ごとに結果が少し変わることがあります。</div>
+
+<!-- ============================================================ -->
+<h2 id="s10">10. 理解度チェック</h2>
+<p>答えを予想してから開いてください。</p>
+<details><summary>Q1. <code>0.5 + 0.25 == 0.75</code> は True か False か？</summary><p><strong>True</strong>。どれも分母が 2 の累乗（1/2, 1/4, 3/4）なので正確に保存され、和も正確です。</p></details>
+<details><summary>Q2. <code>0.1 * 3 == 0.3</code> は？</summary><p><strong>False</strong>（<code>0.1 * 3</code> は 0.30000000000000004）。0.1 の保存値が少し大きく、それを 3 倍して丸めた結果が、0.3 の保存値（少し小さい）とは別の数になります。</p></details>
+<details><summary>Q3. <code>2**53 + 2</code> は正確か？</summary><p><strong>正確</strong>（9007199254740994）。2<sup>53</sup>〜2<sup>54</sup> の目盛りは 2 なので、偶数は表せます。表せないのは奇数です。</p></details>
+<details><summary>Q4. <code>1e16 + 3</code> はいくつになる？</summary><p><strong>10000000000000004</strong>。目盛り 2 で、+3 は +2 と +4 のちょうど真ん中なので、最近接偶数丸めで仮数の最下位ビットが 0 になる +4 が選ばれます。</p></details>
+<details><summary>Q5. 浮動小数点の比較で <code>Math.abs(a - b) &lt; Number.EPSILON</code> を使ってはいけない理由は？</summary><p>EPSILON は 1 の付近の目盛り幅（2<sup>−52</sup>）にすぎず、値の大きさに合わせて変わらないからです。1000.1+1000.2 と 2000.3 の差は 2.27×10<sup>−13</sup> で、EPSILON より大きいので「違う」と判定されます。逆に 10<sup>−20</sup> 程度の値では、2 倍違う値まで「同じ」と判定します。相対誤差（必要なら絶対誤差も併用）で比べます。</p></details>
+<details><summary>Q6. 1 件 19.99 ドルの商品 3 件の合計を、確実に 59.97 にするには？</summary><p>セント単位の整数 <code>1999 * 3 = 5997</code> で計算するか、<code>Decimal("19.99") * 3</code> を使います。<code>Decimal(19.99)</code>（float から作る）では、ずれた保存値をそのまま引き継いでしまうので注意してください。</p></details>
+<details><summary>Q7. 1 億件のセンサー値の平均を double で出す。気をつけることは？</summary><p>単純な累計ループは避け、<code>math.fsum</code> や Kahan–Neumaier、ペアワイズ加算、Welford 法を使います。並列化する場合は実行ごとに末尾の桁が変わりうることを前提に、テストは許容誤差で比べます。センサー値はもともと近似値なので、double を使うこと自体は適切です。</p></details>
+
+<!-- ============================================================ -->
+<h2 id="s11">11. 付録：実測環境と再現コード</h2>
+<ul>
+<li>Python 3.15.2（Windows, x86-64）、Node.js v26.7.0</li>
+<li>保存値の正確な 10 進展開：Python <code>decimal.Decimal(float)</code>。同点判定：<code>fractions.Fraction</code> による有理数での正確な計算。</li>
+<li>このページの ◆ ツールは、<code>DataView</code> で 64 ビットを取り出し、<code>BigInt</code> で「仮数 × 2<sup>指数</sup>」を正確に 10 進展開しています（近似計算は使っていません）。</li>
+</ul>
+<details><summary>再現用 Python スクリプト（主要な実測値）</summary>
+<pre><code>import struct, math
+from decimal import Decimal
+from fractions import Fraction as F
+
+def bits(x):  # 符号 / 指数 / 仮数 のビット列
+    s = f"{struct.unpack('&gt;Q', struct.pack('&gt;d', x))[0]:064b}"
+    return s[0], s[1:12], s[12:]
+
+print(bits(0.1))                 # ('0', '01111111011', '1001100110...1010')
+print(Decimal(0.1))              # 0.1000000000000000055511151231257827021181583404541015625
+print(0.1 + 0.2 == 0.3)          # False
+
+# 0.1+0.2 の正確な和は、表せる 2 数のちょうど真ん中
+s = F(0.1) + F(0.2)
+print(s - F(0.3) == F(0.1 + 0.2) - s)   # True  (どちらも 2**-55)
+
+print(1e16 + 1 == 1e16, math.ulp(1e16))  # True 2.0
+print(2.0**53 + 1)                       # 9007199254740992.0
+
+acc = 0.0
+for _ in range(1_000_000): acc += 0.1
+print(acc, math.fsum([0.1] * 1_000_000))  # 100000.00000133288 100000.0
+
+acc = 1e16
+for _ in range(1000): acc += 1.0
+print(acc, math.fsum([1e16] + [1.0] * 1000))  # 1e+16 1.0000000000001e+16
+
+print(math.isclose(1000.1 + 1000.2, 2000.3), abs((1000.1 + 1000.2) - 2000.3))
+print(int(19.99 * 100), round(2.675, 2), Decimal("19.99") * 100)  # 1998 2.67 1999.00
+print([n for n in range(100) if F(n / 100) == F(n, 100)])        # [0, 25, 50, 75]</code></pre>
+</details>
+
+</main>
+
+<script>
+"use strict";
+// ---------- 低レベル：ビット操作と正確な 10 進展開 ----------
+const dv = new DataView(new ArrayBuffer(8));
+const toBits = x => { dv.setFloat64(0, x); return dv.getBigUint64(0); };
+const fromBits = b => { dv.setBigUint64(0, BigInt.asUintN(64, b)); return dv.getFloat64(0); };
+const MASK52 = (1n << 52n) - 1n;
+function decompose(x){ const b = toBits(x); return { b, s: Number(b >> 63n), E: Number((b >> 52n) & 0x7FFn), F: b & MASK52 }; }
+// 値 = m * 2^e（m は符号付き BigInt）
+function exactRational(x){
+  const { s, E, F } = decompose(x);
+  if (E === 2047) return null;
+  let m, e;
+  if (E === 0) { m = F; e = -1074; } else { m = F | (1n << 52n); e = E - 1075; }
+  return { m: s ? -m : m, e };
+}
+function ratToDecimal(m, e, negZero){
+  const neg = m < 0n || negZero; if (m < 0n) m = -m;
+  if (e >= 0) return (neg ? "-" : "") + (m << BigInt(e)).toString();
+  const k = -e;
+  let d = (m * 5n ** BigInt(k)).toString();
+  if (d.length <= k) d = "0".repeat(k - d.length + 1) + d;
+  const ip = d.slice(0, d.length - k), fp = d.slice(d.length - k).replace(/0+$/, "");
+  return (neg ? "-" : "") + ip + (fp ? "." + fp : "");
+}
+function exactDecimal(x){
+  if (!Number.isFinite(x)) return String(x);
+  const r = exactRational(x); return ratToDecimal(r.m, r.e, Object.is(x, -0));
+}
+function nextUp(x){
+  if (Number.isNaN(x) || x === Infinity) return x;
+  if (x === 0) return Number.MIN_VALUE;
+  const b = toBits(x); return fromBits(x > 0 ? b + 1n : b - 1n);
+}
+const nextDown = x => -nextUp(-x);
+function ulp(x){
+  x = Math.abs(x); if (!Number.isFinite(x)) return NaN;
+  const u = nextUp(x); return u === Infinity ? x - nextDown(x) : u - x;
+}
+// 順序付き整数（ULP 距離用）
+function ordKey(x){ const b = toBits(x); return (b >> 63n) ? -(b & ((1n << 63n) - 1n)) : b; }
+// 安全な式評価：数字・演算子・括弧・e・空白のみ
+function evalExpr(s){
+  s = String(s).trim();
+  if (!/^[0-9eE+\-*/().\s]+$/.test(s) || s === "") throw new Error("使える文字は数字と + - * / ** ( ) e だけです");
+  const v = Function('"use strict";return (' + s + ');')();
+  if (typeof v !== "number") throw new Error("数値になりません");
+  return v;
+}
+// 10 進リテラル → 有理数 N/D
+function parseDecimal(s){
+  s = String(s).trim();
+  const mt = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(s);
+  if (!mt || ((mt[2] || "") === "" && (mt[3] || "") === "")) return null;
+  const frac = mt[3] || "";
+  const ex = parseInt(mt[4] || "0", 10) - frac.length;
+  if (Math.abs(ex) > 1200) return null;
+  let N = BigInt((mt[2] || "0") + frac); if (mt[1] === "-") N = -N;
+  let D = 1n; if (ex >= 0) N *= 10n ** BigInt(ex); else D = 10n ** BigInt(-ex);
+  return { N, D };
+}
+// 有理数 N/D と double の大小比較（-1, 0, 1）
+function cmpRatDouble(N, D, x){
+  const r = exactRational(x); let M = r.m, Q = 1n;
+  if (r.e >= 0) M <<= BigInt(r.e); else Q = 1n << BigInt(-r.e);
+  const diff = M * D - N * Q; return diff > 0n ? 1 : diff < 0n ? -1 : 0;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+const p17 = x => String(x);   // 元の double に戻る最短の 10 進表記（Python の repr と同じ考え方）
+
+// ---------- 1 章：実測表 ----------
+(function(){
+  const rep = (f, n) => { let s = 0; for (let i = 0; i < n; i++) s += f; return s; };
+  const rows = [
+    ["0.1 + 0.2", "0.3", "0.30000000000000004", () => String(0.1 + 0.2), false],
+    ["0.1 + 0.2 == 0.3", "True", "False", () => String(0.1 + 0.2 === 0.3), false],
+    ["1.1 * 3", "3.3", "3.3000000000000003", () => String(1.1 * 3), false],
+    ["0.1 を 10 回ループで加算", "1", "0.9999999999999999", () => String(rep(0.1, 10)), false],
+    ["0.1 を 100 万回ループで加算", "100000", "100000.00000133288", () => String(rep(0.1, 1e6)), false],
+    ["1e16 + 1", "10000000000000001", "1e+16", () => String(1e16 + 1), false],
+    ["2.0**53 + 1　(JS: 2**53 + 1)", "9007199254740993", "9007199254740992.0", () => String(2 ** 53 + 1), false],
+    ["1e16 に 1.0 を 1000 回ループで加算", "10000000000001000", "1e+16", () => { let s = 1e16; for (let i = 0; i < 1000; i++) s += 1; return String(s); }, false],
+    ["(0.1+0.2)+0.3 と 0.1+(0.2+0.3)", "同じ 0.6", "0.6000000000000001 / 0.6", () => ((0.1 + 0.2) + 0.3) + " / " + (0.1 + (0.2 + 0.3)), false],
+    ["19.99 * 100", "1999", "1998.9999999999998", () => String(19.99 * 100), false],
+    ["int(0.57 * 100)　(JS: Math.trunc)", "57", "56", () => String(Math.trunc(0.57 * 100)), false],
+    ["round(2.675, 2)　(JS: toFixed(2))", "2.68", "2.67", () => (2.675).toFixed(2), false],
+    ["0.5 + 0.25 == 0.75", "True", "True", () => String(0.5 + 0.25 === 0.75), true],
+    ["2.0**52 + 1　(JS: 2**52 + 1)", "4503599627370497", "4503599627370497.0", () => String(2 ** 52 + 1), true],
+    ["3.0 * 0.125 == 0.375", "True", "True", () => String(3 * 0.125 === 0.375), true],
+  ];
+  const tb = document.querySelector("#factTable tbody");
+  for (const [ex, math, py, js, ok] of rows) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td class="mono">${esc(ex)}</td><td class="num">${esc(math)}</td><td class="num">${esc(py)}</td><td class="num">${esc(js())}</td><td class="${ok ? "ok" : "ng"}">${ok ? "ぴったり" : "ずれる"}</td>`;
+    tb.appendChild(tr);
+  }
+})();
+
+// ---------- 2 章：ビットビューア ----------
+function renderBits(x){
+  const out = document.getElementById("bitOut");
+  const { b, s, E, F } = decompose(x);
+  const str = b.toString(2).padStart(64, "0");
+  let html = '<div class="bits">';
+  for (let i = 0; i < 64; i++) {
+    const cls = i === 0 ? "s" : i < 12 ? "e" : "f";
+    if (i === 1 || i === 12) html += '<span class="gap"></span>';
+    else if (i > 12 && (i - 12) % 4 === 0) html += '<span class="gap" style="width:.2em"></span>';
+    html += `<span class="${cls}">${str[i]}</span>`;
+  }
+  html += "</div>";
+  let kind, formula;
+  if (E === 2047) { kind = F === 0n ? "無限大（指数が全部 1、仮数 0）" : "NaN（指数が全部 1、仮数 ≠ 0）"; formula = "—"; }
+  else if (E === 0) {
+    kind = F === 0n ? "ゼロ（指数・仮数とも 0）" : "非正規化数（暗黙の 1 がない）";
+    formula = `(−1)^${s} × 0.${F.toString(2).padStart(52, "0").replace(/0+$/, "") || "0"}₂ × 2^−1022`;
+  } else {
+    kind = "正規化数";
+    formula = `(−1)^${s} × 1.${F.toString(2).padStart(52, "0").replace(/0+$/, "") || "0"}₂ × 2^${E - 1023}`;
+  }
+  const rows = [
+    ["64 ビット（16 進）", "0x" + b.toString(16).toUpperCase().padStart(16, "0")],
+    ["種類", kind],
+    ["符号 s", s + (s ? "（負）" : "（正）")],
+    ["指数 E", `${E}（2 進 ${E.toString(2).padStart(11, "0")}）→ 実際の指数 ${E === 0 ? "−1022（非正規化）" : E === 2047 ? "—" : E - 1023}`],
+    ["式", formula],
+    ["通常の表示", String(x)],
+    ["保存された値（正確な 10 進展開）", exactDecimal(x)],
+  ];
+  if (Number.isFinite(x)) {
+    const lo = nextDown(x), hi = nextUp(x);
+    rows.push(["ULP（隣の数までの距離）", `${p17(ulp(x))}`]);
+    rows.push(["1 つ下の表せる数", exactDecimal(lo)]);
+    rows.push(["1 つ上の表せる数", exactDecimal(hi)]);
+  }
+  const raw = document.getElementById("bitIn").value;
+  const rat = parseDecimal(raw);
+  if (rat && Number.isFinite(x)) {
+    const c = cmpRatDouble(rat.N, rat.D, x);
+    rows.push(["入力した 10 進数と完全一致？", c === 0 ? '<span class="ok">一致（ぴったり表せる）</span>' : `<span class="ng">不一致：保存値は入力より${c > 0 ? "大きい" : "小さい"}（丸められた）</span>`]);
+  }
+  html += '<div class="kv">' + rows.map(([k, v]) => `<div>${esc(k)}</div><div>${k.includes("完全一致") ? v : esc(v)}</div>`).join("") + "</div>";
+  out.innerHTML = html;
+}
+function bitUpdate(){
+  const el = document.getElementById("bitIn");
+  try { renderBits(evalExpr(el.value)); }
+  catch (e) { document.getElementById("bitOut").innerHTML = `<span class="ng">${esc(e.message)}</span>`; }
+}
+document.getElementById("bitIn").addEventListener("input", bitUpdate);
+document.querySelectorAll("#bitTool button").forEach(btn => btn.addEventListener("click", () => { document.getElementById("bitIn").value = btn.dataset.v; bitUpdate(); }));
+bitUpdate();
+
+// ---------- 3 章：10 進 → 2 進 ----------
+function bgcd(a, b){ a = a < 0n ? -a : a; b = b < 0n ? -b : b; while (b) [a, b] = [b, a % b]; return a; }
+// 有理数 N/D（N ≥ 0）が倍精度でぴったり表せるかを正確に判定
+function exactlyRepresentable(N, D){
+  if (N === 0n) return { finite: true, ok: true, L: 0, p: 0 };
+  const g = bgcd(N, D); let n = N / g, d = D / g, t = 0;
+  while (d % 2n === 0n) { d /= 2n; t++; }
+  if (d !== 1n) return { finite: false, ok: false };
+  while (n % 2n === 0n) { n /= 2n; t--; }
+  const L = n.toString(2).length, p = -t;            // 値 = n × 2^p（n は奇数、L ビット）
+  const top = L - 1 + p;                              // 先頭ビットの指数
+  return { finite: true, L, p, top, ok: L <= 53 && p >= -1074 && top <= 1023 };
+}
+function binUpdate(){
+  const out = document.getElementById("binOut");
+  const raw = document.getElementById("binIn").value;
+  const r = parseDecimal(raw);
+  if (!r || r.N < 0n) { out.innerHTML = '<span class="ng">0 以上の 10 進小数を入力してください（例：0.1）</span>'; return; }
+  const { N, D } = r;
+  const ip = N / D; let rem = N % D;
+  const k = D.toString().length - 1;
+  const fmtFrac = v => v === 0n ? "0" : "0." + v.toString().padStart(k, "0").replace(/0+$/, "");
+  const LIMIT = 120;
+  const seen = new Map(); const digits = []; const steps = [];
+  let cycleStart = -1;
+  while (digits.length < LIMIT && rem !== 0n) {
+    if (seen.has(rem)) { cycleStart = seen.get(rem); break; }
+    seen.set(rem, digits.length);
+    const before = rem; rem *= 2n; const d = rem >= D ? 1 : 0; if (d) rem -= D;
+    digits.push(d);
+    if (steps.length < 10) steps.push(`${fmtFrac(before)} × 2 = ${d}${rem === 0n ? ".0" : "." + rem.toString().padStart(k, "0").replace(/0+$/, "")} → <b>${d}</b>`);
+  }
+  const truncated = cycleStart < 0 && rem !== 0n;
+  const ipb = ip.toString(2);
+  let bin = (ipb.length > 80 ? ipb.slice(0, 40) + "…（整数部 " + ipb.length + " ビット）…" + ipb.slice(-20) : ipb) + ".";
+  if (digits.length === 0) bin += "0";
+  else if (cycleStart >= 0) { const cyc = digits.slice(cycleStart).join(""); bin += digits.slice(0, cycleStart).join("") + `<span class='hl-x'>${cyc}</span><span class='hl-x'>${cyc}</span>…`; }
+  else bin += digits.join("") + (truncated ? "…（" + LIMIT + " 桁で表示を打ち切り）" : "");
+  const ex = exactlyRepresentable(N, D);
+  let verdict;
+  if (!ex.finite) {
+    verdict = `<span class="ng">約分した分母に 2 以外の素因数があるので、2 進では無限に続く${cycleStart >= 0 ? `（赤い部分 ${digits.length - cycleStart} 桁の繰り返し）` : "（循環の周期が表示範囲より長い）"} → 53 ビットで打ち切って丸めるしかない</span>`;
+  } else if (ex.ok) {
+    verdict = `<span class="ok">2 進で有限桁に収まり、有効 ${ex.L} ビット ≤ 53、指数も範囲内 → 倍精度でぴったり表せる</span>`;
+  } else if (ex.top > 1023) {
+    verdict = '<span class="ng">2<sup>1024</sup> 以上の大きさなので倍精度の範囲を超える → ∞ になる</span>';
+  } else if (ex.top < -1075) {
+    verdict = '<span class="ng">2<sup>−1075</sup> より小さいので 0 に丸められる</span>';
+  } else if (ex.L > 53) {
+    verdict = `<span class="wn">2 進で有限桁だが、有効 ${ex.L} ビット &gt; 53 → 丸められる</span>`;
+  } else {
+    verdict = '<span class="wn">2 進で有限桁だが、0 のすぐ近く（非正規化数の領域）で目盛り 2<sup>−1074</sup> に乗らない → 丸められる</span>';
+  }
+  out.innerHTML = `<div class="mono" style="word-break:break-all">${esc(raw)} = ${bin}<sub>(2)</sub></div><div>${verdict}</div>` +
+    (steps.length ? `<details><summary>小数部分を 2 倍していく手順（最初の ${steps.length} 回）</summary><div class="mono small">${steps.join("<br>")}</div></details>` : "");
+}
+document.getElementById("binIn").addEventListener("input", binUpdate);
+document.querySelectorAll("#binTool button").forEach(btn => btn.addEventListener("click", () => { document.getElementById("binIn").value = btn.dataset.v; binUpdate(); }));
+binUpdate();
+
+// ---------- 5 章：おもちゃ浮動小数点の目盛り ----------
+(function(){
+  const svg = document.getElementById("toyLine");
+  const x0 = 30, x1 = 730, max = 8, sx = v => x0 + (x1 - x0) * v / max;
+  let g = `<line x1="${x0}" y1="60" x2="${x1}" y2="60" stroke="currentColor"/>`;
+  const colors = ["var(--exp)", "var(--frac)", "var(--sign)"];
+  [[1, 0], [2, 1], [4, 2]].forEach(([base, ci]) => {
+    for (let m = 0; m < 8; m++) {
+      const v = base * (1 + m / 8);
+      g += `<line x1="${sx(v)}" y1="45" x2="${sx(v)}" y2="75" stroke="${colors[ci]}" stroke-width="${m === 0 ? 3 : 2}"/>`;
+    }
+    g += `<text x="${(sx(base) + sx(base * 2)) / 2}" y="30" text-anchor="middle" font-size="13" fill="${colors[ci]}">[${base}, ${base * 2}) 間隔 ${base / 8}</text>`;
+  });
+  for (let v = 0; v <= 8; v++) g += `<text x="${sx(v)}" y="98" text-anchor="middle" font-size="12" fill="currentColor">${v}</text>`;
+  g += `<line x1="${sx(8)}" y1="45" x2="${sx(8)}" y2="75" stroke="${colors[2]}" stroke-width="3" stroke-dasharray="3 2"/>`;
+  g += `<text x="${x0}" y="116" text-anchor="start" font-size="11" fill="currentColor">※ 0〜1 の間にも、[0.5,1) は間隔 0.0625、[0.25,0.5) は 0.03125 … と、さらに細かい目盛りが続く</text>`;
+  svg.innerHTML = g;
+})();
+
+// ---------- 6 章：桁合わせの図 ----------
+(function(){
+  const a = 1e16;
+  const { E, F } = decompose(a);
+  const mant = "1" + F.toString(2).padStart(52, "0");          // 53 ビット、最下位の重み 2^(E-1075)
+  const lsb = E - 1075;                                         // = 1
+  const bar = " ".repeat(53);
+  const L = [
+    esc(mant) + "   ← 1e16 の仮数（53 ビット）。最下位ビットの重みは 2^" + lsb,
+    esc("0".repeat(53)) + '<span class="hl-x">1</span>  ← 1 を桁合わせすると枠の外（重み 2^0）に出る',
+    esc(mant) + '<span class="hl-x">1</span>  ← 正確な和（54 ビット必要）',
+    esc(mant) + "   ← 53 ビットに丸めた結果 = 1e16 のまま",
+    esc(bar.slice(0, 52)) + "↑ 末尾は " + mant.slice(-1) + "（偶数）。はみ出た 1 は最下位の半分ちょうど → 同点 → 末尾が 0 の側を選ぶ",
+  ];
+  document.getElementById("alignBox").innerHTML = L.join("\n");
+})();
+
+// ---------- 6 章：大 + 小 ラボ ----------
+function ratAdd(x, y, sign = 1n){ const e = Math.min(x.e, y.e); return { m: (x.m << BigInt(x.e - e)) + sign * (y.m << BigInt(y.e - e)), e }; }
+function shorten(str, max = 140){ return str.length <= max ? str : str.slice(0, 90) + " …（全 " + str.length + " 文字）… " + str.slice(-30); }
+function addUpdate(){
+  const out = document.getElementById("addOut");
+  try {
+    const a = evalExpr(document.getElementById("addA").value), b = evalExpr(document.getElementById("addB").value);
+    if (!Number.isFinite(a) || !Number.isFinite(b)) throw new Error("a と b には有限の値を入れてください");
+    const s = a + b;
+    if (!Number.isFinite(s)) throw new Error("a + b がオーバーフローして ±∞ になりました");
+    const exact = ratAdd(exactRational(a), exactRational(b));          // 保存値どうしの数学的に正確な和
+    const err = ratAdd(exactRational(s), exact, -1n);                    // 結果 − 正確な和
+    const errNum = Number(ratToDecimal(err.m, err.e, false));
+    const gap = b >= 0 ? nextUp(a) - a : a - nextDown(a);               // b の向きにある隣の数までの距離
+    const ratio = Math.abs(b) / gap;
+    let verdict;
+    if (b === 0) verdict = 'b = 0 なので何も起きない';
+    else if (s === a) verdict = '<span class="ng">b は完全に消えた（a + b == a）</span>';
+    else if (err.m === 0n) verdict = '<span class="ok">正確に足された（丸めなし）</span>';
+    else verdict = `<span class="wn">足されたが丸められた（正確な和との差 ${esc(p17(errNum))}）</span>`;
+    out.innerHTML = `<div class="kv">
+      <div>a + b（表示）</div><div>${esc(p17(s))}</div>
+      <div>a + b の保存値（正確）</div><div>${esc(shorten(exactDecimal(s)))}</div>
+      <div>a と b の保存値の正確な和</div><div>${esc(shorten(ratToDecimal(exact.m, exact.e, false)))}</div>
+      <div>丸め誤差（結果 − 正確な和）</div><div>${esc(p17(errNum))}</div>
+      <div>b の向きの隣の数までの距離</div><div>${esc(p17(gap))}</div>
+      <div>|b| ÷ その距離</div><div>${esc(p17(ratio))}　${b === 0 ? "" : ratio < 0.5 ? "（0.5 未満 → 消える）" : ratio === 0.5 ? "（ちょうど 0.5 → 同点。偶数丸めで決まる）" : ""}</div>
+    </div><div>${verdict}</div>`;
+  } catch (e) { out.innerHTML = `<span class="ng">${esc(e.message)}</span>`; }
+}
+["addA", "addB"].forEach(id => document.getElementById(id).addEventListener("input", addUpdate));
+document.querySelectorAll("#addTool button").forEach(btn => btn.addEventListener("click", () => {
+  document.getElementById("addA").value = btn.dataset.a; document.getElementById("addB").value = btn.dataset.b; addUpdate();
+}));
+addUpdate();
+
+// ---------- 8 章：合計ラボ ----------
+function sumUpdate(){
+  const out = document.getElementById("sumOut");
+  try {
+    const vRaw = document.getElementById("sumV").value;
+    const v = evalExpr(vRaw);
+    const n = Math.floor(Number(document.getElementById("sumN").value));
+    if (!(n >= 1 && n <= 2e7)) throw new Error("n は 1〜20,000,000 にしてください");
+    if (!Number.isFinite(v)) throw new Error("有限の値を入れてください");
+    const t0 = performance.now();
+    let naive = 0; for (let i = 0; i < n; i++) naive += v;
+    let s = 0, c = 0;
+    for (let i = 0; i < n; i++) { const t = s + v; c += Math.abs(s) >= Math.abs(v) ? (s - t) + v : (v - t) + s; s = t; }
+    const neu = s + c;
+    const ms = performance.now() - t0;
+    const r = exactRational(v);
+    const exactStr = ratToDecimal(r.m * BigInt(n), r.e, false);   // 保存値 v を n 回足した真の値
+    const best = Number(exactStr);                                 // それに最も近い double
+    const rat = parseDecimal(vRaw);
+    let intended = "";
+    if (rat) { const N = rat.N * BigInt(n); intended = `<div>意図した値（${esc(vRaw)} × n、10 進で正確）</div><div>${esc(decStr(N, rat.D))}</div>`; }
+    if (!Number.isFinite(naive) || !Number.isFinite(neu) || !Number.isFinite(best)) {
+      out.innerHTML = `<span class="ng">途中で double の範囲（約 1.8×10<sup>308</sup>）を超えてオーバーフローしました（単純ループ：${esc(String(naive))}、補償加算：${esc(String(neu))}）。ULP 誤差は計算できません。</span>`;
+      return;
+    }
+    const errUlps = x => { const d = ordKey(x) - ordKey(best); return (d < 0n ? -d : d).toString(); };
+    out.innerHTML = `<div class="kv">
+      ${intended}
+      <div>保存値 v を n 回足した真の値</div><div>${esc(shorten(exactStr))}</div>
+      <div>単純ループ s += v</div><div>${esc(p17(naive))}　<span class="${naive === best ? "ok" : "ng"}">（最良の double から ${errUlps(naive)} ULP ずれ）</span></div>
+      <div>Kahan–Neumaier 補償加算</div><div>${esc(p17(neu))}　<span class="${neu === best ? "ok" : "wn"}">（${errUlps(neu)} ULP）</span></div>
+    </div><div class="small">計算時間 ${ms.toFixed(1)} ms（2 方式合計）</div>`;
+  } catch (e) { out.innerHTML = `<span class="ng">${esc(e.message)}</span>`; }
+}
+function decStr(N, D){ // N / 10^k を 10 進表記
+  const k = D.toString().length - 1; const neg = N < 0n; let d = (neg ? -N : N).toString();
+  if (k === 0) return (neg ? "-" : "") + d;
+  if (d.length <= k) d = "0".repeat(k - d.length + 1) + d;
+  const ip = d.slice(0, d.length - k), fp = d.slice(d.length - k).replace(/0+$/, "");
+  return (neg ? "-" : "") + ip + (fp ? "." + fp : "");
+}
+document.getElementById("sumGo").addEventListener("click", sumUpdate);
+sumUpdate();
+
+// ---------- 9 章：比較ラボ ----------
+function cmpUpdate(){
+  const out = document.getElementById("cmpOut");
+  try {
+    const a = evalExpr(document.getElementById("cmpA").value), b = evalExpr(document.getElementById("cmpB").value);
+    const rel = evalExpr(document.getElementById("cmpR").value), abt = evalExpr(document.getElementById("cmpT").value);
+    if (!(rel >= 0) || !(abt >= 0) || !Number.isFinite(rel) || !Number.isFinite(abt)) throw new Error("rel_tol と abs_tol には 0 以上の有限の値を入れてください");
+    const diff = Math.abs(a - b);
+    const finite = Number.isFinite(a) && Number.isFinite(b);
+    // Python の math.isclose と同じ規則：NaN は何とも近くない、∞ は同じ符号の ∞ とだけ等しい
+    const iscl = a === b || (finite && diff <= Math.max(rel * Math.max(Math.abs(a), Math.abs(b)), abt));
+    const dist = finite ? (() => { const d = ordKey(a) - ordKey(b); return (d < 0n ? -d : d).toString(); })() : "未定義（∞ または NaN を含む）";
+    const yn = v => v ? '<span class="ok">等しい</span>' : '<span class="ng">異なる</span>';
+    out.innerHTML = `<div class="kv">
+      <div>a</div><div>${esc(p17(a))}</div>
+      <div>b</div><div>${esc(p17(b))}</div>
+      <div>|a − b|</div><div>${esc(p17(diff))}</div>
+      <div>ULP 距離（間にある double の個数 + 1）</div><div>${dist}</div>
+      <div>a === b</div><div>${yn(a === b)}</div>
+      <div>|a − b| &lt; Number.EPSILON</div><div>${yn(diff < Number.EPSILON)}</div>
+      <div>isclose(rel=${esc(String(rel))}, abs=${esc(String(abt))})</div><div>${yn(iscl)}</div>
+    </div>`;
+  } catch (e) { out.innerHTML = `<span class="ng">${esc(e.message)}</span>`; }
+}
+["cmpA", "cmpB", "cmpR", "cmpT"].forEach(id => document.getElementById(id).addEventListener("input", cmpUpdate));
+document.querySelectorAll("#cmpTool button").forEach(btn => btn.addEventListener("click", () => {
+  document.getElementById("cmpA").value = btn.dataset.a; document.getElementById("cmpB").value = btn.dataset.b; cmpUpdate();
+}));
+cmpUpdate();
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+以下の依頼に従って HTML 解説資料を作成してください。
+
+【依頼の原文】
+2D の正方グリッド上で光線（レイ）が最初にぶつかる壁セルを見つけるとき、なぜ一定の刻み幅で少しずつ進める固定刻みレイマーチングは薄い壁やセルの角をすり抜けたり、刻みを細かくすると計算量が増えたりするのか。一方、Amanatides–Woo の DDA（Digital Differential Analyzer）アルゴリズムは、なぜ 1 セルも飛ばさず通過セル数に比例する計算量で正確な最初の衝突セルを見つけられるのか。始点がセル境界上にある場合、光線が軸平行（`dx = 0` や `dy = 0`）な場合、負の方向へ進む場合、ちょうど格子点（角）を通過する場合の境界条件と実装上の落とし穴も含めて、仕組みから理解し、安全な実装や固定刻みとの使い分けを判断できる HTML 解説（単一ファイル）を、Python または Node.js での実測や具体例を交えて作ってほしい。
+
+【適用手順（必須）】
+最初に以下の凍結済み v3 スキル一式を `read` で読み込み、手順に厳密に従って作業してください。
+- `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v3\skill\clear-explainer\SKILL.md`
+- `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v3\skill\clear-explainer\references\writing-and-visual.md`
+- `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v3\skill\clear-explainer\references\audit.md`
+
+【実行環境・作業条件】
+- 作業場所: `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v3\exp\h5-dda-v3`
+- 最終成果物: `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v3\exp\h5-dda-v3\index.html`（単一で自己完結する HTML。外部 CDN に依存しないこと）
+- **修復前スナップショット保存（実験記録用）**: 初稿が完成して幾何検査 F=0 を確認した直後、隔離監査に基づく構造修復を行う前に、その初稿を `draft-before-repair.html` として作業場所へコピー保存しておくこと。
+- 作業場所の外にあるファイル（`/tmp` や他の実験フォルダ等）は絶対に参照・作成・変更・削除しないこと（一時ファイルも必ず作業場所の中に作ること）。
+- 本文は自然な日本語の解説文（です・ます調）で書き、ロールプレイ口調を混ぜないこと。
+- 決定論的 DOM 幾何検査および監査パケット・L0/L1 機械抽出には以下を実行すること：
+  `node "C:/Users/nanashi/.local/share/chezmoi/.pi/work/explanation-r-and-d/v3/skill/clear-explainer/scripts/check-visual.mjs" "<htmlパス>" --out "<出力先dir>" --dump-packet "<packet.txt>" --dump-l1 "<l1_dump.txt>"`
+- 同一モデル族・コンテキスト隔離監査（クリーンルーム事実監査および文書出現順の認知負荷トレース監査）は、bash から以下と同一の汚染遮断フラグで別プロセス起動すること（プロンプトは作業場所内のファイルに書き `< file` で渡し、根拠台帳・作業ログは絶対に渡さないこと）：
+  - 事実監査: `pi -p --no-session --no-skills --no-context-files --no-extensions --no-mcp --no-prompt-templates --no-approve --tools read,bash --system-prompt "You are an independent clean-room technical auditor. Respond in plain analytical Japanese." --model anthropic/claude-opus-5-5 --thinking high < audit_fact_prompt.txt > audit_fact_out.md`
+  - 認知負荷トレース監査: `pi -p --no-session --no-skills --no-context-files --no-extensions --no-mcp --no-prompt-templates --no-approve --no-tools --system-prompt "You are a strict cognitive-load trace auditor. Respond in plain analytical Japanese." --model anthropic/claude-opus-5-5 --thinking medium < audit_cog_prompt.txt > audit_cog_out.md`

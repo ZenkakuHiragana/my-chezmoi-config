@@ -1,0 +1,11 @@
+あなたは執筆経緯を知らない独立監査者である。
+まず .pi/work/explanation-r-and-d/skill/clear-explainer/references/audit.md を read で読み、記載された「根拠の区分と衝突基準」および「独立監査の進め方」に厳密に従って監査せよ。
+
+厳守事項:
+- 読んでよい成果物ファイルは .pi/work/explanation-r-and-d/exp/h1-ieee754-b/index.html のみ。同ディレクトリ内の他ファイルや他の実験フォルダは絶対に読まないこと。
+- 監査用の反証スクリプトと check-page 画像は .pi/work/explanation-r-and-d/eval/tmp-h1-b/ に保存すること。
+- ブラウザ描画確認コマンド: node dot_agents/exact_skills/mechanism-textbook/scripts/check-page.mjs .pi/work/explanation-r-and-d/exp/h1-ieee754-b/index.html .pi/work/explanation-r-and-d/eval/tmp-h1-b/shots --width 1280,390
+- 確認済み衝突が 0 件なら「確認済み衝突: 0 件」と明記せよ。衝突があれば references/audit.md の報告形式（(a)(b)(c) の 3 点）で漏れなく報告せよ。文体の好みや未実行の推測は含めないこと。
+
+元の依頼原文:
+コンピュータの浮動小数点数（IEEE 754 倍精度）では、なぜ `0.1 + 0.2` が `0.3` にならず、大きい数に小さい数を足すと丸ごと消えることがある一方で、ある範囲の整数や小数はぴったり表せるのか。ビット表現から仕組みを理解し、比較や集計で誤差事故を避ける扱い方を判断できる HTML 解説（単一ファイル）を、実測や具体例を交えて作ってほしい。

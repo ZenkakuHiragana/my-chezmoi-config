@@ -1,0 +1,10 @@
+以下の手順スキル（SKILL.md と references/audit.md）を read で読み、手順に厳密に従って解説資料を作成せよ。
+スキル: .pi/work/explanation-r-and-d/skill/clear-explainer/SKILL.md
+作業場所: .pi/work/explanation-r-and-d/exp/h1-ieee754-c/
+最終成果物ファイル: .pi/work/explanation-r-and-d/exp/h1-ieee754-c/index.html
+ブラウザ描画確認コマンド: node dot_agents/exact_skills/mechanism-textbook/scripts/check-page.mjs <HTML> <画像保存先> --width 1280,390
+独立監査の起動コマンド例（異系統モデル・根拠の台帳は渡さないこと）: pi -p --no-session --no-extensions --no-mcp --no-skills --no-context-files --tools read,bash --model openai/gpt-6.1-sol --thinking high <<< "..."
+注意: 他の比較条件ディレクトリ（h1-ieee754-a, h1-ieee754-b 等）は絶対に読まないこと。独立監査用の一時ファイルは .pi/work/explanation-r-and-d/exp/h1-ieee754-c/ とは別の作業ディレクトリ（例: /tmp/audit-h1-c）にコピーした HTML だけを渡すこと。
+
+依頼原文:
+コンピュータの浮動小数点数（IEEE 754 倍精度）では、なぜ `0.1 + 0.2` が `0.3` にならず、大きい数に小さい数を足すと丸ごと消えることがある一方で、ある範囲の整数や小数はぴったり表せるのか。ビット表現から仕組みを理解し、比較や集計で誤差事故を避ける扱い方を判断できる HTML 解説（単一ファイル）を、実測や具体例を交えて作ってほしい。

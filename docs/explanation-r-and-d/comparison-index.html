@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>clear-explainer 試作比較パック（Dev D1・D2 / Holdout H1・H2）</title>
+<style>
+  :root { --ink:#1e293b; --muted:#475569; --line:#cbd5e1; --bg:#f8fafc; --card:#ffffff; --acc:#0f766e; --warn:#b45309; --bad:#b91c1c; --ok:#15803d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:'Hiragino Sans','Noto Sans JP','Yu Gothic UI','Meiryo',sans-serif; line-height:1.75; font-size:15.5px; }
+  main { max-width:1040px; margin:0 auto; padding:28px 18px 64px; }
+  h1 { font-size:1.6rem; margin:0 0 8px; line-height:1.35; }
+  h2 { font-size:1.25rem; margin:40px 0 12px; padding-bottom:6px; border-bottom:2px solid var(--line); }
+  h3 { font-size:1.05rem; margin:20px 0 8px; }
+  p { margin:0 0 12px; }
+  .lead { color:var(--muted); margin-bottom:20px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(290px, 1fr)); gap:14px; margin:16px 0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .card h3 { margin-top:0; }
+  .tag { display:inline-block; font-size:0.78rem; font-weight:700; padding:2px 8px; border-radius:999px; margin-right:6px; vertical-align:middle; }
+  .tag-dev { background:#e2e8f0; color:#334155; }
+  .tag-ho { background:#ccfbf1; color:#0f766e; }
+  .tag-c { background:#dcfce7; color:#166534; }
+  .tag-b { background:#fef3c7; color:#92400e; }
+  .tag-a { background:#fee2e2; color:#991b1b; }
+  .links { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .btn { display:inline-block; text-decoration:none; padding:6px 12px; border-radius:7px; font-size:0.88rem; font-weight:600; border:1px solid var(--line); background:#fff; color:var(--ink); }
+  .btn:hover { border-color:var(--acc); color:var(--acc); }
+  .btn-primary { background:var(--acc); color:#fff; border-color:var(--acc); }
+  .btn-primary:hover { background:#115e59; color:#fff; }
+  .tbl-wrap { overflow-x:auto; background:var(--card); border:1px solid var(--line); border-radius:10px; margin:14px 0; }
+  table { border-collapse:collapse; width:100%; font-size:0.87rem; line-height:1.5; }
+  th, td { padding:8px 10px; border-bottom:1px solid #e2e8f0; text-align:left; vertical-align:top; }
+  th { background:#f1f5f9; white-space:nowrap; }
+  td.num, th.num { text-align:right; white-space:nowrap; }
+  .ok { color:var(--ok); font-weight:700; }
+  .warn { color:var(--warn); font-weight:700; }
+  .bad { color:var(--bad); font-weight:700; }
+  .box { background:var(--card); border-left:4px solid var(--acc); border-top:1px solid var(--line); border-right:1px solid var(--line); border-bottom:1px solid var(--line); border-radius:0 8px 8px 0; padding:14px 16px; margin:16px 0; }
+  .box-warn { border-left-color:var(--warn); }
+  ul, ol { margin:6px 0 12px; padding-left:22px; }
+  li { margin-bottom:6px; }
+  code { font-family:'Cascadia Code','Consolas',monospace; font-size:0.86em; background:#e2e8f0; padding:1px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>clear-explainer 試作比較パック</h1>
+  <p class="lead">既存無スキル試作 2 題材（Dev）＋ 未見ホールドアウト 2 題材（3 群対照・異モデル対照）の全成果物と、統一盲検監査・描画検証の結果一覧（2026-11-26 凍結版）。</p>
+
+  <div class="box">
+    <h3>10 分で見比べるおすすめの読み方（人間確認の最小ガイド）</h3>
+    <ol>
+      <li><strong>まず未見ホールドアウト H1（IEEE 754 / Opus 5.5）の 3 群</strong>を開く：<strong>A（無スキル）</strong>・<strong>B（プラセボ）</strong>の 1 画面目（結論箱＋目次壁）と、<strong>C（手順適用）</strong>の 1 画面目＋図 4（<code>0.1+0.2</code> のちょうど中点）を見比べる。</li>
+      <li><strong>次に未見ホールドアウト H2（CPU キャッシュ / GPT-6.1 Sol）の 2 群</strong>を開く：<strong>A（無スキル・対話型 UI）</strong>と <strong>C（手順適用・静的 SVG 4 枚＋39% 圧縮）</strong>はどちらも自動検査 0 件。どちらが頭に入りやすいか、読み味を比べる。</li>
+      <li><strong>最後に既存題材 D1（正規表現）・D2（SQLite）の Before / After</strong>を開く：図（D1 のバックトラック分割図、D2 の 45 ページ内訳 B-tree 図・複合索引図）と、推奨書き換えの安全性が変わったか確認する。</li>
+    </ol>
+  </div>
+
+  <h2>1. 題材ごとの比較リンク</h2>
+  <div class="grid">
+    <div class="card">
+      <div><span class="tag tag-ho">Holdout H1</span><code>ieee754</code>（Opus 5.5 / 3 群対照）</div>
+      <h3>IEEE 754 倍精度浮動小数点数</h3>
+      <p>凍結済み <code>clear-explainer</code> を初めて投入した未見題材。A/B は 390px 表はみ出し・内部矛盾・コードバグが残存。C は内部監査で台帳スクリプトの 28 桁丸めバグまで捕捉して修正、文字数も最小。</p>
+      <div class="links">
+        <a class="btn" href="exp/h1-ieee754-a/index.html" target="_blank">A: 無スキル（衝突4）</a>
+        <a class="btn" href="exp/h1-ieee754-b/index.html" target="_blank">B: プラセボ（衝突3）</a>
+        <a class="btn btn-primary" href="exp/h1-ieee754-c/index.html" target="_blank">C: 手順適用（衝突1）</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div><span class="tag tag-ho">Holdout H2</span><code>cache</code>（GPT-6.1 Sol / 異モデル対照）</div>
+      <h3>CPU キャッシュライン（C / gcc -O2）</h3>
+      <p>異モデル再現実験。GPT-6.1 Sol は無スキル A でも衝突 0 件を達成（天井効果）。C は +5 分で文章量を 39% 引き締め、静的 SVG 4 枚・CPUID 実測・float 非結合反例を備え、4,005 ケース敵対テストでも衝突 0 件。</p>
+      <div class="links">
+        <a class="btn" href="exp/h2-cache-a/index.html" target="_blank">A: 無スキル（衝突0）</a>
+        <a class="btn btn-primary" href="exp/h2-cache-c/index.html" target="_blank">C: 手順適用（衝突0）</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div><span class="tag tag-dev">Dev D1</span><code>regex</code>（既存 vs Opus 5.5）</div>
+      <h3>Python 正規表現（ReDoS・バックトラック）</h3>
+      <p>既存無スキル試作との比較。C は CPython パーサの合流規則と GIL によるスレッド中断不可を実測発見。分割試行の図 2・<code>search</code> 三角形図 3 を生成。残存衝突 1 件は 10 万文字不正パターンでの Queue パイプ詰まり。</p>
+      <div class="links">
+        <a class="btn" href="baseline/python-regex-slow/index.html" target="_blank">A: 既存無スキル（衝突4）</a>
+        <a class="btn btn-primary" href="exp/d1-regex-c/index.html" target="_blank">C: 手順適用（衝突1）</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div><span class="tag tag-dev">Dev D2</span><code>sqlite</code>（既存 vs Opus 5.5）</div>
+      <h3>SQLite インデックス内部構造</h3>
+      <p>既存無スキル試作との比較。C は 45 ページ取得の 1 ページ単位分解、キャッシュ枯渇崖、<code>rowid+1</code> 近道、プランナの 3 倍補正を実測＋一次資料で解明。意味破壊・中心モデル矛盾・描画破綻は 0 件（残 4 件は精緻エッジ）。</p>
+      <div class="links">
+        <a class="btn" href="baseline/sqlite-index-explainer/sqlite-index.html" target="_blank">A: 既存無スキル（衝突8+1）</a>
+        <a class="btn btn-primary" href="exp/d2-sqlite-c/index.html" target="_blank">C: 手順適用（衝突4）</a>
+      </div>
+    </div>
+  </div>
+
+  <h2>2. 全群の自動検査・統一盲検監査結果（全件報告・生存者バイアスなし）</h2>
+  <div class="tbl-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>題材</th>
+          <th>種別</th>
+          <th>執筆モデル</th>
+          <th>条件</th>
+          <th class="num">所要時間</th>
+          <th class="num">本文文字数</th>
+          <th class="num">HTML</th>
+          <th class="num">図 (`figure`/`svg`)</th>
+          <th class="num">描画エラー</th>
+          <th class="num">統一盲検 E1 衝突</th>
+          <th>残存衝突・特記事項</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>D1 <code>regex</code></td><td>Dev</td><td>既存無スキル</td><td><span class="tag tag-a">A</span></td>
+          <td class="num">—</td><td class="num">3,201</td><td class="num">11 KB</td><td class="num">0 / 0</td>
+          <td class="num bad">1 件</td><td class="num bad">4 件※</td>
+          <td>推奨書き換えで <code>'a '</code> 脱落、<code>re.match</code> 誤記、390px 切れ</td>
+        </tr>
+        <tr>
+          <td>D1 <code>regex</code></td><td>Dev</td><td>Opus 5.5</td><td><span class="tag tag-c">C (凍結前)</span></td>
+          <td class="num">44m (2650s)</td><td class="num">16,842</td><td class="num">63 KB</td><td class="num">3 / 1</td>
+          <td class="num ok">0 件</td><td class="num warn">1 件</td>
+          <td>初回 5→修正後 1。正規表現理論・書き換えは 0 件。残 1 件は 10 万文字不正パターンでの Queue 詰まり</td>
+        </tr>
+        <tr>
+          <td>D2 <code>sqlite</code></td><td>Dev</td><td>既存無スキル</td><td><span class="tag tag-a">A</span></td>
+          <td class="num">—</td><td class="num">13,871</td><td class="num">37 KB</td><td class="num">0 / 0</td>
+          <td class="num bad">1 件</td><td class="num bad">8 件※ (+1)</td>
+          <td><code>+cid='4242'</code> で 0 行化、<code>substr</code> 意味破壊、1% 模型逆転、390px SCAN 列切れ</td>
+        </tr>
+        <tr>
+          <td>D2 <code>sqlite</code></td><td>Dev</td><td>Opus 5.5</td><td><span class="tag tag-c">C (凍結前)</span></td>
+          <td class="num">49m (2963s)</td><td class="num">17,131</td><td class="num">90 KB</td><td class="num">4 / 4</td>
+          <td class="num ok">0 件</td><td class="num warn">4 件</td>
+          <td>初回 7→修正後 4。意味破壊・中心模型・描画は 0 件。残 4 件は索引内部ページ格納・全行同値 SCAN・行値比較・部分索引</td>
+        </tr>
+        <tr>
+          <td><strong>H1 <code>ieee754</code></strong></td><td><strong>Holdout</strong></td><td>Opus 5.5</td><td><span class="tag tag-a">A</span></td>
+          <td class="num">16m (961s)</td><td class="num">16,978</td><td class="num">76 KB</td><td class="num">0 / 2</td>
+          <td class="num bad">1 件 (675px)</td><td class="num bad">4 件</td>
+          <td>内部矛盾、<code>isclose(inf,inf)</code>、JS <code>Math.sumPrecise</code> 誤記、390px 表切れ。先頭画面に結論箱＋目次壁</td>
+        </tr>
+        <tr>
+          <td><strong>H1 <code>ieee754</code></strong></td><td><strong>Holdout</strong></td><td>Opus 5.5</td><td><span class="tag tag-b">B (プラセボ)</span></td>
+          <td class="num">25m (1509s)</td><td class="num">17,756</td><td class="num">258 KB</td><td class="num">8 / 8</td>
+          <td class="num bad">1 件 (859px)</td><td class="num bad">3 件</td>
+          <td>整数範囲の内部矛盾、JS <code>isClose</code> オーバーフローバグ、390px 表切れ。先頭画面に結論箱＋目次壁</td>
+        </tr>
+        <tr>
+          <td><strong>H1 <code>ieee754</code></strong></td><td><strong>Holdout</strong></td><td>Opus 5.5</td><td><span class="tag tag-c">C (凍結済)</span></td>
+          <td class="num"><strong>27m (1638s)</strong></td><td class="num"><strong>14,145</strong></td><td class="num"><strong>61 KB</strong></td><td class="num">6 / 4</td>
+          <td class="num ok">0 件</td><td class="num warn">1 件</td>
+          <td>初回 5→修正後 1（内部監査で <code>0.1+0.2</code> 中点バグ修正済）。数学・コード・描画は 0 件。残 1 件は JS <code>Math.sumPrecise</code> 仕様不一致</td>
+        </tr>
+        <tr>
+          <td><strong>H2 <code>cache</code></strong></td><td><strong>Holdout</strong></td><td>GPT-6.1 Sol</td><td><span class="tag tag-a">A</span></td>
+          <td class="num">15m (918s)</td><td class="num">22,851</td><td class="num">71 KB</td><td class="num">0 / 0 (JS図)</td>
+          <td class="num ok">0 件</td><td class="num ok">0 件</td>
+          <td>天井効果：Sol は無スキルでもアセンブリ確認・差分テスト・レスポンシブ描画を自発実行し衝突 0 件</td>
+        </tr>
+        <tr>
+          <td><strong>H2 <code>cache</code></strong></td><td><strong>Holdout</strong></td><td>GPT-6.1 Sol</td><td><span class="tag tag-c">C (凍結済)</span></td>
+          <td class="num"><strong>20m (1214s)</strong></td><td class="num"><strong>13,930</strong></td><td class="num"><strong>48 KB</strong></td><td class="num">4 / 4</td>
+          <td class="num ok">0 件</td><td class="num ok">0 件</td>
+          <td>初回 0→再監査 0（4,005 ケース敵対テスト含む）。A より文字数 39% 減・静的 SVG 4 枚・CPUID 実測・float 反例付き</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p style="font-size:0.85rem;color:var(--muted);">※ D1-A・D2-A の E1 衝突数は凍結前の較正版 <code>audit.md</code> での検出数（D2-A では加えて 1% 模型比率逆転を確認済み）。他の 7 群はすべて凍結済み <code>references/audit.md</code> と異系統モデル（Opus 執筆は Sol 監査、Sol 執筆は Opus 監査）による統一盲検評価。</p>
+
+  <div class="box box-warn">
+    <h3>自動検証で実証できたこと・できなかったこと（限界の明記）</h3>
+    <ul>
+      <li><strong>実証できたこと</strong>：Opus 5.5 の 3 題材（D1・D2・未見 H1）すべてで、意味破壊・中心モデル矛盾・390px 描画破綻を 0 件へ抑え、E1 衝突総数をベースライン／プラセボより減らし、しかも文章肥大化・基礎語辞書定義・先頭目次壁の退行を起こさなかった。凍結時の経済性制約で所要時間も 44〜49 分 → 20〜27 分へ半減。</li>
+      <li><strong>実証できなかったこと／限界</strong>：(1) GPT-6.1 Sol の H2 では無スキル A が既に E1=0・描画=0 であり天井効果が出た。(2) 上限 1 周の修正では、修正後の再盲検で 0 件保証にはならない（D1-C: 1, D2-C: 4, H1-C: 1）。(3) 人間の読者にとっての「読み心地・納得感・頭の中で動く感覚」は、きみ自身の目で比較しないと確定しない。</li>
+    </ul>
+  </div>
+
+  <h2>3. 設計資料・凍結済みスキル・全監査ログへのリンク</h2>
+  <div class="links">
+    <a class="btn btn-primary" href="skill/clear-explainer/SKILL.md" target="_blank">凍結済み SKILL.md</a>
+    <a class="btn btn-primary" href="skill/clear-explainer/references/audit.md" target="_blank">凍結済み references/audit.md</a>
+    <a class="btn" href="review/preregistration-v2.md" target="_blank">事前登録プロトコル v2</a>
+    <a class="btn" href="review/freeze-log.md" target="_blank">凍結記録（SHA256・改訂根拠）</a>
+    <a class="btn" href="eval/audit-h1-ieee754-a.md" target="_blank">監査: H1-A</a>
+    <a class="btn" href="eval/audit-h1-ieee754-b.md" target="_blank">監査: H1-B</a>
+    <a class="btn" href="eval/audit-h1-ieee754-c.md" target="_blank">監査: H1-C</a>
+    <a class="btn" href="eval/audit-h2-cache-a.md" target="_blank">監査: H2-A</a>
+    <a class="btn" href="eval/audit-h2-cache-c.md" target="_blank">監査: H2-C</a>
+    <a class="btn" href="eval/audit-d1-regex-c.md" target="_blank">監査: D1-C</a>
+    <a class="btn" href="eval/audit-d2-sqlite-c.md" target="_blank">監査: D2-C</a>
+  </div>
+</main>
+</body>
+</html>

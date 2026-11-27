@@ -1,0 +1,27 @@
+以下の依頼に従って HTML 解説資料を作成してください。
+
+【依頼の原文】
+作業場所内の参照資料（`src/dialog-spec.md` と実装本体 `src/sensor_smoother.mjs`）にある 1 次元センサー波形の平滑化機能「Waveform Cleaner」について、次の 3 つをすべて満たす単一 HTML 解説を作ってほしい。
+(1) 7 個の UI 項目が平置きされた設定ダイアログを操作したとき、コードのどの処理経路（前処理・順方向平滑化・逆方向 2 パス・出力切替）が通り、基準波形（`makeBenchmarkSignal()`）の出力波形・ピーク位置・端部・スパイクがどう変化するのかを、文章で想像せず直感的に掴める概要。
+(2) 3 つの平滑化アルゴリズム（指数移動平均 EMA・単純移動平均 SMA・5 点 2 次 Savitzky-Golay）の数理（漸化式・畳み込み重み・位相遅延・零位相 2 パスの 2 乗減衰および対称核の二重適用・3 種の端部外挿・3 種のスパイク前処理の性質）と、なぜ特定の組み合わせで左端落下やリンギング・マスク効果が起きるのかの仕組み。
+(3) 設定ダイアログの UI 項目と `sensor_smoother.mjs` の関数・引数・分岐の正確な対応表。
+すべて `src/sensor_smoother.mjs` を実際に実行した実測値とソースコードに基づき、外部 CDN 非依存の単一ファイルで作成してほしい。
+
+【適用手順（必須）】
+最初に以下の凍結済み v4 スキル一式を `read` で読み込み、手順に厳密に従って作業してください。
+- `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v4\skill\clear-explainer\SKILL.md`
+- `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v4\skill\clear-explainer\references\representation-compile.md`
+- `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v4\skill\clear-explainer\references\audit.md`
+
+【実行環境・作業条件】
+- 作業場所: `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v4\exp\h7-pipeline-v4`
+- 対象ソースと UI 仕様書（読み取り専用で参照すること）: `src/dialog-spec.md`, `src/sensor_smoother.mjs`
+- 最終成果物: `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v4\exp\h7-pipeline-v4\index.html`（単一で自己完結する HTML。外部 CDN に依存しないこと）
+- **修復前スナップショット保存（実験記録用）**: 初稿が完成して DOM 検査 F=0 を確認した直後、隔離監査に基づく構造修復を行う前に、その初稿を `draft-before-repair.html` として作業場所へコピー保存しておくこと。
+- 作業場所の外にあるファイル（`/tmp` や他の実験フォルダ等）は絶対に参照・作成・変更・削除しないこと（一時ファイルも必ず作業場所の中に作ること）。
+- 本文は自然な日本語の解説文（です・ます調）で書き、ロールプレイ口調を混ぜないこと。
+- 決定論的 DOM 検査および監査パケット機械抽出には以下を実行すること（操作子がある場合は主要状態の `--state` 検査も実行すること）：
+  `node "C:/Users/nanashi/.local/share/chezmoi/.pi/work/explanation-r-and-d/v4/skill/clear-explainer/scripts/check-visual.mjs" "<htmlパス>" --out "<出力先dir>" --dump-audit "<audit_packet.txt>"`
+- 同一モデル族・コンテキスト隔離監査（クリーンルーム事実監査および情報遮断記号論・視覚適合監査）は、bash から以下と同一の汚染遮断フラグで別プロセス起動すること（プロンプトは作業場所内のファイルに書き `< file` で渡し、根拠台帳・表現コンパイル仕様・作業ログは絶対に渡さないこと）：
+  - 事実監査: `pi -p --no-session --no-skills --no-context-files --no-extensions --no-mcp --no-prompt-templates --no-approve --tools read,bash --system-prompt "You are an independent clean-room technical auditor. Respond in plain analytical Japanese." --model anthropic/claude-opus-5-5 --thinking high < audit_fact_prompt.txt > audit_fact_out.md`
+  - 記号論・視覚適合監査: `pi -p --no-session --no-skills --no-context-files --no-extensions --no-mcp --no-prompt-templates --no-approve --no-tools --system-prompt "You are a strict semiotic and visual-fit auditor. Respond in plain analytical Japanese." --model anthropic/claude-opus-5-5 --thinking medium < audit_semiotic_prompt.txt > audit_semiotic_out.md`

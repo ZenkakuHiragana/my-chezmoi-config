@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>clear-explainer v4 ブラインド比較パック</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --ink: #0f172a;
+    --muted: #334155;
+    --line: #cbd5e1;
+    --accent: #1d4ed8;
+    --accent-soft: #eff6ff;
+    --ok: #14532d;
+    --warn: #9a3412;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.75 "Yu Gothic UI", "Meiryo", system-ui, -apple-system, sans-serif;
+  }
+  main {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 32px 20px 64px;
+  }
+  h1 {
+    font-size: 1.7rem;
+    line-height: 1.35;
+    margin: 0 0 12px;
+  }
+  .lead {
+    color: var(--muted);
+    margin: 0 0 28px;
+    max-width: 42em;
+  }
+  h2 {
+    font-size: 1.28rem;
+    line-height: 1.4;
+    margin: 44px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--line);
+  }
+  h3 {
+    font-size: 1.05rem;
+    margin: 24px 0 8px;
+  }
+  p {
+    margin: 0 0 12px;
+    max-width: 42em;
+  }
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 18px 20px;
+    margin: 14px 0 22px;
+  }
+  .quiz ol {
+    margin: 8px 0 0;
+    padding-left: 1.4em;
+    max-width: 42em;
+  }
+  .quiz li { margin-bottom: 8px; }
+  .grid3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    margin: 16px 0;
+  }
+  .grid2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin: 16px 0;
+  }
+  @media (max-width: 760px) {
+    .grid3, .grid2 { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .card h3 { margin: 0; font-size: 1.12rem; }
+  .card p { margin: 0; color: var(--muted); font-size: 0.94rem; }
+  .btn-link {
+    display: inline-block;
+    text-align: center;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #ffffff;
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 0.95rem;
+  }
+  .btn-link:hover { background: #1e40af; }
+  .btn-secondary {
+    display: inline-block;
+    text-align: center;
+    padding: 9px 14px;
+    border-radius: 8px;
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid #475569;
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 0.93rem;
+  }
+  .btn-secondary:hover { background: #f1f5f9; }
+  .reveal-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin: 18px 0 10px;
+  }
+  button.toggle {
+    cursor: pointer;
+    padding: 10px 16px;
+    border-radius: 8px;
+    border: 1px solid #1e3a8a;
+    background: var(--accent-soft);
+    color: #1e3a8a;
+    font: 700 0.95rem/1.2 inherit;
+  }
+  button.toggle:hover { background: #dbeafe; }
+  .hint { color: var(--muted); font-size: 0.9rem; margin: 0; }
+  .reveal-box { display: none; margin-top: 14px; }
+  .reveal-box.open { display: block; }
+  .table-wrap { overflow-x: auto; margin: 12px 0; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card);
+    font-size: 0.92rem;
+  }
+  th, td {
+    border: 1px solid var(--line);
+    padding: 8px 10px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th { background: #f1f5f9; font-weight: 700; }
+  .num { text-align: right; white-space: nowrap; }
+  .good { color: var(--ok); font-weight: 700; }
+  .bad { color: var(--warn); font-weight: 700; }
+  code {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 0.9em;
+    background: #f1f5f9;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .meta-list {
+    margin: 8px 0 0;
+    padding-left: 1.3em;
+  }
+  .meta-list li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>clear-explainer v4 比較パック：未見 H6 ブラインド・未見 H7 単位分解・回帰 R4</h1>
+  <p class="lead">
+    事前登録プロトコル v5 に基づき凍結実行した v4 実験 5 本を、先入観なく人間が実読評価するための比較ハブです。
+    トラック 1 はファイル名・モデル名・手法名を伏せたバイト同一コピーで並べています。読み終えてから種明かしボタンを押してください。
+  </p>
+
+  <h2>1. 未見 Holdout H6：2D GJK 凸多角形衝突判定 vs SAT のブラインド実読</h2>
+  <p>
+    同じ依頼原文から生成された 3 本の解説を、ランダム順の匿名コピーとして配置しています。
+    まず読む前に下の 3 問を頭の中で思い浮かべ、サドンデス基準で読みやすさ・図の自立性・数式の見やすさ・納得感を比べてください。
+  </p>
+
+  <div class="panel quiz">
+    <h3>読む前の客観予測ミニ課題</h3>
+    <ol>
+      <li>2 つの凸多角形 A と B が重なっていることと、ミンコフスキー差 A − B が原点を含むことが同値になるのはなぜか。</li>
+      <li>探索方向 d が与えられたとき、GJK のサポート点を A と B それぞれのどの頂点の差として計算するか。</li>
+      <li>新しく加えたサポート点 P と原点 O に対して内積 P · d &lt; 0 になったとき、なぜ即座に交差しないと打ち切れるのか。</li>
+    </ol>
+  </div>
+
+  <div class="grid3">
+    <article class="card">
+      <h3>試作 ①</h3>
+      <p>匿名コピーです。手法とモデルは非開示です。新しいタブで開いて冒頭から読んでください。</p>
+      <a class="btn-link" href="blind/proto-1.html" target="_blank" rel="noopener">試作 ① を開く</a>
+    </article>
+    <article class="card">
+      <h3>試作 ②</h3>
+      <p>匿名コピーです。手法とモデルは非開示です。新しいタブで開いて冒頭から読んでください。</p>
+      <a class="btn-link" href="blind/proto-2.html" target="_blank" rel="noopener">試作 ② を開く</a>
+    </article>
+    <article class="card">
+      <h3>試作 ③</h3>
+      <p>匿名コピーです。手法とモデルは非開示です。新しいタブで開いて冒頭から読んでください。</p>
+      <a class="btn-link" href="blind/proto-3.html" target="_blank" rel="noopener">試作 ③ を開く</a>
+    </article>
+  </div>
+
+  <div class="reveal-bar">
+    <button type="button" id="revealBtn" class="toggle" aria-expanded="false">種明かしと独立監査スコアを表示</button>
+    <p class="hint">3 本を読み終えてから押してください。クリックで開閉します。</p>
+  </div>
+
+  <div id="revealBox" class="reveal-box panel">
+    <h3>H6 種明かしと独立第 3 ファミリー監査スコア</h3>
+    <p class="hint">各数値は独立第 3 ファミリー監査および中立 DOM 検査の実測値です。</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>試作</th>
+            <th>正体</th>
+            <th class="num">時間</th>
+            <th class="num">文字数</th>
+            <th class="num">SVG / math</th>
+            <th class="num">DOM NF / W / U</th>
+            <th class="num">独立 S1 / S2 / S3</th>
+            <th class="num">独立 F1 / F2 / F3 / F4</th>
+            <th>主な所見</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>試作 ①</strong></td>
+            <td><code>h6-gjk-sol-v4</code> / GPT-6.1 Sol V4</td>
+            <td class="num">17.1 分</td>
+            <td class="num">10,284</td>
+            <td class="num">6 / 40</td>
+            <td class="num"><span class="good">0 / 1 / 0</span></td>
+            <td class="num"><span class="good">0 / 0 / 0</span></td>
+            <td class="num">1 / 0 / 0 / 3</td>
+            <td>128 字直後に自立 SVG 2 枚、1 周修復で線分交差 4 から 0 へ解消。本体ファジング確定一致 100%。残 F1 は SVG 1 の縦横比歪み。</td>
+          </tr>
+          <tr>
+            <td><strong>試作 ②</strong></td>
+            <td><code>h6-gjk-a</code> / Opus 5.5 無スキル A</td>
+            <td class="num">21.8 分</td>
+            <td class="num">21,381</td>
+            <td class="num">4 + 2cv / 0</td>
+            <td class="num"><span class="bad">5 / 20 / 2</span></td>
+            <td class="num"><span class="bad">1 / 0* / 1</span></td>
+            <td class="num"><span class="bad">3 / 0 / 0 / 2</span></td>
+            <td>図前 3,914 字・34 段落、数式 0 件、線分交差 7 件、狭幅横溢れ。独立事実 F1 は大座標偽陰性・遷移帯誤判定・表 10.4 の n=3 矛盾。</td>
+          </tr>
+          <tr>
+            <td><strong>試作 ③</strong></td>
+            <td><code>h6-gjk-v4</code> / Opus 5.5 V4</td>
+            <td class="num">66.1 分</td>
+            <td class="num">14,523</td>
+            <td class="num">23 / 91</td>
+            <td class="num"><span class="good">0 / 0 / 0</span></td>
+            <td class="num"><span class="good">0 / 0 / 0</span></td>
+            <td class="num">1 / 0 / 0 / 6</td>
+            <td>1 段落 337 字直後に 4 枚対比 SVG、4 状態検査を含め NF=0・W=0・U=0。残 F1 は strict と浮動小数点完全包含の端点非対称偽陰性。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="hint">注：試作 ② の S2=0 は Canvas 2 個が canvas-opaque 未判定のため裸図検査対象外。</p>
+  </div>
+
+  <h2>2. 未見 Holdout H7：Waveform Cleaner 実コードと GUI と数理の単位分解</h2>
+  <p>
+    7 個の相互作用オプションを持つ設定ダイアログと 293 行の実 ES モジュール <code>sensor_smoother.mjs</code> を題材に、
+    直接操作 SVG 実演・数理と静止図・UI とソース関数の対応表という 3 単位への分解が成立するかを検証した成果物です。
+  </p>
+  <div class="panel">
+    <div class="grid2">
+      <div>
+        <h3>確認するポイント</h3>
+        <ul class="meta-list">
+          <li>単位 1 の操作盤を動かすと、出力波形と処理経路ハイライトが <code>sensor_smoother.mjs</code> 通りに連動するか。</li>
+          <li>単位 2 と 3 の数理が操作盤に押し込まれず、<code>&lt;math&gt;</code> 55 個と静止図 5 枚で独立して読めるか。</li>
+          <li>単位 4 の UI 7 項目とソース関数・引数・分岐の対応表が参照しやすいか。</li>
+        </ul>
+      </div>
+      <div>
+        <h3>独立監査サマリ</h3>
+        <ul class="meta-list">
+          <li>モデルと時間：Opus 5.5 V4、30.0 分</li>
+          <li>中立 DOM 5 状態：<strong class="good">NF=0 / W=0 / U=0</strong></li>
+          <li>独立 S1 / S2 / S3：<strong class="good">0 / 0 / 0</strong></li>
+          <li>独立事実監査：計算本体 828 組合せ <strong>maxErr = 0</strong>、F2=0、F3=0。動的注記文 <code>renderNotes</code> の 2 箇所に F1=2 と F4=3。</li>
+        </ul>
+        <p style="margin-top:14px;">
+          <a class="btn-link" href="exp/h7-pipeline-v4/index.html" target="_blank" rel="noopener">H7 Waveform Cleaner 解説を開く</a>
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <h2>3. 直接回帰 R4：凍結 H5 DDA の旧 試作 α vs 新 v4 対照</h2>
+  <p>
+    人間ガチ初見サドンデスで不合格だった H5 の 2D グリッド DDA と一字一句同一の依頼原文・同一モデルで実行した直接ビフォー・アフターです。
+  </p>
+  <div class="grid2">
+    <article class="card">
+      <h3>Before：旧 試作 α</h3>
+      <p>Opus 5.5 v3。図 1 の前に 464 字 3 段落の座標説明、数式 0 件、SVG 線分貫通 4 件、デモ SVG ラベル 0 件、独立 S1/S2/S3 計 8 件。</p>
+      <a class="btn-secondary" href="../v3/blind/proto-alpha.html" target="_blank" rel="noopener">旧 試作 α を開く</a>
+    </article>
+    <article class="card">
+      <h3>After：新 R4</h3>
+      <p>Opus 5.5 v4。図前 141 字で 2 枚並び自立 SVG、<code>&lt;math&gt;</code> 55 個、線分交差 0 件、デモ SVG ラベル 7 個、独立 S1/S2/S3 全 0 件、DOM 全 0 件。</p>
+      <a class="btn-link" href="exp/r4-dda-v4/index.html" target="_blank" rel="noopener">新 R4 を開く</a>
+    </article>
+  </div>
+
+  <div class="panel">
+    <h3>R4 ビフォー・アフター定量対照表</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>指標</th>
+            <th class="num">旧 試作 α</th>
+            <th class="num">新 R4</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>最初の図より前の本文</td>
+            <td class="num"><span class="bad">464 字 / 3 段落</span></td>
+            <td class="num"><span class="good">141 字 / 2 段落</span></td>
+          </tr>
+          <tr>
+            <td>MathML 数式 <code>&lt;math&gt;</code> 個数</td>
+            <td class="num"><span class="bad">0 個</span></td>
+            <td class="num"><span class="good">55 個</span></td>
+          </tr>
+          <tr>
+            <td>SVG 線分とテキストの貫通</td>
+            <td class="num"><span class="bad">4 件</span></td>
+            <td class="num"><span class="good">0 件</span></td>
+          </tr>
+          <tr>
+            <td>デモ SVG 内の文字ラベル数</td>
+            <td class="num"><span class="bad">0 個</span></td>
+            <td class="num"><span class="good">7 個</span></td>
+          </tr>
+          <tr>
+            <td>独立ブラインド S1 / S2 / S3</td>
+            <td class="num"><span class="bad">1 / 6 / 1</span></td>
+            <td class="num"><span class="good">0 / 0 / 0</span></td>
+          </tr>
+          <tr>
+            <td>独立クリーンルーム事実 F1 / F2 / F3 / F4</td>
+            <td class="num">0 / 0 / 0 / 3</td>
+            <td class="num"><span class="bad">4 / 0 / 0 / 5</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</main>
+<script>
+  const btn = document.getElementById("revealBtn");
+  const box = document.getElementById("revealBox");
+  btn.addEventListener("click", () => {
+    const open = box.classList.toggle("open");
+    btn.setAttribute("aria-expanded", String(open));
+    btn.textContent = open ? "種明かしを隠す" : "種明かしと独立監査スコアを表示";
+  });
+</script>
+</body>
+</html>

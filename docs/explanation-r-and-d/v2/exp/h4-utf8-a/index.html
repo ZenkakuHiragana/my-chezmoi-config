@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="description" content="UTF-8 のビット構造と再同期、Python・Node.js・Rust の文字列長の実測、安全なスライスを解説します。外部依存なしの操作できる教材です。">
+<title>UTF-8 の境界と「文字数」— ビットから切り出しまで</title>
+<style>
+:root{--ink:#182c40;--muted:#526579;--blue:#175a9c;--pale:#eaf2fa;--line:#d5e0e9;--paper:#fff;--bg:#f4f7fa;--green:#116451;--orange:#a34a11;--red:#a72e3d;--mono:ui-monospace,"Cascadia Code",Consolas,monospace}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:5rem}body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","Yu Gothic",Meiryo,sans-serif;font-size:16px;line-height:1.9}a{color:var(--blue);text-underline-offset:.22em}a:hover{text-decoration-thickness:2px}code,kbd{font-family:var(--mono);font-size:.92em}p code,li code,td code{background:#edf2f6;border-radius:4px;padding:.12em .25em;overflow-wrap:anywhere}h1,h2,h3{line-height:1.45;letter-spacing:.01em}h1{font-size:clamp(2rem,4.5vw,3.3rem);margin:.5rem 0 1.3rem}h2{font-size:1.7rem;margin:0 0 1.4rem}h3{font-size:1.15rem;margin:1.8rem 0 .6rem}p{margin:.8rem 0 1.15rem}strong{font-weight:700}header{background:#142c43;color:white}.hero{max-width:1136px;margin:auto;padding:3.8rem 2rem 3rem}.eyebrow{font-size:.8rem;letter-spacing:.15em;text-transform:uppercase;font-weight:700;color:#a9cee9}.hero p{max-width:760px;color:#d5e4ef}.hero .tag{display:inline-block;border:1px solid #637f95;color:#e5eff7;border-radius:5px;font-size:.8rem;padding:.2rem .7rem;margin:.3rem .3rem 0 0}.topnav{position:sticky;top:0;z-index:5;border-bottom:1px solid var(--line);background:rgba(255,255,255,.97)}.navinner{max-width:1136px;margin:auto;display:flex;gap:1.5rem;padding:.75rem 2rem;overflow:auto;white-space:nowrap;font-size:.86rem}.navinner a{text-decoration:none;color:var(--ink)}main{max-width:1136px;margin:auto;padding:2.5rem 2rem 4rem}.section{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:2.3rem;margin:0 0 1.7rem;box-shadow:0 4px 16px #182c4004}.section-label{display:block;color:var(--blue);font-size:.76rem;font-weight:750;letter-spacing:.1em;margin-bottom:.5rem}.lede{font-size:1.08rem}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;margin-top:1.6rem}.summary>div{border-top:3px solid var(--blue);padding:.8rem 1rem;background:var(--pale);border-radius:0 0 6px 6px}.summary b{display:block;margin-bottom:.4rem}.summary p{font-size:.9rem;margin:0}.callout{border-left:4px solid var(--blue);background:#edf5fc;padding:1rem 1.2rem;margin:1.4rem 0;border-radius:0 6px 6px 0}.callout.warn{border-color:var(--orange);background:#fff5e8}.callout p:first-child{margin-top:0}.callout p:last-child{margin-bottom:0}.small,figcaption{font-size:.85rem;color:var(--muted)}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:8px;margin:1rem 0}table{border-collapse:collapse;width:100%;font-size:.9rem;text-align:left}caption{text-align:left;padding:.8rem 1rem;background:#eef3f7;font-weight:700}th,td{padding:.8rem 1rem;border-bottom:1px solid var(--line);vertical-align:top}thead th{background:#eef3f7;white-space:nowrap;font-weight:650}tbody tr:last-child>*{border-bottom:0}tbody tr:hover{background:#f7fafc}td.num{text-align:center;font-family:var(--mono)}tr.total{background:#edf5fc;font-weight:700}.nowrap{white-space:nowrap}pre{background:#142c43;color:#e8f1f8;border-radius:8px;padding:1.2rem 1.4rem;overflow:auto;font-size:.86rem;line-height:1.8;tab-size:4}pre code{font-size:inherit;background:none;padding:0}.bit{font-family:var(--mono);white-space:nowrap;letter-spacing:.035em}.prefix{color:#a33812;font-weight:800}.payload{color:#174d80}.grid2{display:grid;grid-template-columns:1fr 1fr;gap:1.3rem}.grid2>div{min-width:0}.trace{display:flex;flex-wrap:wrap;gap:.55rem;margin:1rem 0}.byte{border:1px solid #bed0df;border-top:4px solid var(--blue);border-radius:7px;background:#f1f7fc;min-width:65px;padding:.45rem .65rem;text-align:center;font-family:var(--mono);line-height:1.5}.byte.cont{border-top-color:var(--green);background:#edf7f3}.byte.bad{border-top-color:var(--red);background:#fff0f2}.byte.skip{opacity:.48}.byte.selected{outline:3px solid var(--ink);outline-offset:2px}.byte b{display:block;font-size:1.1rem}.byte small{display:block;font-size:.65rem;font-family:system-ui,sans-serif}.legend{font-size:.85rem;color:var(--muted)}.widget{border:1px solid #b6cbdc;background:#f8fbfe;border-radius:9px;padding:1.3rem;margin:1.4rem 0}.widget h3{margin-top:0}button,input,textarea,select{font:inherit}textarea,input[type=text]{width:100%;border:1px solid #8da6bb;background:white;border-radius:6px;padding:.65rem .8rem;color:var(--ink)}textarea{resize:vertical;min-height:4.6rem;font-family:var(--mono);font-size:.9rem}label{display:block;font-size:.9rem;font-weight:600;margin:.5rem 0}button,select{border:1px solid #9cb1c1;background:white;color:var(--ink);border-radius:5px;padding:.4rem .65rem}button{cursor:pointer;font-size:.86rem}button:hover{background:#e5eff7}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #c3650d;outline-offset:3px}.controls{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem}.controls label{margin:0}input[type=range]{flex:1;min-width:130px;accent-color:var(--blue)}.status{background:white;border:1px solid var(--line);border-radius:6px;padding:.85rem 1rem;margin-top:1rem;overflow-wrap:anywhere}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:.65rem;margin:1rem 0}.stats>div{background:white;border:1px solid var(--line);border-radius:6px;padding:.8rem;text-align:center}.stats b{display:block;font-family:var(--mono);font-size:1.65rem;color:var(--blue)}.stats span{display:block;font-size:.75rem}.tokens{display:flex;flex-wrap:wrap;gap:.4rem;margin:.6rem 0}.token{border:1px solid #c1d3e1;border-radius:5px;padding:.2rem .6rem;background:#fff;font-family:var(--mono);white-space:pre-wrap}.decision li{margin:.65rem 0}.decision strong{color:#104d80}details{border-top:1px solid var(--line);margin:1.2rem 0;padding-top:1rem}summary{cursor:pointer;font-weight:650}footer{max-width:1136px;margin:auto;padding:0 2rem 3rem;color:var(--muted);font-size:.85rem}.refs li{margin:.4rem 0}.output{color:#a8dfd1}.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:760px){main{padding:1.2rem .75rem 2rem}.hero{padding:2.5rem 1.3rem}.section{padding:1.5rem 1.1rem;border-radius:10px}.summary,.grid2{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.navinner{padding:.7rem 1rem;gap:1.1rem}h2{font-size:1.4rem}td,th{padding:.65rem .75rem}pre{padding:1rem;font-size:.8rem}footer{padding:0 1.2rem 2rem}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{.topnav,.widget{display:none}body{background:white;font-size:10pt}.hero{padding:1rem;color:#000}header{background:white}.hero p,.eyebrow{color:#333}main{padding:0;max-width:none}.section{box-shadow:none;border:0;padding:1rem 0;break-inside:auto}pre{background:#f1f4f6;color:#000;white-space:pre-wrap}a{color:#000}details>*{display:block}footer{padding:1rem 0}}
+</style>
+</head>
+<body>
+<header><div class="hero">
+<div class="eyebrow">Encoding notes / UTF-8 &amp; string length</div>
+<h1>UTF-8 の境界と<br>「文字数」の正体</h1>
+<p class="lede">区切り記号がなくても読める理由は、バイトの先頭ビットにあります。長さが言語ごとに違う理由は、数えている単位にあります。この二つを分けると、安全な切り出し方が見えてきます。</p>
+<span class="tag">ビットから理解</span><span class="tag">3 言語で実測</span><span class="tag">オフラインで操作可能</span>
+</div></header>
+<nav class="topnav" aria-label="目次"><div class="navinner"><a href="#overview">要点</a><a href="#bits">01 ビット構造</a><a href="#validity">02 妥当性</a><a href="#sync">03 再同期</a><a href="#length">04 長さの実測</a><a href="#slice">05 切り出し</a><a href="#decision">06 判断基準</a><a href="#reproduce">再現コード</a></div></nav>
+<main>
+<section class="section" id="overview">
+<span class="section-label">THE SHORT ANSWER</span><h2>「境界が分かる」と「1 文字を数える」は別の話です</h2>
+<p>Unicode は文字などに <strong>コードポイント</strong>（例：<code>U+3042</code>）を割り当てます。UTF-8 は、そのうちサロゲートを除いた<strong>Unicode スカラー値</strong>を、1〜4 バイトへ符号化する方式です。「あが 3 バイト」というのは UTF-8 での話であり、文字そのものの固定サイズではありません。</p>
+<div class="summary"><div><b>境界：ビットで識別</b><p>先頭バイトと継続バイトは別のパターンです。先頭バイトから必要な総バイト数も分かります。</p></div><div><b>再同期：復元ではない</b><p>壊れた部分を越えて、有効な符号列を探せます。ただし元の文字や元の境界を保証するものではありません。</p></div><div><b>長さ：単位を選択</b><p>バイト、UTF-16 コード単位、コードポイント、書記素クラスタは、それぞれ違う量です。</p></div></div>
+<div class="callout"><strong>このページでいう「文字境界」</strong><p>UTF-8 の説明では、1 スカラー値の符号列の境界を指します。画面上の「ひとまとまり」の境界（書記素クラスタ境界）とは区別します。</p></div>
+</section>
+<section class="section" id="bits">
+<span class="section-label">01 / BYTE PATTERNS</span><h2>バイト自身に「先頭か、続きか」が書かれています</h2>
+<p>UTF-8 は可変長ですが、区切りを別に挿入する必要はありません。先頭のビットパターンで、ASCII か、何バイトの符号列の先頭か、継続バイトかを区別できます。表の <code>x</code> はコードポイントの値を運ぶビットです。</p>
+<div class="table-wrap"><table><caption>UTF-8 の基本形（各まとまりが 1 バイト）</caption><thead><tr><th>総バイト数</th><th>ビットパターン</th><th>値を運ぶビット</th><th>コードポイント範囲</th></tr></thead><tbody>
+<tr><th>1</th><td class="bit"><span class="prefix">0</span>xxxxxxx</td><td>7</td><td><code>U+0000–U+007F</code></td></tr>
+<tr><th>2</th><td class="bit"><span class="prefix">110</span>xxxxx <span class="prefix">10</span>xxxxxx</td><td>5 + 6 = 11</td><td><code>U+0080–U+07FF</code></td></tr>
+<tr><th>3</th><td class="bit"><span class="prefix">1110</span>xxxx <span class="prefix">10</span>xxxxxx <span class="prefix">10</span>xxxxxx</td><td>4 + 6 + 6 = 16</td><td><code>U+0800–U+FFFF</code> ※サロゲートを除く</td></tr>
+<tr><th>4</th><td class="bit"><span class="prefix">11110</span>xxx <span class="prefix">10</span>xxxxxx <span class="prefix">10</span>xxxxxx <span class="prefix">10</span>xxxxxx</td><td>3 + 6 + 6 + 6 = 21</td><td><code>U+10000–U+10FFFF</code></td></tr>
+</tbody></table></div>
+<p><strong>継続バイトは必ず <code>10xxxxxx</code>（<code>80–BF</code>）です。</strong>一方、ASCII は <code>0xxxxxxx</code>、複数バイトの先頭は <code>11…</code> です。この集合が重ならないため、有効な UTF-8 の途中にある継続バイトを、別の文字の先頭と取り違えません。</p>
+<h3>実際にビットを組み立てます</h3>
+<pre><code>A   U+0041  → 0|1000001                           → 41
+あ  U+3042  → 1110|0011 10|000001 10|000010        → E3 81 82
+😀  U+1F600 → 11110|000 10|011111 10|011000 10|000000
+                                                  → F0 9F 98 80</code></pre>
+<p><code>|</code> は説明用の区切りで、実データにはありません。「あ」のデータ部分 <code>0011 000001 000010</code> を連結すると <code>0011 0000 0100 0010</code>、つまり <code>0x3042</code> になります。復号は、先頭の識別ビットを取り除いて値を組み直す処理です。</p>
+<figure style="margin:1.3rem 0"><div class="trace" aria-label="A あ 笑顔の UTF-8 バイト列"><div class="byte"><small>0 · ASCII</small><b>41</b></div><div class="byte"><small>1 · 3B 先頭</small><b>E3</b></div><div class="byte cont"><small>2 · 継続</small><b>81</b></div><div class="byte cont"><small>3 · 継続</small><b>82</b></div><div class="byte"><small>4 · 4B 先頭</small><b>F0</b></div><div class="byte cont"><small>5 · 継続</small><b>9F</b></div><div class="byte cont"><small>6 · 継続</small><b>98</b></div><div class="byte cont"><small>7 · 継続</small><b>80</b></div></div><figcaption>「Aあ😀」は 8 バイトです。添字は 0 起点です。41 を読んだら 1 バイト、E3 なら 3 バイト、F0 なら 4 バイトを消費して次へ進みます。</figcaption></figure>
+<div class="callout"><p>有効な UTF-8 を先頭から読むと、先頭バイトごとに長さが決まり、その符号列を消費した位置が次の境界になります。1 文字の符号列が、別の長い文字の符号列の接頭部になることもありません。これが、区切りなしでも一意に読める仕組みです。</p></div>
+<p class="small">ASCII 互換なので、ASCII の文字はそのまま 1 バイトです。たとえば ASCII の改行や「/」のバイトが、正しい複数バイト文字の途中に紛れることもありません。なお U+0000 は UTF-8 では 00 です。文字列の終端扱いになるかは言語や API の仕様であり、UTF-8 の規則ではありません。</p>
+</section>
+<section class="section" id="validity">
+<span class="section-label">02 / VALIDATION</span><h2>「10 で続く」だけでは、有効とは限りません</h2>
+<p>識別ビットは境界の手がかりですが、厳密なデコーダは<strong>最短形式・値の範囲・サロゲートの除外</strong>も検証します。以下は現代の UTF-8（RFC 3629）で許されるバイト範囲です。16 進数で表しています。</p>
+<div class="table-wrap"><table><thead><tr><th>先頭</th><th>2 バイト目</th><th>3 バイト目</th><th>4 バイト目</th><th>制約の意味</th></tr></thead><tbody>
+<tr><td><code>00–7F</code></td><td>—</td><td>—</td><td>—</td><td>ASCII</td></tr>
+<tr><td><code>C2–DF</code></td><td><code>80–BF</code></td><td>—</td><td>—</td><td>2 バイトの最短形式</td></tr>
+<tr><td><code>E0</code></td><td><code>A0–BF</code></td><td><code>80–BF</code></td><td>—</td><td>3 バイトでの過長形式を防ぐ</td></tr>
+<tr><td><code>E1–EC, EE–EF</code></td><td><code>80–BF</code></td><td><code>80–BF</code></td><td>—</td><td>通常の 3 バイト符号列</td></tr>
+<tr><td><code>ED</code></td><td><code>80–9F</code></td><td><code>80–BF</code></td><td>—</td><td><code>U+D800–U+DFFF</code> を除外</td></tr>
+<tr><td><code>F0</code></td><td><code>90–BF</code></td><td><code>80–BF</code></td><td><code>80–BF</code></td><td>4 バイトでの過長形式を防ぐ</td></tr>
+<tr><td><code>F1–F3</code></td><td><code>80–BF</code></td><td><code>80–BF</code></td><td><code>80–BF</code></td><td>通常の 4 バイト符号列</td></tr>
+<tr><td><code>F4</code></td><td><code>80–8F</code></td><td><code>80–BF</code></td><td><code>80–BF</code></td><td><code>U+10FFFF</code> 以下に制限</td></tr>
+</tbody></table></div>
+<ul><li><code>C0 AF</code>：<code>U+002F</code>（/）を 2 バイトにした過長形式です。正しくは <code>2F</code> の 1 バイトなので、拒否します。</li><li><code>ED A0 80</code>：サロゲート <code>U+D800</code> に相当し、UTF-8 では無効です。</li><li><code>F4 90 80 80</code>：<code>U+110000</code> に相当し、Unicode の上限を越えます。</li><li><code>80–BF</code> の単独出現、<code>C0・C1・F5–FF</code>、途中で終わった符号列も無効です。5〜6 バイト形式も認められません。</li></ul>
+<p>「Unicode に文字として割り当て済みか」は別問題です。未割り当てのスカラー値でも UTF-8 としては符号化できます。妥当な UTF-8 であることは、テキストの意味や安全性まで保証しません。</p>
+</section>
+<section class="section" id="sync">
+<span class="section-label">03 / SELF-SYNCHRONIZATION</span><h2>再同期できるのは、先頭と継続が混同されないからです</h2>
+<h3>壊れていないバイト列の途中から読む場合</h3>
+<p><code>Aあ😀</code> のバイト添字 2（<code>81</code>）から始めたとします。<code>81</code> と <code>82</code> は <code>10xxxxxx</code> なので継続バイトです。それらを通過すると添字 4 の <code>F0</code> に出会い、後続の <code>9F 98 80</code> も検証できるので、「😀」の先頭に同期できます。</p>
+<p>有効な UTF-8 の中なら、継続バイトは最大 3 個しか連続しません。そのため、途中から前方の境界を探すのに飛ばす継続バイトは最大 3 個です。末尾の符号列の途中にいて、その先に次の文字がない場合は、末尾に到達して終わります。<strong>この「最大 3」は、任意の破損列の長さを制限する話ではありません。</strong></p>
+<h3>破損している場合は、候補を検証してから採用します</h3>
+<pre><code>元の列    41  E3 81 82  F0 9F 98 80  42   → Aあ😀B
+破損後    41  E3 FF 82  F0 9F 98 80  42
+添字       0   1  2  3   4  5  6  7   8
+
+1: E3 は 3 バイト先頭の候補だが、次の FF が不正 → 不成立
+2: FF は先頭になれない                     → 不成立
+3: 82 は継続バイト                         → 先頭ではない
+4: F0 9F 98 80 は範囲制約を満たす           → 😀 に再同期</code></pre>
+<div class="callout warn"><strong>再同期 ≠ 誤り訂正</strong><p>この例では「あ」の情報が壊れています。元の値は一般には取り戻せません。さらに、破損によって別の有効な文字が生まれることもあります。たとえば <code>41</code> が <code>42</code> に変わっても UTF-8 としては有効です。UTF-8 はチェックサムでも、元の境界を保証する仕組みでもありません。</p></div>
+<p>従って「次の有効な先頭を見つける」とは、<strong>現在あるバイト列の中から、妥当な符号列を開始できる位置を探す</strong>ことです。破損前の文字の先頭であると証明することではありません。壊れていない後続部分に到達すれば、その部分の境界に同期できますが、有効な後続列がなければ見つかりません。</p>
+<div class="widget" id="byte-lab">
+<h3>実験 1：読み始める位置を変えてみます</h3>
+<p class="small">これは「各位置を 1 バイトずつ試して、最初の有効な符号列を探す」教材用の走査です。特定のデコーダのエラー置換処理を再現するものではありません。</p>
+<div class="controls"><label for="preset">例</label><select id="preset"><option value="valid">有効：Aあ😀</option><option value="damage">破損：81 → FF</option><option value="ascii">不正列の中に ASCII：E2 28 A1</option><option value="overlong">過長形式のあとに A：C0 AF 41</option><option value="surrogate">サロゲートのあとに A：ED A0 80 41</option><option value="range">範囲外のあとに A：F4 90 80 80 41</option><option value="truncated">途中で終了：F0 9F 98</option></select></div>
+<label for="hex-input">バイト列（空白区切りの 16 進数、最大 64 バイト）</label><textarea id="hex-input" rows="2" spellcheck="false">41 E3 81 82 F0 9F 98 80</textarea>
+<div class="controls"><label for="start-offset">開始添字</label><input id="start-offset" type="range" min="0" max="8" value="2"><output id="offset-value" for="start-offset">2</output></div>
+<div class="trace" id="byte-view" aria-label="入力バイトの分類"></div>
+<p class="legend">各札に「先頭・継続・不正」の分類を表示します。太い枠は走査開始位置です。「先頭」は候補であり、後続が有効という意味ではありません。</p>
+<div class="status" id="scan-result" role="status" aria-live="polite"></div>
+</div>
+<h3>エラー処理と、ストリーミングの注意点</h3>
+<ul><li><strong>厳密モード</strong>は最初の不正列でエラーにします。たとえば Python の <code>bytes.decode('utf-8')</code> と Rust の <code>std::str::from_utf8</code> です。</li><li><strong>置換モード</strong>は不正部分を <code>U+FFFD</code>（�）に置き換えて続行します。失われた文字数と � の個数は同じとは限りません。エラーをどうまとめるかは API・規則を確認します。</li><li><code>E2 28 A1</code> では、<code>E2</code> を見て機械的に 3 バイト全体を捨てると、有効な ASCII <code>28</code>（<code>(</code>）まで見落とします。実測した Python の置換結果は <code>�(�</code> です。</li><li>通信チャンクが <code>E3 81 | 82</code> のように分割されても、全体としては「あ」です。チャンク末尾の不足を直ちに破損とせず、状態を保持する増分デコーダを使います。最終チャンクでも不足する場合に、初めて未完の符号列として扱います。</li></ul>
+<pre><code>// ブラウザ / Node.js の TextDecoder：チャンク間で状態を保持します。
+const decoder = new TextDecoder('utf-8', { fatal: true });
+const a = decoder.decode(Uint8Array.of(0xE3, 0x81), { stream: true }); // ""
+const b = decoder.decode(Uint8Array.of(0x82), { stream: true });       // "あ"
+const end = decoder.decode(); // 最終確定。不足が残っていれば例外です。</code></pre>
+</section>
+<section class="section" id="length">
+<span class="section-label">04 / ONE STRING, FOUR UNITS</span><h2>同じ文字列でも、数えるものが違います</h2>
+<p>比較に使う文字列は <strong><code>Aあ😀é👩‍💻</code></strong> です。曖昧さを避けるため、ソースでは <code>e\u0301</code> と <code>👩\u200D💻</code> を明記します。<code>é</code> は e と結合アキュートアクセント、<code>👩‍💻</code> は女性・ZWJ（ゼロ幅接合子）・パソコンの組み合わせです。</p>
+<div class="table-wrap"><table><caption>各 API の「長さ」の単位</caption><thead><tr><th>API</th><th>単位</th><th>混在文字列の実測</th><th>理由</th></tr></thead><tbody>
+<tr><td>Python 3 <code>len(s)</code></td><td>Unicode コードポイント</td><td class="num">8</td><td>結合文字や ZWJ もそれぞれ 1 個です。</td></tr>
+<tr><td>Node.js <code>s.length</code></td><td>UTF-16 コード単位（16 ビット）</td><td class="num">11</td><td>😀・👩・💻 はサロゲートペアで各 2 単位です。</td></tr>
+<tr><td>Rust <code>s.len()</code></td><td>UTF-8 バイト</td><td class="num">22</td><td><code>str</code> / <code>String</code> の UTF-8 データ長です。</td></tr>
+<tr><td>Rust <code>s.chars().count()</code></td><td>Unicode スカラー値</td><td class="num">8</td><td><code>char</code> はスカラー値であり、書記素ではありません。</td></tr>
+<tr><td><code>Intl.Segmenter</code> の grapheme 分割</td><td>拡張書記素クラスタ</td><td class="num">5</td><td><code>A / あ / 😀 / é / 👩‍💻</code> の 5 まとまりです。</td></tr>
+</tbody></table></div>
+<p>Python の <code>str</code> は「UTF-8 のバイト配列」ではありません。<code>len(s)</code> は、内部の保存方式やメモリ使用量ではなくコードポイント数を返します。一方、<code>s.encode('utf-8')</code> の結果は <code>bytes</code> なので、その <code>len()</code> はバイト数です。</p>
+<p><strong>UTF-16 のコード単位とコードポイントを混同しないことが重要です。</strong>たとえば <code>😀 U+1F600</code> は UTF-16 で <code>D83D DE00</code> という 2 個のコード単位になります。それでもコードポイントは 1 個、UTF-8 では 4 バイトです。Node.js の <code>.length</code> は、メモリ消費バイト数ではありません。</p>
+<h3>部分文字列ごとの実測</h3>
+<p class="small">Python 3.15.2 / Node.js v26.7.0（Unicode 17.0、ICU 78.3）/ rustc 1.94.1 で実行しました。書記素数は Node.js の <code>Intl.Segmenter('ja', {granularity:'grapheme'})</code> による値です。</p>
+<div class="table-wrap"><table id="measurement-table"><caption>同じ値を渡したときの結果（「分解形」は NFC 正規化前）</caption><thead><tr><th>入力</th><th>コードポイント列</th><th>Python<br><code>len</code></th><th>Node.js<br><code>.length</code></th><th>Rust<br><code>.len()</code></th><th>Rust<br><code>.chars().count()</code></th><th>書記素<br>クラスタ</th></tr></thead><tbody>
+<tr><th>A<br><span class="small">ASCII</span></th><td><code>U+0041</code></td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td></tr>
+<tr><th>あ<br><span class="small">日本語</span></th><td><code>U+3042</code></td><td class="num">1</td><td class="num">1</td><td class="num">3</td><td class="num">1</td><td class="num">1</td></tr>
+<tr><th>😀<br><span class="small">絵文字</span></th><td><code>U+1F600</code></td><td class="num">1</td><td class="num">2</td><td class="num">4</td><td class="num">1</td><td class="num">1</td></tr>
+<tr><th>é<br><span class="small">分解形</span></th><td><code>U+0065 U+0301</code></td><td class="num">2</td><td class="num">2</td><td class="num">3</td><td class="num">2</td><td class="num">1</td></tr>
+<tr><th>é<br><span class="small">合成済み</span></th><td><code>U+00E9</code></td><td class="num">1</td><td class="num">1</td><td class="num">2</td><td class="num">1</td><td class="num">1</td></tr>
+<tr><th>👩‍💻<br><span class="small">ZWJ 絵文字</span></th><td><code>U+1F469 U+200D U+1F4BB</code></td><td class="num">3</td><td class="num">5</td><td class="num">11</td><td class="num">3</td><td class="num">1</td></tr>
+<tr><th>🇯🇵<br><span class="small">国旗</span></th><td><code>U+1F1EF U+1F1F5</code></td><td class="num">2</td><td class="num">4</td><td class="num">8</td><td class="num">2</td><td class="num">1</td></tr>
+<tr><th>❤️<br><span class="small">VS16</span></th><td><code>U+2764 U+FE0F</code></td><td class="num">2</td><td class="num">2</td><td class="num">6</td><td class="num">2</td><td class="num">1</td></tr>
+<tr class="total"><th>Aあ😀é👩‍💻<br><span class="small">混在</span></th><td><code>U+0041 U+3042 U+1F600 U+0065 U+0301 U+1F469 U+200D U+1F4BB</code></td><td class="num">8</td><td class="num">11</td><td class="num">22</td><td class="num">8</td><td class="num">5</td></tr>
+</tbody></table></div>
+<p>混在文字列の内訳は、UTF-8 が <code>1 + 3 + 4 + 1 + 2 + 4 + 3 + 4 = 22</code> バイト、UTF-16 が <code>1 + 1 + 2 + 1 + 1 + 2 + 1 + 2 = 11</code> コード単位です。8 個のコードポイントが 5 個の書記素クラスタにまとまります。</p>
+<div class="callout"><strong>「見た目で 1 文字」に近い単位は、書記素クラスタです</strong><p>ただし、書記素クラスタは描画される字形（グリフ）や表示幅と同義ではありません。合字、フォント、絵文字の対応状況で描画は変わります。端末のセル幅も別の尺度です。Unicode の分割規則の版によって、新しい組み合わせの扱いが変わる場合もあります。</p></div>
+<h3>正規化すると、同じ見た目でも数値が変わります</h3>
+<p><code>e + U+0301</code> は 2 コードポイント・UTF-8 で 3 バイト、合成済みの <code>é U+00E9</code> は 1 コードポイント・2 バイトです。どちらもこの例では 1 書記素です。NFC 正規化で前者を後者へ合成できますが、<strong>正規化は「すべての見た目の 1 文字を 1 コードポイントにする」処理ではありません。</strong>ZWJ 絵文字などは複数のままです。保存・比較・検索に必要な正規化方針を先に決め、正規化前の添字を後の文字列へ流用しないでください。</p>
+<div class="widget" id="length-lab">
+<h3>実験 2：数える単位を切り替えます</h3>
+<label for="text-input">測定する文字列（手入力は最大 512 UTF-16 コード単位）</label><input type="text" id="text-input" value="Aあ😀é👩‍💻" maxlength="512" spellcheck="false">
+<div class="controls" style="margin-top:.6rem"><button type="button" id="reset-text">混在例に戻す</button><button type="button" id="nfc-text">NFC に正規化</button><button type="button" id="nfd-text">NFD に正規化</button></div>
+<div class="stats"><div><b id="n-byte">22</b><span>UTF-8 バイト</span></div><div><b id="n-unit">11</b><span>UTF-16 コード単位</span></div><div><b id="n-point">8</b><span>コードポイント</span></div><div><b id="n-grapheme">5</b><span>書記素クラスタ</span></div></div>
+<p class="small">書記素クラスタごとの分割</p><div class="tokens" id="grapheme-view"></div>
+<p class="small">コードポイント列</p><div class="status" id="point-view"></div>
+<p class="small">UTF-8 の 16 進バイト列</p><div class="status" id="utf8-view"></div>
+<p class="small" id="length-note">この欄はブラウザ内の JavaScript で計算します。上の表は実際の 3 言語での計測結果です。ブラウザの書記素分割結果は、そのブラウザの Unicode 対応に依存します。</p>
+</div>
+<details><summary>Python のコードポイントと Rust のスカラー値は常に同じですか？</summary><p>有効な UTF-8 から得た文字列なら、この比較では一致します。ただし Python の <code>str</code> は孤立サロゲート（例：<code>"\ud800"</code>）も格納でき、<code>len()</code> はそれを 1 と数えます。通常の UTF-8 エンコードではエラーです。JavaScript の文字列も孤立サロゲートを持てますが、<code>TextEncoder</code> はそれを U+FFFD に置き換えます。Rust の <code>str</code> は有効な UTF-8 を保証し、<code>char</code> はサロゲートを持ちません。API 境界で、妥当な Unicode テキストかどうかも確認する必要があります。</p></details>
+</section>
+<section class="section" id="slice">
+<span class="section-label">05 / SLICING WITHOUT DAMAGE</span><h2>長さだけでなく、添字の単位も合わせます</h2>
+<p>混在例の UTF-8 におけるスカラー値の境界は <code>0, 1, 4, 8, 9, 11, 15, 18, 22</code> です。書記素クラスタの境界は、そのうち <code>0, 1, 4, 8, 11, 22</code> だけです。<strong>UTF-8 として壊れない切り方でも、結合文字や ZWJ のまとまりは切れます。</strong>以下の範囲指定は終点を含みません。</p>
+<div class="table-wrap"><table><thead><tr><th>操作</th><th>結果・問題（実測）</th><th>避けるべき誤解</th></tr></thead><tbody>
+<tr><td>Python <code>s[2:3]</code></td><td><code>😀</code></td><td>ここでの添字はバイトではありません。</td></tr>
+<tr><td>Python <code>s[3:4]</code></td><td><code>e</code>（アクセントなし）</td><td>コードポイント単位なので書記素を分断します。</td></tr>
+<tr><td>Node.js <code>s.slice(2, 3)</code></td><td>孤立した上位サロゲート <code>\ud83d</code></td><td>😀 の半分です。表示が � になることもありますが、文字列中の値は U+FFFD と同じではありません。</td></tr>
+<tr><td>Node.js <code>s.slice(2, 4)</code></td><td><code>😀</code></td><td>この位置では 2 コード単位を使います。</td></tr>
+<tr><td>Rust <code>s.get(1..4)</code></td><td><code>Some("あ")</code></td><td>範囲添字は UTF-8 のバイトです。</td></tr>
+<tr><td>Rust <code>s.get(1..3)</code></td><td><code>None</code></td><td>終点が「あ」の途中です。<code>&amp;s[1..3]</code> なら panic します。</td></tr>
+<tr><td>Rust <code>s.chars().skip(3).take(1)</code></td><td><code>e</code> を取得</td><td>スカラー値単位でも書記素は分断します。</td></tr>
+</tbody></table></div>
+<h3>目的 1：コードポイント単位に切り出す場合</h3>
+<div class="grid2"><div><pre><code># Python 3：str はコードポイント単位です。
+s = "Aあ😀e\u0301👩\u200d💻"
+print(s[2:3])  # 😀
+print(len(s.encode('utf-8')))  # 22 バイト
+
+# bytes にしてから切ると単位が変わります。
+b = s.encode('utf-8')
+# b[1:3].decode('utf-8') はエラーです。
+# E3 81 だけでは「あ」が完成しません。</code></pre></div><div><pre><code>// Node.js：反復はコードポイント単位です。
+const s = 'Aあ😀e\u0301👩\u200d💻';
+const points = Array.from(s); // または [...s]
+console.log(points.slice(2, 3).join('')); // 😀
+console.log(points.length); // 8
+console.log(Buffer.byteLength(s, 'utf8')); // 22
+
+// ただし e + 結合文字、ZWJ の並びは
+// 複数要素のままです。書記素分割ではありません。</code></pre></div></div>
+<pre><code>// Rust：UTF-8 バイト範囲なら get で安全に検査できます。
+let s = "Aあ😀e\u{301}👩\u{200d}💻";
+assert_eq!(s.get(1..4), Some("あ"));
+assert_eq!(s.get(1..3), None); // 境界違反でも panic しません。
+let face: String = s.chars().skip(2).take(1).collect();
+assert_eq!(face, "😀");
+// chars() の反復は先頭から走査します。任意の n 番目へ O(1) で飛べません。</code></pre>
+<h3>目的 2：ユーザーに見せる文字を途中で切らない場合</h3>
+<p>書記素クラスタで分割してから切ります。ブラウザと Node.js では <code>Intl.Segmenter</code> を使えます。以下の例は外部ライブラリ不要です。</p>
+<pre><code>const s = 'Aあ😀e\u0301👩\u200d💻';
+const segmenter = new Intl.Segmenter('ja', { granularity: 'grapheme' });
+const parts = Array.from(segmenter.segment(s), item =&gt; item.segment);
+console.log(parts); // [ 'A', 'あ', '😀', 'é', '👩‍💻' ]
+console.log(parts.slice(0, 4).join('')); // Aあ😀é
+
+// segment(s) の各 item.index は、元の s 上の UTF-16 添字です。
+// Rust のバイト添字などへ、そのまま渡さないでください。</code></pre>
+<p>Python の標準 <code>len()</code> や単純なスライスだけでは書記素分割になりません。Rust の標準ライブラリにも書記素分割はありません。必要なら Unicode の書記素分割規則（UAX #29）に対応した実装を選びます。例として Python の外部 <code>regex</code> パッケージの <code>\X</code>、Rust の <code>unicode-segmentation</code> クレートがあります。<strong>この HTML はそれらには依存しません。</strong></p>
+<h3>目的 3：UTF-8 のバイト上限に収める場合</h3>
+<p>「最大 12 バイト」などの保存・転送制限では、長さはバイトで確認します。ただし切り出しは適切な境界で行います。次の例は<strong>先頭から書記素単位で採用し、次の書記素が入らなければ終了する</strong>方針です。</p>
+<pre><code>// ブラウザ / Node.js：妥当な Unicode テキストを入力とします。
+function prefixWithinUtf8Bytes(text, maxBytes) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes &lt; 0) {
+    throw new RangeError('maxBytes must be a nonnegative safe integer');
+  }
+  const enc = new TextEncoder();
+  const seg = new Intl.Segmenter('ja', { granularity: 'grapheme' });
+  let used = 0;
+  const kept = [];
+  for (const { segment } of seg.segment(text)) {
+    const size = enc.encode(segment).length;
+    if (used + size &gt; maxBytes) break;
+    kept.push(segment);
+    used += size;
+  }
+  return kept.join('');
+}
+console.log(prefixWithinUtf8Bytes('Aあ😀e\u0301👩\u200d💻', 12));
+// Aあ😀é（11 バイト）。次の 👩‍💻 は 11 バイトなので入りません。</code></pre>
+<div class="callout warn"><p>省略記号を付ける場合は、その記号のバイト数も先に予算から引きます。JSON 化、エスケープ、URL エンコードなどの後ではサイズが変わるため、プロトコルが制限する<strong>最終表現の単位</strong>も確認してください。</p></div>
+</section>
+<section class="section" id="decision">
+<span class="section-label">06 / A PRACTICAL CHECKLIST</span><h2>先に「何を守るか」を決めると迷いません</h2>
+<ol class="decision"><li><strong>保存容量・通信サイズを守る：</strong>符号化後のバイト数を測ります。Python は <code>len(s.encode('utf-8'))</code>、Node.js は <code>Buffer.byteLength(s, 'utf8')</code>、Rust は <code>s.len()</code> です。</li>
+<li><strong>Unicode の値を走査する：</strong>Python の反復、JavaScript の <code>for…of</code> / <code>Array.from</code>、Rust の <code>chars()</code> を使います。結合文字や ZWJ が別要素になることを受け入れる用途向けです。</li>
+<li><strong>表示用の文字数制限や省略を行う：</strong>書記素クラスタで数え、同じ単位で切ります。端末幅やピクセル幅を守りたい場合は、さらに別の計測が必要です。</li>
+<li><strong>別 API の添字を受け渡す：</strong>「UTF-8 バイト添字」「UTF-16 添字」「コードポイント番号」などを明示します。範囲の終点が含まれるかも確認します。</li>
+<li><strong>不正な入力を受け取る：</strong>原則は厳密に検証し、拒否・置換・記録の方針を明確にします。複数の処理系で別々の解釈をさせないでください。</li>
+<li><strong>再同期を利用する：</strong>妥当な符号列の候補を検証します。復元や改ざん検出が必要なら、UTF-8 とは別にチェックサム、認証、冗長化などを設計します。</li></ol>
+<p class="small">長さ計算のコストも単位で変わります。ここで測った Python の <code>len</code>、JavaScript の <code>.length</code>、Rust の <code>.len()</code> は通常、保持済みの長さを参照できます。一方、<code>chars().count()</code> や書記素分割には走査が必要です。UTF-8 が自己同期できても、「n 番目の文字」の添字が掛け算で求まるわけではありません。</p>
+</section>
+<section class="section" id="reproduce">
+<span class="section-label">APPENDIX / REPRODUCIBLE MEASUREMENTS</span><h2>実測を再現するコード</h2>
+<p>以下の 3 ファイルをそれぞれ保存して実行すると、上の表の数値を確認できます。すべて同じ入力を使います。Python 実行時には、Windows の文字化けを避けるため <code>PYTHONUTF8=1</code> を指定します。</p>
+<pre><code># PowerShell（Python の実行前に設定）
+$env:PYTHONUTF8 = '1'
+python measure.py
+node measure.mjs
+rustc measure.rs -o measure.exe
+.\measure.exe
+
+# Bash 系のシェルでの Python 実行例
+PYTHONUTF8=1 python measure.py</code></pre>
+<details><summary>Python：measure.py</summary><pre><code>samples = [
+    ("ASCII", "A"), ("日本語", "あ"), ("絵文字", "😀"),
+    ("分解形", "e\u0301"), ("合成済み", "\u00e9"),
+    ("ZWJ 絵文字", "👩\u200d💻"), ("国旗", "🇯🇵"),
+    ("VS16", "❤\ufe0f"), ("混在", "Aあ😀e\u0301👩\u200d💻"),
+]
+for name, s in samples:
+    print(name, len(s), len(s.encode('utf-8')),
+          s.encode('utf-8').hex(' ').upper(), sep='\t')
+
+bad = bytes.fromhex('41 E3 FF 82 F0 9F 98 80 42')
+print(bad.decode('utf-8', errors='replace')) # A���😀B
+try:
+    bad.decode('utf-8')
+except UnicodeDecodeError as e:
+    print(e.start, e.end, e.reason) # 1 2 invalid continuation byte</code></pre></details>
+<details><summary>Node.js：measure.mjs</summary><pre><code>const samples = [
+  ['ASCII', 'A'], ['日本語', 'あ'], ['絵文字', '😀'],
+  ['分解形', 'e\u0301'], ['合成済み', '\u00e9'],
+  ['ZWJ 絵文字', '👩\u200d💻'], ['国旗', '🇯🇵'],
+  ['VS16', '❤\ufe0f'], ['混在', 'Aあ😀e\u0301👩\u200d💻'],
+];
+const seg = new Intl.Segmenter('ja', { granularity: 'grapheme' });
+for (const [name, s] of samples) {
+  console.log(name, s.length, [...s].length,
+              Buffer.byteLength(s, 'utf8'), [...seg.segment(s)].length);
+}
+const s = samples.at(-1)[1];
+console.log(JSON.stringify(s.slice(2, 3))); // "\ud83d"</code></pre></details>
+<details><summary>Rust：measure.rs</summary><pre><code>fn main() {
+    let samples = [
+        ("ASCII", "A"), ("日本語", "あ"), ("絵文字", "😀"),
+        ("分解形", "e\u{301}"), ("合成済み", "\u{e9}"),
+        ("ZWJ 絵文字", "👩\u{200d}💻"), ("国旗", "🇯🇵"),
+        ("VS16", "❤\u{fe0f}"), ("混在", "Aあ😀e\u{301}👩\u{200d}💻"),
+    ];
+    for (name, s) in samples {
+        println!("{name}\t{}\t{}", s.len(), s.chars().count());
+    }
+    let s = samples[8].1;
+    println!("{:?} {:?}", s.get(1..4), s.get(1..3));
+    // Some("あ") None
+}</code></pre></details>
+<details><summary>実測したバイト列と、エラー位置</summary>
+<pre><code>混在例の UTF-8（22 バイト）
+41 E3 81 82 F0 9F 98 80 65 CC 81 F0 9F 91 A9 E2 80 8D F0 9F 92 BB
+
+Python の strict デコード：start/end は不正部分のバイト範囲 [start, end)
+41 E3 FF 82 F0 9F 98 80 42 → start=1, end=2, invalid continuation byte
+C0 AF                      → start=0, end=1, invalid start byte
+ED A0 80                   → start=0, end=1, invalid continuation byte
+F4 90 80 80                → start=0, end=1, invalid continuation byte
+E2 28 A1                   → start=0, end=1, invalid continuation byte
+
+Python の errors='replace'
+41 E3 FF 82 F0 9F 98 80 42 → A���😀B
+E2 28 A1                   → �(�</code></pre><p class="small">エラー範囲は Python の当該バージョンでの報告です。元の破損文字の範囲・個数を示すものではありません。</p></details>
+<h3>仕様・API の参照先</h3>
+<p class="small">リンク先は補足資料です。本文・表・操作欄は、外部通信なしで利用できます。</p>
+<ul class="refs small"><li><a href="https://www.rfc-editor.org/rfc/rfc3629">RFC 3629 — UTF-8</a>：バイト範囲と有効性の制約</li><li><a href="https://www.unicode.org/versions/latest/core-spec/chapter-3/">Unicode Standard, Chapter 3</a>：Unicode スカラー値と符号化形式</li><li><a href="https://www.unicode.org/reports/tr29/">Unicode UAX #29</a>：拡張書記素クラスタの境界</li><li><a href="https://www.unicode.org/reports/tr15/">Unicode UAX #15</a>：正規化形式</li><li><a href="https://docs.python.org/3/library/stdtypes.html#text-sequence-type-str">Python：str</a> ／ <a href="https://developer.mozilla.org/ja/docs/Web/JavaScript/Reference/Global_Objects/String/length">JavaScript：String.length</a> ／ <a href="https://nodejs.org/api/buffer.html#static-method-bufferbytelengthstring-encoding">Node.js：Buffer.byteLength</a></li><li><a href="https://doc.rust-lang.org/std/primitive.str.html">Rust：str</a> ／ <a href="https://developer.mozilla.org/ja/docs/Web/JavaScript/Reference/Global_Objects/Intl/Segmenter">Intl.Segmenter</a> ／ <a href="https://encoding.spec.whatwg.org/#utf-8-decoder">WHATWG：UTF-8 decoder</a></li></ul>
+</section>
+</main>
+<footer>要点：UTF-8 の自己同期性はバイト構造の性質です。「文字数」や表示上のまとまりは、別の単位で考えます。<br>このファイルは CSS・JavaScript を内蔵しています。外部フォント・CDN・画像・ライブラリは使用していません。</footer>
+<noscript><p class="callout" style="margin:1rem">JavaScript が無効なため、実験欄は動作しません。解説・実測表・再現コードはそのまま読めます。</p></noscript>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const HEX = n => n.toString(16).toUpperCase().padStart(2, '0');
+const pointName = n => 'U+' + n.toString(16).toUpperCase().padStart(4, '0');
+const isCont = b => b >= 0x80 && b <= 0xBF;
+function byteKind(b) {
+  if (b <= 0x7F) return ['ASCII', ''];
+  if (isCont(b)) return ['継続', 'cont'];
+  if (b >= 0xC2 && b <= 0xDF) return ['2B 先頭', ''];
+  if (b >= 0xE0 && b <= 0xEF) return ['3B 先頭', ''];
+  if (b >= 0xF0 && b <= 0xF4) return ['4B 先頭', ''];
+  return ['不正', 'bad'];
+}
+// 1 位置から始まる 1 符号列のみを厳密に検証します。
+function checkAt(bytes, i) {
+  const b = bytes[i];
+  if (b <= 0x7F) return {ok:true, n:1, cp:b};
+  let n;
+  if (b >= 0xC2 && b <= 0xDF) n = 2;
+  else if (b >= 0xE0 && b <= 0xEF) n = 3;
+  else if (b >= 0xF0 && b <= 0xF4) n = 4;
+  else return {ok:false, why:isCont(b) ? '継続バイトなので先頭にはなれません' : '有効な先頭バイトではありません'};
+  // まず存在する後続バイトを検証し、不足と不正を区別します。
+  for (let j = 1; j < n; j++) {
+    if (i + j >= bytes.length) return {ok:false, why:n + ' バイト必要ですが末尾で不足しています'};
+    const c = bytes[i+j];
+    if (!isCont(c)) return {ok:false, why:'添字 ' + (i+j) + ' の ' + HEX(c) + ' が継続バイトではありません'};
+    if (j === 1 && ((b === 0xE0 && c < 0xA0) || (b === 0xF0 && c < 0x90))) return {ok:false, why:'最短形式の制約を満たしません（過長形式）'};
+    if (j === 1 && b === 0xED && c > 0x9F) return {ok:false, why:'サロゲート領域になり、UTF-8 では無効です'};
+    if (j === 1 && b === 0xF4 && c > 0x8F) return {ok:false, why:'U+10FFFF を越えるため無効です'};
+  }
+  let cp = b & (n === 2 ? 0x1F : n === 3 ? 0x0F : 0x07);
+  for (let j=1;j<n;j++) cp = (cp << 6) | (bytes[i+j] & 0x3F);
+  return {ok:true, n, cp};
+}
+function renderBytes() {
+  const source = $('hex-input').value.trim();
+  const parts = source ? source.split(/\s+/) : [];
+  const result = $('scan-result');
+  $('byte-view').replaceChildren();
+  if (parts.length > 64 || parts.some(x => !/^[0-9a-f]{2}$/i.test(x))) {
+    result.textContent = '入力形式を確認してください。各バイトを 2 桁の 16 進数で表し、空白で区切ります（最大 64 バイト）。';
+    return;
+  }
+  const bytes = parts.map(x => parseInt(x,16));
+  $('start-offset').max = bytes.length;
+  const start = Math.min(Number($('start-offset').value), bytes.length);
+  $('start-offset').value = start;
+  $('offset-value').value = start;
+  const fragment = document.createDocumentFragment();
+  for (let i=0;i<bytes.length;i++) {
+    const [label,cls] = byteKind(bytes[i]);
+    const el = document.createElement('div');
+    el.className = 'byte ' + cls + (i < start ? ' skip' : '') + (i === start ? ' selected' : '');
+    const small = document.createElement('small'); small.textContent = i + ' · ' + label;
+    const bold = document.createElement('b'); bold.textContent = HEX(bytes[i]);
+    el.append(small,bold); fragment.append(el);
+  }
+  $('byte-view').append(fragment);
+  result.replaceChildren();
+  if (start === bytes.length) { result.textContent = '開始位置は末尾です。次の符号列はありません。'; return; }
+  const list = document.createElement('ol');
+  let found = false;
+  for (let i=start;i<bytes.length;i++) {
+    const checked = checkAt(bytes,i);
+    const item = document.createElement('li');
+    if (checked.ok) {
+      item.textContent = '添字 ' + i + '：' + bytes.slice(i,i+checked.n).map(HEX).join(' ') + ' → ' + pointName(checked.cp) + '（' + JSON.stringify(String.fromCodePoint(checked.cp)) + '）。有効な ' + checked.n + ' バイトの符号列を発見しました。';
+      item.style.fontWeight = '700'; list.append(item); found = true; break;
+    }
+    item.textContent = '添字 ' + i + '：' + HEX(bytes[i]) + ' → ' + checked.why + '。';
+    list.append(item);
+  }
+  result.append(list);
+  const note = document.createElement('p'); note.className='small';
+  note.textContent = found ? 'ここで検証したのは 1 スカラー値の符号列だけです。その後の列全体の妥当性や、破損前の内容までは保証しません。' : 'この開始位置以降には、完全な有効符号列の先頭が見つかりませんでした。';
+  result.append(note);
+}
+const presets = {valid:['41 E3 81 82 F0 9F 98 80',2], damage:['41 E3 FF 82 F0 9F 98 80 42',1], ascii:['E2 28 A1',0], overlong:['C0 AF 41',0], surrogate:['ED A0 80 41',0], range:['F4 90 80 80 41',0], truncated:['F0 9F 98',0]};
+$('preset').addEventListener('change', () => {
+  const [text,start] = presets[$('preset').value];
+  $('hex-input').value = text; $('start-offset').max = text.split(' ').length; $('start-offset').value = start; renderBytes();
+});
+$('hex-input').addEventListener('input', renderBytes);
+$('start-offset').addEventListener('input', renderBytes);
+let segmenter = null;
+if (typeof Intl.Segmenter === 'function') segmenter = new Intl.Segmenter('ja', {granularity:'grapheme'});
+function hasLoneSurrogate(s) {
+  for (let i=0;i<s.length;i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 0xD800 && c <= 0xDBFF) {
+      const d = s.charCodeAt(i+1);
+      if (!(d >= 0xDC00 && d <= 0xDFFF)) return true;
+      i++;
+    } else if (c >= 0xDC00 && c <= 0xDFFF) return true;
+  }
+  return false;
+}
+function renderLength() {
+  const s = $('text-input').value;
+  const bytes = new TextEncoder().encode(s);
+  $('n-byte').textContent = bytes.length;
+  $('n-unit').textContent = s.length;
+  $('n-point').textContent = Array.from(s).length;
+  $('point-view').textContent = Array.from(s, c => pointName(c.codePointAt(0))).join(' · ') || '（空文字列）';
+  $('point-view').style.fontFamily = 'var(--mono)';
+  $('utf8-view').textContent = Array.from(bytes,HEX).join(' ') || '（0 バイト）';
+  $('utf8-view').style.fontFamily = 'var(--mono)';
+  $('grapheme-view').replaceChildren();
+  if (segmenter) {
+    const items = Array.from(segmenter.segment(s));
+    $('n-grapheme').textContent = items.length;
+    for (const item of items) {
+      const el = document.createElement('span'); el.className = 'token'; el.textContent = item.segment;
+      el.title = 'UTF-16 添字 ' + item.index; $('grapheme-view').append(el);
+    }
+    if (!items.length) $('grapheme-view').textContent = '（空文字列）';
+  } else {
+    $('n-grapheme').textContent = '—';
+    $('grapheme-view').textContent = 'このブラウザは Intl.Segmenter に対応していません。静的な実測表をご参照ください。';
+  }
+  $('length-note').textContent = hasLoneSurrogate(s) ? '注意：孤立サロゲートが含まれています。UTF-8 バイト列は TextEncoder により U+FFFD に置換した結果です。Python の標準 UTF-8 エンコードならエラーになり、Rust の str にはそのまま格納できません。' : 'この欄はブラウザ内の JavaScript で計算します。上の表は実際の 3 言語での計測結果です。ブラウザの書記素分割結果は、そのブラウザの Unicode 対応に依存します。';
+}
+$('text-input').addEventListener('input',renderLength);
+$('reset-text').addEventListener('click',()=>{$('text-input').value='Aあ😀e\u0301👩\u200d💻';renderLength();});
+$('nfc-text').addEventListener('click',()=>{$('text-input').value=$('text-input').value.normalize('NFC');renderLength();});
+$('nfd-text').addEventListener('click',()=>{$('text-input').value=$('text-input').value.normalize('NFD');renderLength();});
+renderBytes();
+renderLength();
+</script>
+</body>
+</html>

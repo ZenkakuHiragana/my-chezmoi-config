@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>SQLite のインデックスは中で何をしているのか — 効く・効かないを見分ける</title>
+<style>
+  body { font-family: "Yu Gothic UI", "Hiragino Sans", sans-serif; line-height: 1.8; max-width: 860px; margin: 2em auto; padding: 0 1.2em; color: #222; }
+  h1 { font-size: 1.6em; border-bottom: 3px solid #4a7; padding-bottom: .3em; }
+  h2 { margin-top: 2.2em; border-left: 6px solid #4a7; padding-left: .5em; }
+  h3 { margin-top: 1.6em; }
+  code, pre { font-family: Consolas, "BIZ UDGothic", monospace; }
+  code { background: #f1f3f1; padding: 0 .3em; border-radius: 3px; }
+  pre { background: #1e2420; color: #e6efe8; padding: .9em 1em; border-radius: 6px; overflow-x: auto; line-height: 1.5; }
+  pre .c { color: #8fa596; }
+  pre .ok { color: #8fe3a5; }
+  pre .ng { color: #ff9a8a; }
+  .answer { background: #eef8f0; border: 2px solid #4a7; border-radius: 8px; padding: .8em 1.2em; }
+  .note { background: #fff8e6; border-left: 4px solid #e0a800; padding: .5em 1em; margin: 1em 0; }
+  table { border-collapse: collapse; margin: 1em 0; width: 100%; }
+  th, td { border: 1px solid #ccc; padding: .35em .6em; vertical-align: top; }
+  th { background: #f1f3f1; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bad { color: #b3261e; font-weight: bold; }
+  .good { color: #1b7a3a; font-weight: bold; }
+  .tree { display: flex; gap: 1.5em; flex-wrap: wrap; margin: 1em 0; }
+  .tree > div { flex: 1 1 340px; border: 1px solid #bbb; border-radius: 8px; padding: .6em .9em; background: #fafafa; }
+  .tree h4 { margin: .2em 0 .5em; }
+  .row { font-family: Consolas, monospace; font-size: .9em; white-space: pre; }
+  .hl { background: #ffe58a; }
+  ol.steps li { margin-bottom: .5em; }
+  .toc { background: #f7f7f7; padding: .6em 1.2em; border-radius: 6px; }
+</style>
+</head>
+<body>
+
+<h1>SQLite のインデックスは中で何をしているのか<br><small>— 自分のクエリで効くかを見分け、効くインデックスを作る</small></h1>
+
+<div class="answer">
+<p><strong>この文書が答える問い:</strong> インデックスを作ると、なぜ検索が何千倍も速くなるのか。作ったのに効かないとき、中で何が起きているのか。</p>
+<p><strong>答え:</strong> インデックスとは、<strong>指定した列の値で並べ替えた、表とは別の B-tree</strong>（各行の値と rowid の組）です。
+並んでいるので、目的の値の位置へ数ページたどるだけで行き着けます（二分探索と同じ発想）。
+そのためインデックスが効くのは、<strong>検索条件が「その並び順の、ある区間」として言い表せるとき</strong>だけです。
+列に関数をかける、照合順序（大文字小文字の扱い）が違う、複合インデックスの先頭列を条件に使わない、などで条件が並び順と結びつかないと、SQLite は表を先頭から最後まで読みます（<code>SCAN</code>）。
+効いているかは <code>EXPLAIN QUERY PLAN</code> の出力が <code>SCAN</code> か <code>SEARCH … USING INDEX (…)</code> かで見分けられます。</p>
+</div>
+
+<div class="toc">
+<strong>目次</strong>
+<ol>
+<li><a href="#s1">実験: 同じクエリが 42 ms から 0.03 ms になる</a></li>
+<li><a href="#s2">中で何が起きているか: 表の B-tree とインデックスの B-tree</a></li>
+<li><a href="#s3">見分け方: EXPLAIN QUERY PLAN の読み方</a></li>
+<li><a href="#s4">効かない理由 1: 条件が並び順と結びつかない</a></li>
+<li><a href="#s5">効かない理由 2: 複合インデックスは左から順にしか使えない</a></li>
+<li><a href="#s6">効かない理由 3: 使われているのに遅い（ヒットが多すぎる）</a></li>
+<li><a href="#s7">効くインデックスの作り方</a></li>
+<li><a href="#s8">チェックリスト</a></li>
+<li><a href="#s9">実験条件</a></li>
+</ol>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s1">1. 実験: 同じクエリが 42 ms から 0.03 ms になる</h2>
+
+<p>この文書の数字はすべて、次の表に 100 万行のランダムなデータを入れて実測したものです（条件は<a href="#s9">最後</a>に記載）。</p>
+
+<pre>CREATE TABLE orders(
+  id          INTEGER PRIMARY KEY,   <span class="c">-- rowid そのもの</span>
+  customer_id INTEGER,               <span class="c">-- 1〜50000</span>
+  status      TEXT,                  <span class="c">-- 'paid','shipped','cancelled','pending' の 4 種</span>
+  created_at  TEXT,                  <span class="c">-- '2024-03-05' のような文字列</span>
+  amount      INTEGER,
+  email       TEXT                   <span class="c">-- 'User42@Example.com' のような文字列</span>
+);</pre>
+
+<p>ある顧客の注文 19 件を取り出すクエリを、インデックスの有無で比べます。</p>
+
+<pre>SELECT * FROM orders WHERE customer_id = 4242;
+
+<span class="c">-- インデックスなし</span>
+QUERY PLAN: <span class="ng">SCAN orders</span>                                         <span class="ng">41.88 ms</span>
+
+CREATE INDEX idx_cust ON orders(customer_id);
+
+<span class="c">-- インデックスあり</span>
+QUERY PLAN: <span class="ok">SEARCH orders USING INDEX idx_cust (customer_id=?)</span>   <span class="ok">0.03 ms</span></pre>
+
+<p>約 1400 倍です。ところが、同じインデックスがあっても次のように書くと元に戻ります。</p>
+
+<pre>SELECT * FROM orders WHERE customer_id + 0 = 4242;
+QUERY PLAN: <span class="ng">SCAN orders</span>                                         <span class="ng">47.82 ms</span></pre>
+
+<p>意味は同じなのに、なぜ使われないのか。それを理解するには、インデックスが実際にどういうデータなのかを見る必要があります。</p>
+
+<!-- ============================================================ -->
+<h2 id="s2">2. 中で何が起きているか: 表の B-tree とインデックスの B-tree</h2>
+
+<h3>表そのものも「rowid 順に並んだ木」</h3>
+<p>SQLite の表は、<strong>rowid（ここでは <code>id</code>）の順に行を並べた B-tree</strong> としてファイルに格納されています。
+B-tree はページ（既定で 4096 バイト）を節とする木で、末端のページに行の中身が rowid 順に詰まっており、上の段のページには「この先には rowid がいくつからいくつの行がある」という道しるべが入っています。</p>
+
+<p>実験の表では、100 万行が <strong>13,715 ページ・3 段</strong>の木になっていました（<code>dbstat</code> 仮想表で計測）。
+だから <code>WHERE id = 4242</code> なら、根→中間→末端の 3 ページを読むだけで行に着きます（実測 0.01 ms、プランは <code>SEARCH orders USING INTEGER PRIMARY KEY (rowid=?)</code>）。</p>
+
+<p>しかし <code>customer_id</code> は rowid と無関係な順に散らばっています。この木の道しるべは rowid についてしか書かれていないので、<code>customer_id = 4242</code> の行がどこにあるかは分かりません。
+<strong>13,715 ページ全部を読んで 1 行ずつ確かめる</strong>しかない。これが <code>SCAN</code> で、42 ms かかった理由です。</p>
+
+<h3>インデックスは「別の列で並べ直したもう一本の木」</h3>
+<p><code>CREATE INDEX idx_cust ON orders(customer_id)</code> は、<strong>(customer_id, rowid) の組を customer_id の順に並べた B-tree</strong> を新しく作ります。表の中身は複製しません。各エントリには値と、その行の rowid だけが入ります。</p>
+
+<div class="tree">
+<div>
+<h4>表 orders の木（rowid 順）</h4>
+<div class="row">rowid | customer_id | status | ...
+    1 |       8961 | paid   | ...
+    2 |      29217 | shipped| ...
+    3 |       4242 | paid   | ...   <span class="hl">←</span>
+    4 |      17324 | pending| ...
+  ... |        ... | ...    |
+ 7790 |       4242 | ...    | ...   <span class="hl">←</span>
+  ... |        ... |        |</div>
+<p>customer_id はバラバラ。探すには全部見るしかない。</p>
+</div>
+<div>
+<h4>インデックス idx_cust の木（customer_id 順）</h4>
+<div class="row">customer_id | rowid
+       4241 | 51022
+       4241 | 88310
+<span class="hl">       4242 |     3</span>
+<span class="hl">       4242 |  7790</span>
+<span class="hl">       ...  |   ...   (計 19 件)</span>
+       4243 |  1204
+        ... |   ...</div>
+<p>4242 の行は<strong>ひとかたまりに並ぶ</strong>。最初の 1 件を木でたどれば、あとは隣を読むだけ。</p>
+</div>
+</div>
+
+<p>インデックスを使った検索は、次の 2 段階で進みます。</p>
+<ol class="steps">
+<li><strong>インデックスの木をたどる:</strong> 根から「4242 はこの先」という道しるべを追い、4242 の最初のエントリへ着く（実験では idx_cust も 3 段）。そこから 4243 が出てくるまで横に読んで、rowid を 19 個集める。</li>
+<li><strong>表の木を rowid で引く:</strong> <code>SELECT *</code> なので status や email も要る。集めた rowid ごとに、表の木を根から 3 段たどって行を取り出す。</li>
+</ol>
+<p>読むページは「3 + 数ページ + 19 × 3」程度。13,715 ページ全部読むのに比べて桁違いに少ない。これが速さの正体です。</p>
+
+<h3>ここから導かれる一つの原理</h3>
+<div class="answer">
+<p>インデックスが速いのは<strong>「並んでいるから、区間の端まで一気に飛べる」</strong>ことだけによります。したがって、</p>
+<p><strong>WHERE 条件（や ORDER BY）が、インデックスの並び順における連続した区間として表せるときだけ、インデックスは効く。</strong></p>
+</div>
+<p><code>customer_id + 0 = 4242</code> が効かなかったのはこのためです。インデックスに並んでいるのは <code>customer_id</code> の値であって <code>customer_id + 0</code> の値ではありません。人間には同じに見えても、SQLite のプランナ（実行計画を選ぶ部分）は「この式の値がこの並び順のどこに来るか」を推論しません。並び順と結びつかない条件なので、全部読むしかなくなります。</p>
+
+<p>以降の「効かない」事例は、すべてこの原理の言い換えです。</p>
+
+<!-- ============================================================ -->
+<h2 id="s3">3. 見分け方: EXPLAIN QUERY PLAN の読み方</h2>
+
+<p>クエリの先頭に <code>EXPLAIN QUERY PLAN</code> を付けると、実際には実行せずに、SQLite が選んだ方法を表示します。sqlite3 シェルでは <code>.eqp on</code> にすると毎回表示されます。</p>
+
+<pre>sqlite> EXPLAIN QUERY PLAN SELECT * FROM orders WHERE customer_id = 4242;
+QUERY PLAN
+`--SEARCH orders USING INDEX idx_cust (customer_id=?)</pre>
+
+<table>
+<tr><th>表示</th><th>意味</th><th>判断</th></tr>
+<tr><td><code>SCAN orders</code></td><td>表の木を全部読む</td><td class="bad">インデックス不使用。大きい表なら要注意</td></tr>
+<tr><td><code>SEARCH orders USING INDEX idx (a=? AND b&gt;?)</code></td><td>インデックスの木で区間に飛ぶ。<strong>括弧内が区間の絞り込みに使えた条件</strong></td><td class="good">使われている。ただし括弧内に自分の条件が全部あるか確認</td></tr>
+<tr><td><code>SEARCH … USING COVERING INDEX idx (…)</code></td><td>インデックスだけで必要な列が揃い、表の木を引かない（2 段階目が不要）</td><td class="good">最良</td></tr>
+<tr><td><code>SCAN orders USING COVERING INDEX idx</code></td><td>インデックスを先頭から全部読む（表より小さいので表を読むより安い）</td><td>区間には飛べていない。全件走査の一種</td></tr>
+<tr><td><code>SEARCH … USING INTEGER PRIMARY KEY (rowid=?)</code></td><td>表の木そのものを rowid で引く</td><td class="good">最速</td></tr>
+<tr><td><code>USE TEMP B-TREE FOR ORDER BY</code></td><td>取り出した行を並べ替えるために一時的な木を作る</td><td>並べ替えにインデックスを使えていない。件数が多いと重い</td></tr>
+<tr><td><code>MULTI-INDEX OR</code></td><td>OR の各枝をそれぞれ別のインデックスで引き、結果を合わせる</td><td class="good">OR でも使えている</td></tr>
+<tr><td><code>(ANY(status) AND created_at=?)</code></td><td>スキップスキャン。先頭列の値ごとに飛び直す（後述）</td><td>ANALYZE 済みのときだけ出る</td></tr>
+</table>
+
+<div class="note">
+<strong>括弧の中を必ず読む:</strong> <code>SEARCH</code> と出ていても、括弧の中に条件の一部しか入っていないことがあります。たとえば <a href="#s5">5 章</a>の <code>(status&gt;?)</code> は、<code>created_at</code> の条件が絞り込みに使われず、区間内の行を 1 行ずつ確かめていることを示しています。
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s4">4. 効かない理由 1: 条件が並び順と結びつかない</h2>
+
+<p>インデックスに並んでいるのは「列の生の値を、その列の照合順序で並べたもの」です。条件がこれと違う基準で書かれていると、区間として表せません。</p>
+
+<h3>4.1 列に関数や演算をかける</h3>
+<pre>CREATE INDEX idx_email ON orders(email);
+
+SELECT * FROM orders WHERE email = 'User42@Example.com';
+  <span class="ok">SEARCH orders USING INDEX idx_email (email=?)</span>      <span class="ok">0.04 ms</span>
+
+SELECT * FROM orders WHERE lower(email) = 'user42@example.com';
+  <span class="ng">SCAN orders</span>                                        <span class="ng">198.86 ms</span>  <span class="c">← 全行で lower() を計算するので素の SCAN より遅い</span></pre>
+
+<p><strong>直し方:</strong> 条件と同じ式で並べたインデックス（式インデックス）を作れば、その式の値が並んだ木ができます。</p>
+<pre>CREATE INDEX idx_lower ON orders(lower(email));
+SELECT * FROM orders WHERE lower(email) = 'user42@example.com';
+  <span class="ok">SEARCH orders USING INDEX idx_lower (&lt;expr&gt;=?)</span>     <span class="ok">0.04 ms</span></pre>
+<p>式はインデックス定義と<strong>同じ書き方</strong>でクエリに書く必要があります。または、列側を加工せず比較相手を加工する（<code>WHERE created_at &gt;= '2024-03-01' AND created_at &lt; '2024-04-01'</code> のように。<code>substr(created_at,1,7)='2024-03'</code> とは書かない）。</p>
+
+<h3>4.2 照合順序（大文字小文字の扱い）が違う</h3>
+<p>普通のインデックスは BINARY 照合、つまりバイト値の順に並びます。<code>'User42…'</code> と <code>'user42…'</code> は離れた場所にあります。大文字小文字を無視する比較では、探すべき場所が一つの区間になりません。</p>
+<pre>SELECT * FROM orders WHERE email = 'user42@example.com' COLLATE NOCASE;
+  <span class="ng">SCAN orders</span>                                        <span class="ng">60.51 ms</span></pre>
+
+<p><strong>LIKE もここに引っかかります。</strong> SQLite の <code>LIKE</code> は既定で ASCII の大文字小文字を区別しない比較なので、前方一致でも BINARY のインデックスは使えません。</p>
+<pre>SELECT * FROM orders WHERE email LIKE 'User42@%';       <span class="c">-- 前方一致なのに</span>
+  <span class="ng">SCAN orders</span>                                        <span class="ng">69.86 ms</span>
+
+SELECT * FROM orders WHERE email GLOB 'User42@*';       <span class="c">-- GLOB は大文字小文字を区別する</span>
+  <span class="ok">SEARCH orders USING INDEX idx_email (email&gt;? AND email&lt;?)</span>   <span class="ok">0.03 ms</span></pre>
+<p>GLOB の前方一致は「<code>'User42@'</code> 以上、<code>'User42A'</code> 未満」という区間に書き換えられて（括弧内の <code>email&gt;? AND email&lt;?</code>）、インデックスで引けています。</p>
+
+<p><strong>直し方:</strong> 比較と同じ照合順序でインデックスを作る。</p>
+<pre>CREATE INDEX idx_email_nc ON orders(email COLLATE NOCASE);
+
+SELECT * FROM orders WHERE email = 'user42@example.com' COLLATE NOCASE;
+  <span class="ok">SEARCH orders USING INDEX idx_email_nc (email=?)</span>            <span class="ok">0.06 ms</span>
+SELECT * FROM orders WHERE email LIKE 'user42@%';
+  <span class="ok">SEARCH orders USING INDEX idx_email_nc (email&gt;? AND email&lt;?)</span> <span class="ok">0.09 ms</span></pre>
+<p>ほかに、列の定義を <code>email TEXT COLLATE NOCASE</code> にする、<code>PRAGMA case_sensitive_like = ON</code> にして LIKE を大文字小文字区別にする、という手もあります。LIKE の最適化には列が TEXT 型であることなど細かい条件があるので、詳細は公式の <a href="https://www.sqlite.org/optoverview.html#the_like_optimization">The LIKE optimization</a> を参照してください。</p>
+
+<h3>4.3 中間一致・後方一致は原理的に無理</h3>
+<pre>SELECT * FROM orders WHERE email LIKE '%42@%';
+  <span class="ng">SCAN orders</span>                                        <span class="ng">103.46 ms</span></pre>
+<p>文字列の先頭で並んでいる木に、「途中に 42@ を含むもの」の区間はありません。頻繁に必要なら全文検索（FTS5）など別の仕組みを使います。</p>
+
+<h3>4.4 OR の片側にインデックスがない</h3>
+<pre>SELECT * FROM orders WHERE customer_id = 4242 OR email = 'User42@Example.com';
+  <span class="ok">MULTI-INDEX OR → idx_cust / idx_email</span>              <span class="ok">0.07 ms</span>
+
+SELECT * FROM orders WHERE customer_id = 4242 OR amount = 500;
+  <span class="ng">SCAN orders</span>                                        <span class="ng">59.24 ms</span></pre>
+<p>OR は「どちらかに合う行」なので、amount = 500 の行を拾うにはどのみち全部読むしかない。そうなると customer_id 側のインデックスを使う意味もなくなります。OR の<strong>すべての枝</strong>にインデックスが必要です。</p>
+
+<h3>補足: 型が違っても効く場合</h3>
+<pre>SELECT * FROM orders WHERE customer_id = '4242';         <span class="c">-- 文字列で比較</span>
+  <span class="ok">SEARCH orders USING INDEX idx_cust (customer_id=?)</span>  <span class="ok">0.04 ms</span></pre>
+<p>INTEGER 型として宣言した列との比較では、SQLite が比較相手の <code>'4242'</code> を先に整数に変換する（型アフィニティ）ので、インデックスは使われます。変換されるのは比較相手の側で、列の側ではないからです。「型が違うと絶対効かない」というのは、少なくとも SQLite のこの場合には当たりません。</p>
+
+<!-- ============================================================ -->
+<h2 id="s5">5. 効かない理由 2: 複合インデックスは左から順にしか使えない</h2>
+
+<p><code>CREATE INDEX idx_st_date ON orders(status, created_at)</code> は、<strong>まず status で並べ、status が同じものの中を created_at で並べた</strong>木です。電話帳が「姓 → 名」の順で並んでいるのと同じです。</p>
+
+<div class="tree">
+<div>
+<h4>idx_st_date の並び（抜粋）</h4>
+<div class="row">status    | created_at | rowid
+cancelled | 2024-01-01 | ...
+cancelled | 2024-03-05 | ...   <span class="hl">←①</span>
+cancelled | 2024-12-28 | ...
+paid      | 2024-01-01 | ...
+<span class="hl">paid      | 2024-03-05 | ...   ←①②</span>
+paid      | 2024-12-28 | ...
+pending   | 2024-03-05 | ...   <span class="hl">←①</span>
+shipped   | 2024-03-05 | ...   <span class="hl">←①</span></div>
+</div>
+<div>
+<h4>読み方</h4>
+<p>② <code>status='paid' AND created_at='2024-03-05'</code> は<strong>ひとかたまり</strong>。区間に飛べる。</p>
+<p>① <code>created_at='2024-03-05'</code> だけだと、該当行は status ごとに<strong>あちこちに散らばる</strong>。一つの区間にならない。</p>
+</div>
+</div>
+
+<p>実測でもそのとおりになります。</p>
+<table>
+<tr><th>WHERE</th><th>プラン</th><th class="num">時間</th></tr>
+<tr><td><code>status='paid' AND created_at='2024-03-05'</code></td><td><code>SEARCH … (status=? AND created_at=?)</code></td><td class="num good">1.09 ms</td></tr>
+<tr><td><code>status='paid' AND created_at BETWEEN '2024-03-01' AND '2024-03-07'</code></td><td><code>SEARCH … (status=? AND created_at&gt;? AND created_at&lt;?)</code></td><td class="num good">8.75 ms</td></tr>
+<tr><td><code>created_at='2024-03-05'</code>（右の列だけ）</td><td><code>SCAN orders</code></td><td class="num bad">63.24 ms</td></tr>
+<tr><td><code>status&gt;'p' AND created_at='2024-03-05'</code>（左の列が範囲）</td><td><code>SEARCH … (status&gt;?)</code> ← created_at が括弧にない</td><td class="num bad">56.79 ms</td></tr>
+</table>
+
+<p>最後の行が見落としやすい点です。<code>status &gt; 'p'</code> の区間は「paid, pending, shipped」の 3 つのかたまりにまたがり、その中で created_at は 1 月から 12 月まで 3 回繰り返します。<code>created_at='2024-03-05'</code> の行は区間内に散らばっているので、区間に飛んだあとは 1 行ずつ確かめるしかありません。</p>
+
+<div class="answer">
+<p><strong>複合インデックスの規則:</strong> 左の列から順に、<strong>等価条件（<code>=</code>, <code>IN</code>）が続く限り</strong>絞り込みに使える。<strong>範囲条件（<code>&lt;</code>, <code>&gt;</code>, <code>BETWEEN</code>, 前方一致）が出たらそこで終わり</strong>、それより右の列は区間を狭めるのに使えない。</p>
+<p>だから列の順序は「等価で絞る列 → 範囲で絞る列（1 つだけ）」にする。</p>
+</div>
+
+<h3>例外: スキップスキャン（ANALYZE 後のみ）</h3>
+<p>先頭列の種類が少ない（status は 4 種類）とき、SQLite は「status の値ごとに飛び直して、それぞれの中で created_at の区間を読む」ことができます。これをスキップスキャンと呼びます。ただし、プランナが「先頭列の種類が少ない」と知るには、<code>ANALYZE</code> で統計を取っておく必要があります。</p>
+<pre>SELECT count(*) FROM orders WHERE created_at = '2024-03-05';
+<span class="c">-- ANALYZE 前</span>
+  <span class="ng">SCAN orders USING COVERING INDEX idx_st_date</span>                           <span class="ng">56.34 ms</span>
+ANALYZE;
+<span class="c">-- ANALYZE 後</span>
+  <span class="ok">SEARCH orders USING COVERING INDEX idx_st_date (ANY(status) AND created_at=?)</span>  <span class="ok">0.19 ms</span></pre>
+<p>ANALYZE は <code>sqlite_stat1</code> 表に「idx_st_date は 100 万行、status 1 値あたり平均 25 万行、(status, created_at) 1 組あたり平均 745 行」のような統計（実際の中身は <code>'1000000 250000 745'</code>）を書き込みます。これに頼るより、created_at だけで検索することが多いなら created_at を先頭にしたインデックスを別に作るほうが確実です。</p>
+
+<!-- ============================================================ -->
+<h2 id="s6">6. 効かない理由 3: 使われているのに遅い（ヒットが多すぎる）</h2>
+
+<p><code>EXPLAIN QUERY PLAN</code> が <code>SEARCH</code> でも速くならないことがあります。原因は <a href="#s2">2 章</a>の 2 段階目、<strong>rowid ごとに表の木を根から引き直す</strong>コストです。</p>
+<p>SCAN は表のページを端から順に読むので、1 ページ読めば数十行がまとめて手に入ります。インデックス経由では、1 行ごとに表の木を 3 段たどり、行は表の中に散らばっているので次の行は別のページにあります。ヒットする行が少なければ問題ありませんが、表の大部分がヒットすると、<strong>同じページを何度も引き直す分だけ SCAN より遅くなります</strong>。</p>
+
+<p>customer_id の範囲検索で、ヒットする割合を変えて比べました（<code>NOT INDEXED</code> でインデックスを使わせない SCAN と比較）。</p>
+<table>
+<tr><th>ヒットする行の割合</th><th class="num">行数</th><th class="num">インデックス経由</th><th class="num">SCAN</th></tr>
+<tr><td>0.002%（<code>customer_id = 4242</code>）</td><td class="num">19</td><td class="num good">0.03 ms</td><td class="num">41.9 ms</td></tr>
+<tr><td>1%</td><td class="num">9,768</td><td class="num good">17.6 ms</td><td class="num">54.0 ms</td></tr>
+<tr><td>10%</td><td class="num">99,936</td><td class="num bad">200.0 ms</td><td class="num">154.0 ms</td></tr>
+<tr><td>30%</td><td class="num">300,128</td><td class="num bad">598.6 ms</td><td class="num">398.0 ms</td></tr>
+<tr><td>50%</td><td class="num">499,935</td><td class="num bad">1094.5 ms</td><td class="num">629.0 ms</td></tr>
+<tr><td>100%</td><td class="num">1,000,000</td><td class="num bad">2081.0 ms</td><td class="num">1176.4 ms</td></tr>
+</table>
+
+<p>この環境では、ヒットが 1% と 10% の間で損得が逆転しました。それでも<strong>プランナはすべての割合でインデックスを選びました</strong>（ANALYZE 後も同じ）。この SQLite の統計では、範囲条件でどれだけの行がヒットするかを見積もれないためです。値ごとの分布まで集める STAT4 という統計機能もありますが、コンパイル時に有効にしないと使えず、この実験に使ったビルドでは効いていませんでした。</p>
+
+<p>「4 種類しかない status」のような列に単独のインデックスを作るのも同じ理由で効果がありません。</p>
+<pre>SELECT * FROM orders WHERE status = 'paid';       <span class="c">-- 25 万行（25%）がヒット</span>
+  SEARCH orders USING INDEX idx_status (status=?)   389.42 ms
+SELECT * FROM orders NOT INDEXED WHERE status = 'paid';
+  SCAN orders                                       353.66 ms</pre>
+
+<p><strong>対処:</strong></p>
+<ul>
+<li>種類の少ない列だけのインデックスは作らない。ほかの列と組み合わせて、区間がひとかたまりに小さくなる複合インデックスにする（<a href="#s5">5 章</a>の <code>status='paid' AND created_at=…</code> は 1.09 ms）。</li>
+<li>大量にヒットすると分かっているクエリでは、<code>WHERE +status = 'paid'</code>（列の前に単項 <code>+</code>）や <code>FROM orders NOT INDEXED</code> でインデックスを使わせない。<code>+status</code> は <a href="#s4">4.1</a> と同じく「列を加工したので並び順と結びつかない」状態をわざと作る書き方です。</li>
+<li>次章のカバリングインデックスにして、2 段階目そのものをなくす。</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="s7">7. 効くインデックスの作り方</h2>
+
+<h3>7.1 手順: クエリからインデックスの列を決める</h3>
+<ol class="steps">
+<li><strong>WHERE の条件を分類する。</strong> 等価（<code>=</code>, <code>IN</code>, <code>IS</code>）、範囲（<code>&lt; &gt; BETWEEN</code>、前方一致）、それ以外（関数をかけた列、中間一致、インデックスのない列との OR）。「それ以外」は、書き直すか式インデックスを作らない限り絞り込みに使えません。</li>
+<li><strong>等価の列を左に並べる。</strong> 等価の列どうしの順序は絞り込みには影響しません。ほかのクエリと共有できる順にします。</li>
+<li><strong>その右に、範囲の列を 1 つ</strong>、または <strong>ORDER BY の列</strong>を置く（次節）。</li>
+<li><strong>必要なら SELECT する列を最後に足して</strong>カバリングにする（7.3 節）。</li>
+<li><strong><code>EXPLAIN QUERY PLAN</code> で確かめる。</strong> <code>SEARCH</code> になったか、括弧内に意図した条件が全部入っているか、<code>TEMP B-TREE</code> が消えたかを見る。</li>
+</ol>
+
+<h3>7.2 ORDER BY もインデックスの並び順で済ませる</h3>
+<p>インデックスは並んでいるので、「区間内をその順に読む」だけで並べ替えが済みます。区間内の並びが ORDER BY と一致しなければ、取り出したあとで並べ替える（<code>USE TEMP B-TREE FOR ORDER BY</code>）ことになります。</p>
+<pre>SELECT * FROM orders WHERE customer_id = ? ORDER BY amount;
+<span class="c">-- idx_cust(customer_id) だけ</span>
+  SEARCH orders USING INDEX idx_cust (customer_id=?)
+  <span class="ng">USE TEMP B-TREE FOR ORDER BY</span>
+<span class="c">-- CREATE INDEX idx_cust_amt ON orders(customer_id, amount) を追加</span>
+  <span class="ok">SEARCH orders USING INDEX idx_cust_amt (customer_id=?)</span>      <span class="c">← 並べ替えが消えた</span></pre>
+
+<p>この効果は <code>LIMIT</code> と組み合わせると特に大きくなります。並べ替え済みの区間を先頭から 10 件読んだ時点で終われるからです。</p>
+<pre>SELECT * FROM orders WHERE status = 'paid' ORDER BY created_at DESC LIMIT 10;
+  <span class="ok">SEARCH orders USING INDEX idx_st_date (status=?)</span>     <span class="ok">0.02 ms</span>
+  <span class="c">← 25 万行ヒットする条件なのに、区間の末尾から 10 件読むだけ（DESC は逆向きに読める）</span>
+
+SELECT id FROM orders ORDER BY created_at LIMIT 10;   <span class="c">-- created_at が先頭のインデックスはない</span>
+  SCAN orders USING COVERING INDEX idx_st_date
+  <span class="ng">USE TEMP B-TREE FOR ORDER BY</span>                        <span class="ng">76.18 ms</span>
+  <span class="c">← 全行を読んで並べ替えてから 10 件取る</span></pre>
+
+<h3>7.3 カバリングインデックス: 表を引かずに済ませる</h3>
+<p>SELECT・WHERE・ORDER BY に出てくる列がすべてインデックスに入っていれば、2 段階目（表の木を rowid で引く）が要りません。rowid はどのインデックスにも最初から入っているので、足す必要はありません。</p>
+<pre>SELECT customer_id, amount FROM orders WHERE customer_id BETWEEN 1000 AND 1100;   <span class="c">-- 2,132 行</span>
+<span class="c">-- idx_cust(customer_id): amount を取りに表を 2,132 回引く</span>
+  SEARCH orders USING INDEX idx_cust (customer_id&gt;? AND customer_id&lt;?)            2.57 ms
+<span class="c">-- idx_cust_amt(customer_id, amount): インデックスだけで完結</span>
+  <span class="ok">SEARCH orders USING COVERING INDEX idx_cust_amt (customer_id&gt;? AND customer_id&lt;?)</span>  <span class="ok">0.92 ms</span></pre>
+<p><code>SELECT *</code> をやめて必要な列だけ書くことは、カバリングにできる余地を作ることでもあります。</p>
+
+<h3>7.4 インデックスの代償</h3>
+<ul>
+<li><strong>容量:</strong> 実験では表が約 56 MB、idx_cust（整数 1 列）が約 11 MB、idx_status（短い文字列 1 列）が約 16 MB でした。</li>
+<li><strong>書き込み:</strong> INSERT・UPDATE・DELETE のたびに、関係するすべてのインデックスの木も更新されます（この文書では測っていません）。</li>
+<li><strong>重複:</strong> <code>(customer_id, amount)</code> があれば <code>(customer_id)</code> 単独の役目は前者で果たせます（左端の列だけでも使えるため）。使われていないインデックスは消してかまいません。</li>
+</ul>
+
+<h3>7.5 ANALYZE を実行しておく</h3>
+<p>インデックスが複数あってどれを使うか迷う場面や、スキップスキャンでは、<code>ANALYZE</code> による統計がプランナの判断材料になります。データの分布が大きく変わったら実行し直します。公式は、接続を閉じる前に <code>PRAGMA optimize</code> を実行することを勧めています。必要なときだけ ANALYZE を行うコマンドです。</p>
+
+<!-- ============================================================ -->
+<h2 id="s8">8. チェックリスト</h2>
+
+<p>遅いクエリを見つけたら、上から順に確かめます。</p>
+<table>
+<tr><th>#</th><th>確認すること</th><th>当てはまったら</th></tr>
+<tr><td>1</td><td><code>EXPLAIN QUERY PLAN</code> が <code>SCAN 表名</code> になっている</td><td>2〜6 を確認</td></tr>
+<tr><td>2</td><td>WHERE の列に関数・演算・<code>+</code> がかかっている</td><td>比較相手の側を加工するよう書き直す。無理なら式インデックス</td></tr>
+<tr><td>3</td><td><code>LIKE</code>、<code>COLLATE NOCASE</code> を使っている</td><td><code>COLLATE NOCASE</code> 付きのインデックス、または GLOB</td></tr>
+<tr><td>4</td><td>中間一致・後方一致の LIKE</td><td>インデックスでは不可能。FTS5 などを検討</td></tr>
+<tr><td>5</td><td>OR の枝の中にインデックスのない列がある</td><td>OR のすべての枝の列にインデックスを作る</td></tr>
+<tr><td>6</td><td>複合インデックスの<strong>先頭列</strong>が WHERE にない</td><td>列の順序を変えたインデックスを作る（または ANALYZE してスキップスキャンを狙う）</td></tr>
+<tr><td>7</td><td><code>SEARCH</code> だが、括弧内に条件の一部しかない</td><td>範囲条件の列が等価条件の列より左にある。順序を入れ替える</td></tr>
+<tr><td>8</td><td><code>SEARCH</code> だがヒットする行が表の 1 割を超える</td><td>より絞れる列と組み合わせる、カバリングにする、<code>+列</code> で SCAN させて比べる</td></tr>
+<tr><td>9</td><td><code>USE TEMP B-TREE FOR ORDER BY</code> がある</td><td>等価の列の右に ORDER BY の列を置いたインデックス</td></tr>
+<tr><td>10</td><td>表を引く分が多い（<code>COVERING</code> と出ない）</td><td>必要な列だけ SELECT し、それらをインデックスに含める</td></tr>
+</table>
+
+<!-- ============================================================ -->
+<h2 id="s9">9. 実験条件</h2>
+<ul>
+<li>SQLite 3.53.1（Python 標準の <code>sqlite3</code> モジュールに同梱のもの）、Windows、<strong>インメモリデータベース</strong>（<code>:memory:</code>）、ページサイズ 4096。</li>
+<li>orders 表 100 万行。customer_id は 1〜50000、status は 4 値、created_at は 2024 年の 1〜12 月 × 1〜28 日、email は <code>User{1〜50000}@Example.com</code>。いずれも一様乱数（seed 1）。</li>
+<li>時間は 3〜5 回実行した平均。結果の行をすべて取り出すまでを測っています。</li>
+<li>ファイル上のデータベースで、ページがキャッシュに乗っていない状態だと、ディスクの読み込みが加わります。絶対値は変わりますが、「SCAN は全ページ、SEARCH は数ページ＋ヒット行数ぶん」という読むページ数の関係は同じです。</li>
+<li>プランナの選択（特に 6 章で、ヒットが多くてもインデックスを選んだこと）は、SQLite のバージョンやコンパイル時の設定（STAT4 の有無）で変わり得ます。自分の環境では必ず <code>EXPLAIN QUERY PLAN</code> と実測で確かめてください。</li>
+</ul>
+
+<p>参考: <a href="https://www.sqlite.org/queryplanner.html">Query Planning</a>（インデックスの仕組みの公式解説） / <a href="https://www.sqlite.org/optoverview.html">The SQLite Query Optimizer Overview</a> / <a href="https://www.sqlite.org/eqp.html">EXPLAIN QUERY PLAN</a> / <a href="https://www.sqlite.org/lang_analyze.html">ANALYZE</a></p>
+
+</body>
+</html>
+

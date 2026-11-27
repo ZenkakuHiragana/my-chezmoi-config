@@ -1,0 +1,10 @@
+以下の手順スキル（SKILL.md と references/audit.md）を read で読み、手順に厳密に従って解説資料を作成せよ。
+スキル: .pi/work/explanation-r-and-d/skill/clear-explainer/SKILL.md
+作業場所: .pi/work/explanation-r-and-d/exp/h2-cache-c/
+最終成果物ファイル: .pi/work/explanation-r-and-d/exp/h2-cache-c/index.html
+ブラウザ描画確認コマンド: node dot_agents/exact_skills/mechanism-textbook/scripts/check-page.mjs <HTML> <画像保存先> --width 1280,390
+独立監査の起動コマンド例（異系統モデル・根拠の台帳は渡さないこと）: pi -p --no-session --no-extensions --no-mcp --no-skills --no-context-files --tools read,bash --model anthropic/claude-opus-5-5 --thinking high <<< "..."
+注意: 他の比較条件ディレクトリ（h2-cache-a 等）は絶対に読まないこと。独立監査用の一時ファイルは .pi/work/explanation-r-and-d/exp/h2-cache-c/ とは別の作業ディレクトリ（例: /tmp/audit-h2-c）にコピーした HTML だけを渡すこと。
+
+依頼原文:
+同じ要素数・同じ演算回数のはずなのに、2 次元配列の走査順（行優先 vs 列優先）やデータ配置（AoS vs SoA）、メモリのストライド幅を変えるだけで実行速度が何倍も変わるのはなぜか。CPU キャッシュラインの仕組みから理解し、性能が落ちるアクセスパターンを見分けて改善できる HTML 解説（単一ファイル）を、C 言語（`gcc -O2`）での実測や具体例を交えて作ってほしい。

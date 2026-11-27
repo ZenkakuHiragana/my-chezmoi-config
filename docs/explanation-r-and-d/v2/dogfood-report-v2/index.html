@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>正しく、しかも目で読んで分かる AI 解説はどう作るか ― clear-explainer v2 の仕組みと検証結果</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --ink: #1e293b;
+  --muted: #475569;
+  --line: #cbd5e1;
+  --surface: #f8fafc;
+  --truth-ink: #1d4ed8;
+  --truth-bg: #eff6ff;
+  --truth-line: #2563eb;
+  --visual-ink: #0f766e;
+  --visual-bg: #f0fdfa;
+  --visual-line: #0d9488;
+  --flow-ink: #6d28d9;
+  --flow-bg: #f5f3ff;
+  --flow-line: #7c3aed;
+  --warn-ink: #92400e;
+  --warn-bg: #fffbeb;
+  --warn-line: #d97706;
+  --bad-ink: #b91c1c;
+  --bad-bg: #fef2f2;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.8;
+  line-break: strict;
+}
+main { max-width: 46rem; margin: 0 auto; padding: 28px 20px 76px; }
+h1 { font-size: 1.62rem; line-height: 1.4; margin: 0 0 0.5em; color: #0f172a; }
+.lead-sub { font-size: 0.98rem; color: var(--muted); margin: 0 0 1.4em; max-width: 42em; }
+h2 {
+  font-size: 1.28rem;
+  line-height: 1.42;
+  margin: 2.6em 0 0.8em;
+  padding-top: 0.75em;
+  border-top: 2px solid var(--line);
+  color: #0f172a;
+}
+h3 { font-size: 1.08rem; line-height: 1.45; margin: 1.9em 0 0.55em; color: #0f172a; }
+p { margin: 0 0 1em; max-width: 42em; }
+ul, ol { margin: 0 0 1.1em; padding-left: 1.45em; max-width: 42em; }
+li { margin-bottom: 0.45em; }
+a { color: var(--truth-ink); }
+code {
+  font-family: "Cascadia Code", Consolas, Menlo, monospace;
+  font-size: 0.88em;
+  background: #f1f5f9;
+  color: #0f172a;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+figure {
+  margin: 1.5em 0 1.8em;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #ffffff;
+}
+figcaption {
+  margin-top: 0.7em;
+  font-size: 0.9rem;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+/* 表現横断の 3 ロール色トークン（色＋下線/枠で冗長符号化） */
+.r-truth {
+  color: var(--truth-ink);
+  background: var(--truth-bg);
+  border-bottom: 2px solid var(--truth-line);
+  padding: 0 4px;
+  border-radius: 3px;
+  font-weight: 700;
+}
+.r-visual {
+  color: var(--visual-ink);
+  background: var(--visual-bg);
+  border-bottom: 2px dotted var(--visual-line);
+  padding: 0 4px;
+  border-radius: 3px;
+  font-weight: 700;
+}
+.r-flow {
+  color: var(--flow-ink);
+  background: var(--flow-bg);
+  border-bottom: 3px double var(--flow-line);
+  padding: 0 4px;
+  border-radius: 3px;
+  font-weight: 700;
+}
+
+.layer-tag {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 10px;
+  margin-bottom: 0.5em;
+}
+.formula-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  margin: 1.1em 0 1.3em;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-weight: 700;
+  font-size: 0.96rem;
+}
+.callout {
+  border-left: 4px solid var(--visual-line);
+  background: var(--visual-bg);
+  padding: 12px 16px;
+  border-radius: 0 8px 8px 0;
+  margin: 1.2em 0 1.4em;
+  max-width: 42em;
+}
+.callout-warn {
+  border-left-color: var(--warn-line);
+  background: var(--warn-bg);
+}
+.exit-ramp {
+  margin: 1.6em 0 0.4em;
+  padding: 10px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 0.92rem;
+  color: var(--ink);
+  max-width: 42em;
+}
+.scroll-strip { overflow-x: auto; padding-bottom: 6px; margin: 1em 0 1.4em; }
+table { border-collapse: collapse; width: 100%; font-size: 0.88rem; line-height: 1.55; }
+th, td { border-bottom: 1px solid var(--line); padding: 8px 9px; text-align: left; vertical-align: top; }
+th { background: var(--surface); color: #0f172a; font-weight: 700; white-space: nowrap; }
+td.n, th.n { text-align: right; white-space: nowrap; }
+.ok { color: var(--visual-ink); font-weight: 700; }
+.warn-txt { color: var(--warn-ink); font-weight: 700; }
+.bad-txt { color: var(--bad-ink); font-weight: 700; }
+.nav-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 1.2em 0 1.5em; }
+.nav-btn {
+  display: inline-block;
+  text-decoration: none;
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  border: 1px solid var(--truth-line);
+  color: var(--truth-ink);
+  background: var(--truth-bg);
+}
+.nav-btn-primary {
+  background: var(--visual-ink);
+  border-color: var(--visual-ink);
+  color: #ffffff;
+}
+details {
+  margin: 1em 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+details summary { cursor: pointer; font-weight: 700; color: #0f172a; }
+</style>
+</head>
+<body>
+<main>
+
+<section data-layer="L0">
+  <span class="layer-tag">入口 ― まず結論と背景</span>
+  <h1>正しく、しかも目で読んで分かる AI 解説はどう作るか</h1>
+  <p class="lead-sub">改訂手順 <code>clear-explainer</code> v2 の仕組みと、開発に使っていない 2 題材・前版の課題を確かめる 1 題材での検証報告</p>
+
+  <p>AI に技術解説を書かせると、文章そのものは流暢なのに、二つのまったく別の壊れ方が起きます。一つは「書かれたコードや数値が実機と食い違う」という<strong>中身の誤り</strong>です。もう一つは「正しいはずなのに、冒頭から見慣れない専門用語と長い括弧が詰まっていたり、ビット列が途中で 2 行に折れていたりして目で追えない」という<strong>読みにくさの破綻</strong>です。</p>
+
+  <p>前の版である v1 は、実機での検証と別文脈による監査を組み合わせることで、中身の誤りを大きく減らしました。ところが実際に人が読んでみると、前版の調査報告そのものが冒頭から用語を詰め込みすぎて意味が通らず、手順を付けずに書かせた試作にあった分かりやすい色分け数式まで、前版 v1 の手順を当てた試作では白黒のコード表示へ戻ってしまいました。</p>
+
+  <p>そこで今回の v2 では、画像認識 AI にスクリーンショットを見せて「読みやすいか」を採点させる方法も、別系統の AI モデルを必須にする前提も捨てました。代わりに<strong>ブラウザの幾何計算による決定論的な配置検査</strong>と、<strong>同じモデル族のまま情報だけを隔離した二重監査</strong>を組み立てました。新しい 2 題材と前版の課題確認 1 題材で試したところ、v2 の手順で作った解説は、どの手法にも同じ基準で測った表示崩れがすべて 0 件になり、単一モデル族のまま中核の誤りも低く抑えられることを確認しました。一方で、作業時間の増加や、要約表での細かな条件抜けなど、正直に残った限界も見えています。</p>
+
+  <div class="nav-bar">
+    <a class="nav-btn nav-btn-primary" href="../comparison-v2.html">手法名を伏せた比較ページで試作を読み比べる</a>
+    <a class="nav-btn" href="#l1">まず仕組みを読む</a>
+    <a class="nav-btn" href="#l2">検証データを見る</a>
+    <a class="nav-btn" href="../../dogfood-report/index.html">前版 v1 の報告書と見比べる</a>
+  </div>
+</section>
+
+<section data-layer="L1" id="l1">
+  <span class="layer-tag">第 1 層 ― 仕組みの核（第 1 停止点）</span>
+  <h2>1. v1 の何が足りず、v2 は何を足したのか</h2>
+
+  <p>人間は解説文を目で読みます。視線を動かしながら、色や配置のまとまりを手がかりに「本文のどの語が、図や式のどこに対応するか」を瞬時に結び付けます。AI にはこの視覚上の負担がないため、正しさの検査だけを厳しくすると、監査で指摘された例外を括弧書きで本文へ継ぎ足し続け、正しいけれど読めない法律文へ劣化してしまいます。</p>
+
+  <p>v2 では、解説の品質を次の三つの役割へ明確に分け、本文・図・検査のすべてで同じ色と下線の対応を貫きます。</p>
+
+  <div class="formula-bar" data-formula="core-triad">
+    <span>v2 の品質設計 ＝</span>
+    <span class="r-truth" data-role="truth">事実検証（実機と一次資料）</span>
+    <span>＋</span>
+    <span class="r-visual" data-role="visual">視覚幾何（色対応とブラウザ計測）</span>
+    <span>＋</span>
+    <span class="r-flow" data-role="flow">読み筋と層（入口・停止点・構造修復）</span>
+  </div>
+
+  <ul>
+    <li><span class="r-truth" data-role="truth">事実検証</span>は v1 の強みをそのまま継ぎます。執筆前に予測を立てて実物へ衝突させ、推奨する書き換えの意味が変わらないかを境界入力の差分テストで確かめます。執筆後の監査では、作業台帳を渡さない別プロセスが独立に反証し、欠陥票だけを返します。</li>
+    <li><span class="r-visual" data-role="visual">視覚幾何</span>は今回の新機軸です。画像認識 AI は人間のように視線を動かして色のまとまりや行の流れを読んでいるわけではなく、判定の再現性や説得力に欠けます。そのため v2 ではスクリーンショットの画像採点を使いません。同じ概念が本文・式・図のうち 2 種類以上に現れるなら共通の役割色を割り当て、ビット列のように横の並びが意味を持つ部品には折返し禁止の契約を宣言します。完成後はヘッドレス Chrome で幅 1280 px・768 px・390 px の実際の配置座標、隠蔽された切り捨て、SVG の文字サイズ、コントラスト比を数値で検証します。</li>
+    <li><span class="r-flow" data-role="flow">読み筋と層</span>は、文章を壊さずに正確さと分かりやすさを両立させる仕組みです。冒頭 1 画面は読者が知る現象から始め、未定義の内部用語を色や数値カードで先出し強調しません。生ファイルパスや長い出典は本文から分けて末尾の参照欄へ逃がします。さらに全体を入口（L0）・仕組みの核（L1）・深掘りと境界（L2）・実践判断（L3）・参照欄（L4）の最大 5 層に分け、L0 と L1 だけを機械抽出した冷読者監査で冒頭の詰まりと理解の完結性を確かめます。</li>
+  </ul>
+
+  <figure>
+  <div class="scroll-strip" style="margin:0">
+<svg viewBox="0 0 560 500" role="img" aria-label="v2 が足した 3 つの仕組み（事実検証・視覚幾何・読み筋と層）と発見・修復分離の流れ" font-family="'Hiragino Sans','Noto Sans JP','Yu Gothic UI','Meiryo',sans-serif" xmlns="http://www.w3.org/2000/svg" style="width:100%;min-width:440px;height:auto;max-width:560px;display:block;margin:0 auto">
+<defs>
+<marker id="a-tr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#1d4ed8"/></marker>
+<marker id="a-vi" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#0f766e"/></marker>
+<marker id="a-fl" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#6d28d9"/></marker>
+<marker id="a-gy" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#334155"/></marker>
+</defs>
+<rect x="0" y="0" width="560" height="500" fill="#ffffff"/>
+<rect x="12" y="10" width="536" height="122" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="26" y="34" font-size="14" font-weight="bold" fill="#0f172a">1. 執筆前に「仕組み・見た目・停止点」の約束を固定する</text>
+<g data-role="truth"><rect x="24" y="48" width="164" height="72" rx="7" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/><text x="34" y="69" font-size="13" font-weight="bold" fill="#1d4ed8">事実検証（v1 継承）</text><text x="34" y="90" font-size="12" fill="#1e293b">実機予測と衝突</text><text x="34" y="108" font-size="12" fill="#1e293b">差分テストで意味確認</text></g>
+<g data-role="visual"><rect x="198" y="48" width="164" height="72" rx="7" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.5"/><text x="208" y="69" font-size="13" font-weight="bold" fill="#0f766e">視覚幾何（v2 追加）</text><text x="208" y="90" font-size="12" fill="#1e293b">表現横断のロール色</text><text x="208" y="108" font-size="12" fill="#1e293b">固い 1 行構造を宣言</text></g>
+<g data-role="flow"><rect x="372" y="48" width="164" height="72" rx="7" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/><text x="382" y="69" font-size="13" font-weight="bold" fill="#6d28d9">読み筋と層（v2 追加）</text><text x="382" y="90" font-size="12" fill="#1e293b">削除不可の必須項目</text><text x="382" y="108" font-size="12" fill="#1e293b">L0〜L4 の停止点設計</text></g>
+<line x1="280" y1="132" x2="280" y2="156" stroke="#334155" stroke-width="2" marker-end="url(#a-gy)"/>
+<rect x="110" y="160" width="340" height="44" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+<text x="280" y="187" font-size="13.5" font-weight="bold" fill="#0f172a" text-anchor="middle">2. 読み筋を切らずに HTML 解説を執筆</text>
+<path d="M190,204 L106,232" stroke="#1d4ed8" stroke-width="1.8" fill="none" marker-end="url(#a-tr)"/>
+<line x1="280" y1="204" x2="280" y2="232" stroke="#0f766e" stroke-width="1.8" fill="none" marker-end="url(#a-vi)"/>
+<path d="M370,204 L454,232" stroke="#6d28d9" stroke-width="1.8" fill="none" marker-end="url(#a-fl)"/>
+<g data-role="truth"><rect x="12" y="236" width="172" height="106" rx="8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/><text x="22" y="258" font-size="13" font-weight="bold" fill="#1d4ed8">隔離・事実監査</text><text x="22" y="279" font-size="12" fill="#1e293b">同族モデル・別文脈</text><text x="22" y="298" font-size="12" fill="#1e293b">台帳なしで独立反証</text><text x="22" y="317" font-size="12" fill="#1d4ed8" font-weight="bold">→ F1〜F4 欠陥票のみ</text></g>
+<g data-role="visual"><rect x="194" y="236" width="172" height="106" rx="8" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.5"/><text x="204" y="258" font-size="13" font-weight="bold" fill="#0f766e">ブラウザ幾何検査</text><text x="204" y="279" font-size="12" fill="#1e293b">非 AI・3 画面幅</text><text x="204" y="298" font-size="12" fill="#1e293b">切れ・折返し・色比</text><text x="204" y="317" font-size="12" fill="#0f766e" font-weight="bold">→ F(関門) と W(判断)</text></g>
+<g data-role="flow"><rect x="376" y="236" width="172" height="106" rx="8" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.5"/><text x="386" y="258" font-size="13" font-weight="bold" fill="#6d28d9">冷読者・入口監査</text><text x="386" y="279" font-size="12" fill="#1e293b">同族モデル・別文脈</text><text x="386" y="298" font-size="12" fill="#1e293b">L0/L1 機械抽出のみ</text><text x="386" y="317" font-size="12" fill="#6d28d9" font-weight="bold">→ 未定義・圧縮・予測</text></g>
+<path d="M106,342 L240,374" stroke="#1d4ed8" stroke-width="1.8" fill="none" marker-end="url(#a-tr)"/>
+<line x1="280" y1="342" x2="280" y2="374" stroke="#0f766e" stroke-width="1.8" fill="none" marker-end="url(#a-vi)"/>
+<path d="M454,342 L320,374" stroke="#6d28d9" stroke-width="1.8" fill="none" marker-end="url(#a-fl)"/>
+<rect x="12" y="378" width="536" height="110" rx="10" fill="#fefce8" stroke="#a16207" stroke-width="1.5"/>
+<text x="26" y="402" font-size="13.5" font-weight="bold" fill="#713f12">4. 構造修復と再検証（監査コメントの本文直パッチを禁止）</text>
+<text x="26" y="426" font-size="12.5" fill="#1e293b">・F1（中核誤り）／F3（必須欠落）／幾何 F → 本文・図・コードを根本修正</text>
+<text x="26" y="448" font-size="12.5" fill="#1e293b">・F2（過大主張）→ 括弧追記ではなく、主語と範囲の骨格ごと書き直す</text>
+<text x="26" y="470" font-size="12.5" fill="#1e293b">・F4（周辺例外）→ 全称語を整えるか L2/L4 へ退避し、読み筋を守る</text>
+</svg>
+  </div>
+    <figcaption>図 1　clear-explainer v2 の全体構成。上流で三つの約束を固定し、執筆後は非 AI のブラウザ幾何検査と、同じモデル族の別プロセスによる二つの隔離監査へ分ける。監査者は欠陥票だけを返し、編集側が構造修復メニューで文章を崩さず直す。</figcaption>
+  </figure>
+
+  <h3>なぜ「発見」と「修復」を切り離すのか</h3>
+  <p>監査で「例外がある」「条件が足りない」と指摘されたとき、本文の途中に括弧で但し書きを足す直し方は、正確さを上げながら文章を急速に読みにくくします。そこで v2 は、監査者に本文の修文案を強制させず、読者の予測へ与える影響ごとに欠陥票を 4 種類へ分類させます。</p>
+  <p>中核の誤りである F1 と必須要件の欠落である F3 は、必ず本文やコードを根本から直します。読者の主要な予測を変えてしまう過大主張の F2 は、括弧を足さず「成り立つ範囲そのもの」を主語と述語の骨格に書き直します。主要な判断を変えない周辺例外の F4 は、無限定な全称語を整えるか、境界節・参照欄へ 1 行で退避します。さらに、ブラウザ幾何検査でも物理的な破綻である <code>F</code> だけを必須関門にし、長括弧や密段落の <code>W</code> は編集判断のきっかけに留めました。機械的に警告数を 0 へ削る抜け道を防ぐためです。</p>
+
+  <div class="exit-ramp">
+    <strong>ここまでで v2 の仕組みの核は完結しています。</strong>この仕組みが実際の未見題材でどう機能し、どこに限界が残ったかを数値で確かめたい場合は、次の第 2 層へ進んでください。
+  </div>
+</section>
+
+<section data-layer="L2" id="l2">
+  <span class="layer-tag">第 2 層 ― 較正と未見・回帰実験の全データ</span>
+  <h2>2. 検査器の事前較正と、二つのスコアボードによる実験設計</h2>
+
+  <p>手順を凍結する前に、設計案を 2 名の敵対レビュアーへかけて致命的な穴を潰しました。最も重要な指摘は「v2 専用の属性を付けた側だけを有利に測る循環を避けよ」という点です。そこで評価結果を、全群へ平等に適用する<strong>共通中立品質</strong>と、v2 の実装確認にあたる<strong>手続き順守</strong>の二つへ厳密に分けました。</p>
+
+  <h3>2.1 凍結前の較正で見つけたバグと弁別力</h3>
+  <p><span class="r-visual" data-role="visual">ブラウザ幾何検査</span>の較正では、狙った欠陥や警告を仕込んだ 10 種類のテストページと、誤検知しやすい 4 種類の正常ページで精度を確かめました。初回の較正では、縦方向の隠蔽切り捨てが CSS の仕様上の自動変換により見逃されるバグが露見し、凍結前に修正して 10 種類すべてを検出できました。スクリーンリーダー用の不可視要素、90 度回転した軸ラベル、濃色背景の箱に載せた白文字、技術文書中の 16 進リテラルや日付を含む正常ページ 4 種類では、いずれも誤検知 0 件でした。</p>
+  <p>また、<span class="r-flow" data-role="flow">冷読者監査</span>を前版 v1 の報告書冒頭へ試したところ、人間が「意味不明」と指摘した未定義の「衝突 4 件」と圧縮句「事前登録で凍結した同一の共通依頼文」を的確に抽出し、平易な導入文では指摘 0 件と正しく弁別しました。</p>
+
+  <h3>2.2 未見 2 題材と回帰 1 題材の実測結果</h3>
+  <p>凍結後、手順の開発に使っていない 2 題材と、前版の既知欠陥を確かめる回帰 1 題材を実行しました。無スキル群に個人設定や既存スキルが混入しないよう、全群へ同じ遮断フラグと最小のシステム指示を適用し、v2 群の内部監査はすべて生成と同じモデル族の別プロセスで行いました。最終評価の事実監査は、群名を伏せた匿名ファイルと評価専用の別プロンプトを使って独立に実機検証しています。</p>
+
+  <figure>
+  <div class="scroll-strip" style="margin:0">
+<svg viewBox="0 0 560 440" role="img" aria-label="全群の共通中立描画破綻 NF と診断警告 W の実測比較" font-family="'Hiragino Sans','Noto Sans JP','Yu Gothic UI','Meiryo',sans-serif" xmlns="http://www.w3.org/2000/svg" style="width:100%;min-width:440px;height:auto;max-width:560px;display:block;margin:0 auto">
+<rect x="0" y="0" width="560" height="440" fill="#ffffff"/>
+<text x="14" y="24" font-size="14" font-weight="bold" fill="#0f172a">3 画面幅の共通中立描画破綻（NF）と診断警告（W）</text>
+<rect x="14" y="36" width="12" height="12" rx="2" fill="#0f766e" data-role="visual"/>
+<text x="32" y="47" font-size="12" fill="#1e293b">上段バー：共通中立破綻 NF（0 件が目標）</text>
+<rect x="296" y="36" width="12" height="12" rx="2" fill="#6d28d9" data-role="flow"/>
+<text x="314" y="47" font-size="12" fill="#1e293b">下段バー：読み筋警告 W</text>
+<text x="204" y="73" font-size="12" font-weight="normal" fill="#1e293b" text-anchor="end">H3 未見・Opus A（無スキル）</text>
+<text x="204" y="89" font-size="12" fill="#475569" text-anchor="end">13.7分</text>
+<rect x="212" y="62" width="120.0" height="12" rx="3" fill="#b91c1c"/>
+<text x="338.0" y="73" font-size="12" font-weight="bold" fill="#b91c1c">NF 10 件</text>
+<rect x="212" y="79" width="204.0" height="10" rx="3" fill="#6d28d9"/>
+<text x="422.0" y="89" font-size="12" fill="#6d28d9">W 17 件</text>
+<text x="204" y="117" font-size="12" font-weight="normal" fill="#1e293b" text-anchor="end">H3 未見・Opus V1（凍結 v1）</text>
+<text x="204" y="133" font-size="12" fill="#475569" text-anchor="end">27.1分</text>
+<rect x="212" y="106" width="96.0" height="12" rx="3" fill="#92400e"/>
+<text x="314.0" y="117" font-size="12" font-weight="bold" fill="#92400e">NF 8 件</text>
+<rect x="212" y="123" width="108.0" height="10" rx="3" fill="#6d28d9"/>
+<text x="326.0" y="133" font-size="12" fill="#6d28d9">W 9 件</text>
+<rect x="8" y="144" width="544" height="38" rx="6" fill="#f0fdfa"/>
+<text x="204" y="161" font-size="12" font-weight="bold" fill="#0f766e" text-anchor="end">H3 未見・Opus V2（単一族）</text>
+<text x="204" y="177" font-size="12" fill="#475569" text-anchor="end">32.1分</text>
+<circle cx="218" cy="157" r="4.5" fill="#0f766e"/>
+<text x="228" y="161" font-size="12" font-weight="bold" fill="#0f766e">NF 0 件</text>
+<text x="228" y="178" font-size="12" fill="#0f766e">W 0 件</text>
+<line x1="14" y1="196" x2="546" y2="196" stroke="#cbd5e1" stroke-dasharray="3 3"/>
+<text x="204" y="215" font-size="12" font-weight="normal" fill="#1e293b" text-anchor="end">H4 未見・Sol A（無スキル）</text>
+<text x="204" y="231" font-size="12" fill="#475569" text-anchor="end">8.8分</text>
+<circle cx="218" cy="211" r="4.5" fill="#0f766e"/>
+<text x="228" y="215" font-size="12" font-weight="bold" fill="#0f766e">NF 0 件</text>
+<rect x="212" y="221" width="24.0" height="10" rx="3" fill="#6d28d9"/>
+<text x="242.0" y="231" font-size="12" fill="#6d28d9">W 2 件</text>
+<rect x="8" y="242" width="544" height="38" rx="6" fill="#f0fdfa"/>
+<text x="204" y="259" font-size="12" font-weight="bold" fill="#0f766e" text-anchor="end">H4 未見・Sol V2（単一族）</text>
+<text x="204" y="275" font-size="12" fill="#475569" text-anchor="end">12.9分</text>
+<circle cx="218" cy="255" r="4.5" fill="#0f766e"/>
+<text x="228" y="259" font-size="12" font-weight="bold" fill="#0f766e">NF 0 件</text>
+<text x="228" y="276" font-size="12" fill="#0f766e">W 0 件</text>
+<line x1="14" y1="294" x2="546" y2="294" stroke="#cbd5e1" stroke-dasharray="3 3"/>
+<text x="204" y="313" font-size="12" font-weight="normal" fill="#1e293b" text-anchor="end">参考 旧 H1-A（無スキル）</text>
+<text x="204" y="329" font-size="12" fill="#475569" text-anchor="end">16.0分</text>
+<rect x="212" y="302" width="96.0" height="12" rx="3" fill="#b91c1c"/>
+<text x="314.0" y="313" font-size="12" font-weight="bold" fill="#b91c1c">NF 8 件</text>
+<rect x="212" y="319" width="228.0" height="10" rx="3" fill="#6d28d9"/>
+<text x="446.0" y="329" font-size="12" fill="#6d28d9">W 19 件</text>
+<text x="204" y="357" font-size="12" font-weight="normal" fill="#1e293b" text-anchor="end">参考 旧 H1-C（凍結 v1）</text>
+<text x="204" y="373" font-size="12" fill="#475569" text-anchor="end">27.3分</text>
+<rect x="212" y="346" width="204.0" height="12" rx="3" fill="#92400e"/>
+<text x="422.0" y="357" font-size="12" font-weight="bold" fill="#92400e">NF 17 件</text>
+<rect x="212" y="363" width="120.0" height="10" rx="3" fill="#6d28d9"/>
+<text x="338.0" y="373" font-size="12" fill="#6d28d9">W 10 件</text>
+<rect x="8" y="384" width="544" height="38" rx="6" fill="#f0fdfa"/>
+<text x="204" y="401" font-size="12" font-weight="bold" fill="#0f766e" text-anchor="end">R1 回帰・Opus V2（単一族）</text>
+<text x="204" y="417" font-size="12" fill="#475569" text-anchor="end">29.5分</text>
+<circle cx="218" cy="397" r="4.5" fill="#0f766e"/>
+<text x="228" y="401" font-size="12" font-weight="bold" fill="#0f766e">NF 0 件</text>
+<rect x="212" y="407" width="12.0" height="10" rx="3" fill="#475569"/>
+<text x="230.0" y="417" font-size="12" fill="#475569">W 1 件（10進0連続）</text>
+</svg>
+  </div>
+    <figcaption>図 2　属性非依存の共通中立描画破綻（NF）と読み筋診断警告（W）の実測比較。v2 の 3 本はいずれも NF 0 件に到達し、免除属性および未判定も 0 件だった。旧 H1-A・旧 H1-C は前条件の参考値。</figcaption>
+  </figure>
+
+  <h3>スコアボード 1：共通中立品質（全群へ同じ基準を適用）</h3>
+  <p>v2 専用の HTML 属性を使わない共通の物理描画検査と、群名を伏せた独立事実監査の結果です。</p>
+  <div class="scroll-strip">
+    <table>
+      <thead>
+        <tr>
+          <th>題材・群（生成モデル）</th>
+          <th class="n">所要時間</th>
+          <th class="n">本文文字数</th>
+          <th class="n">中立破綻 NF</th>
+          <th>独立盲検の事実監査（F1 / F2 / F3 / F4）</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>H3 未見イベントループ・無スキル A（Opus）</td>
+          <td class="n">13.7 分</td>
+          <td class="n">27,931 字</td>
+          <td class="n bad-txt">10 件</td>
+          <td><span class="bad-txt">F1: 1</span> / F2: 1 / F3: 0 / F4: 1（Sol・37 本）</td>
+        </tr>
+        <tr>
+          <td>H3 未見イベントループ・凍結 V1（Opus）</td>
+          <td class="n">27.1 分</td>
+          <td class="n">16,355 字</td>
+          <td class="n warn-txt">8 件</td>
+          <td><span class="ok">F1: 0</span> / F2: 3 / F3: 0 / F4: 0（Sol・23 本）</td>
+        </tr>
+        <tr>
+          <td><strong>H3 未見イベントループ・凍結 V2（Opus 単一族）</strong></td>
+          <td class="n">32.1 分</td>
+          <td class="n">17,579 字</td>
+          <td class="n ok">0 件</td>
+          <td><span class="ok">F1: 0</span> / F2: 2 / F3: 0 / F4: 3（Sol・20 本）<br>同族 2 回目対照：F1: 0 / F2: 1 / F3: 0 / F4: 1（Opus・41 本）</td>
+        </tr>
+        <tr>
+          <td>H4 未見 UTF-8・無スキル A（Sol）</td>
+          <td class="n">8.8 分</td>
+          <td class="n">13,766 字</td>
+          <td class="n ok">0 件</td>
+          <td><span class="ok">F1: 0</span> / F2: 0 / F3: 0 / F4: 0（Opus・9 本）</td>
+        </tr>
+        <tr>
+          <td><strong>H4 未見 UTF-8・凍結 V2（Sol 単一族）</strong></td>
+          <td class="n">12.9 分</td>
+          <td class="n">8,135 字</td>
+          <td class="n ok">0 件</td>
+          <td><span class="ok">F1: 0</span> / F2: 0 / F3: 0 / F4: 0（Opus・4 本＋2 万回試行）</td>
+        </tr>
+        <tr>
+          <td><strong>R1 回帰 IEEE 754・凍結 V2（Opus 単一族）</strong></td>
+          <td class="n">29.5 分</td>
+          <td class="n">16,997 字</td>
+          <td class="n ok">0 件</td>
+          <td><span class="bad-txt">F1: 1</span> / F2: 0 / F3: 0 / F4: 1（Sol・4 本）</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>スコアボード 2：v2 手続き順守と構造棚卸し（操作確認）</h3>
+  <p>こちらは勝敗の根拠ではなく、v2 の各契約や免除なしでの通過が実際に守られたかの確認記録です。</p>
+  <div class="scroll-strip">
+    <table>
+      <thead>
+        <tr>
+          <th>対象群</th>
+          <th class="n">契約込 FF</th>
+          <th class="n">警告 W</th>
+          <th class="n">免除 / 未判定</th>
+          <th>ロール色と層構造・特記</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>H3 イベントループ・V2</td>
+          <td class="n ok">0</td>
+          <td class="n ok">0</td>
+          <td class="n ok">0 / 0</td>
+          <td>4 色対応・L0〜L4・固い行 2・SVG 3 枚。内蔵監査で F2×2・F4×2・冷読者 4 点修正</td>
+        </tr>
+        <tr>
+          <td>H4 UTF-8・V2</td>
+          <td class="n ok">0</td>
+          <td class="n ok">0</td>
+          <td class="n ok">0 / 0</td>
+          <td>3 色対応・L0〜L4・固い行 4・折りたたみ展開時も全 0。文字数は無スキル比 41% 減</td>
+        </tr>
+        <tr>
+          <td>R1 IEEE 754・V2（回帰）</td>
+          <td class="n ok">0</td>
+          <td class="n">1</td>
+          <td class="n ok">0 / 0</td>
+          <td>4 色対応・色分け数式 2 箇所復活・64 ビット 1 行維持。W 1 件は 10 進表記の 0 連続誤反応を意図的に維持</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>データから読み取れた三つの重要な事実</h3>
+  <ul>
+    <li><strong>同じ未見題材 H3 で、v1 と v2 の差がくっきり分かれた</strong>：無スキル A は 2.8 万字へ肥大したうえ、幅 768 px と 390 px の横はみ出しや極小 SVG、さらにコールバック内の順序誤記という中核誤り F1 を残しました。v1 は中核誤り F1 を 0 へ落としましたが、低コントラスト 8 件・SVG 内の文字交差 3 件・長括弧 6 件が残りました。v2 は単一モデル族のまま中核誤り F1・中立描画破綻 NF・警告 W をすべて 0 へ揃えました。</li>
+    <li><strong>単一モデル族の隔離監査で中核誤りは強く止まるが、高度な境界エッジは別角度から残る</strong>：H4 の Sol 単一族版は、異系統 Opus による全数仕様探索と 2 万回ファジングでも欠陥全ゼロでした。一方 H3 の Opus 単一族版へ同族 2 回目監査と異系統 Sol 監査を両方当てたところ、どちらも中核誤り F1 は 0 件でしたが、同族 2 回目は読み込み経路の例外 1 件、異系統は Promise サブクラスや完了済み再利用など 2 件の F2 を別々の角度から見つけました。また R1 回帰では、L1 で正しく書いた条件が L3 の要約表 1 行で抜け落ちる F1 が 1 件残りました。</li>
+    <li><strong>警告をハード関門にしなかった設計が意図どおり機能した</strong>：R1 回帰では 10 進小数の 0 連続がビット列折返し警告に 1 件当たりましたが、生成側は機械的に数値を削らず「意図的な 10 進折返しなので維持する」と判断できました。</li>
+  </ul>
+
+  <div class="exit-ramp">
+    <strong>ここまでで実験データの全体は確認できます。</strong>自分の用途で v2 を採用すべきか、コストや未解決の事故・限界まで含めて判断したい場合は第 3 層へ進んでください。
+  </div>
+</section>
+
+<section data-layer="L3" id="l3">
+  <span class="layer-tag">第 3 層 ― 採用判断の目安と正直な限界</span>
+  <h2>3. いつ使うべきか、何がまだ証明されていないか</h2>
+
+  <p>今回の検証は各条件 1 試行の探索的比較であり、題材とモデルも一部交絡しています。したがって、あらゆる題材での万能性や統計的な一般化は主張しません。その前提で、現在のデータから言える判断基準と正直な限界を並べます。</p>
+
+  <ul>
+    <li><strong>コストと効果の釣り合い</strong>：v2 の合計時間は、無スキルと比べて Sol で 1.47 倍、Opus で 2.34 倍でした。短い即答や、もともと破綻しにくい単純なまとめには過剰です。一方、複雑な状態遷移やビット配置を扱い、誤りや表示崩れを少ない人間確認で防ぎたい技術解説では、追加の 4〜18 分で描画破綻 0 と構造整理が得られる見返りがあります。</li>
+    <li><strong>単一モデル族の現実的な到達点</strong>：異系統モデルが使えない環境でも、実機オラクル・ブラウザ幾何検査・別プロセスの隔離監査の三つを組み合わせれば、中核誤りや表示崩れの大半は単一モデル族で止められます。ただし 1 周の監査で要約表の取りこぼしや高度な仕様エッジまで完全に 0 になる保証はありません。</li>
+    <li><strong>人間の読みやすさは自動検査では証明できない</strong>：今回のブラウザ検査と冷読者監査が示したのは「壊れやすい既知の配置違反や入口の詰まりを減らせたこと」までです。実際に目で追って分かりやすいか、色対応が視線を自然に導くか、望む深さで読み終えられるかは、比較パックで人間が確かめる領域として残ります。</li>
+  </ul>
+
+  <div class="callout callout-warn">
+    <strong>実験中に起きた運用事故と環境差の正直な記録</strong><br>
+    H3 の v2 実行中、生成エージェントが作業場所の外にある一時領域の削除にワイルドカードを使い、自身の作業物以外の一時ファイル約 17 件まで消去した旨を完了ログで自己申告しました。本編の成果物や他群の実験フォルダには影響しませんでしたが、スキル運用時に作業場所外への削除コマンドを禁じる安全柵を強める余地があります。また、遮断フラグは Sol のスモークテストで 3 項目すべて遮断を確認しましたが、Opus のコンソール最終応答には個人設定の口調が残りました（HTML 本文はいずれの群も指定どおりの落ち着いた文体です）。
+  </div>
+</section>
+
+<section data-layer="L4" id="l4">
+  <span class="layer-tag">第 4 層 ― 参照・実行環境・凍結ハッシュ</span>
+  <h2>4. 再現環境と成果物・根拠ファイル一覧</h2>
+
+  <p>本報告の数値と図は、すべて 2026 年 11 月 26 日に同一の Windows 11 環境で実測した一次出力から作成しました。</p>
+
+  <details>
+    <summary>実行環境・凍結 SHA256 ハッシュ・参照ファイル一覧を開く</summary>
+    <p style="margin-top:0.8em"><strong>処理系とツール</strong>：Node.js <code>v26.7.0</code>、Python <code>3.15.2</code>（<code>PYTHONUTF8=1</code>）、rustc <code>1.94.1</code>、Chrome <code>157.0.8103.80</code>、<code>pi 1.6.1</code>。</p>
+    <div class="scroll-strip">
+      <table>
+        <thead>
+          <tr><th>役割</th><th>相対リンク</th><th>種別・備考</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>盲検比較パック</td><td><a href="../comparison-v2.html">comparison-v2.html</a></td><td>群名非公開の読み比べ＋予測ミニ課題</td></tr>
+          <tr><td>凍結 v2 スキル本体</td><td><a href="../skill/clear-explainer/SKILL.md">SKILL.md</a></td><td>SHA256 先頭 <code>2E9AF7699A6459C6</code></td></tr>
+          <tr><td>視覚・層設計資料</td><td><a href="../skill/clear-explainer/references/visual-design.md">visual-design.md</a></td><td>SHA256 先頭 <code>C70C2476981D3C63</code></td></tr>
+          <tr><td>隔離監査・修復資料</td><td><a href="../skill/clear-explainer/references/audit.md">audit.md</a></td><td>SHA256 先頭 <code>E62A30127D05D411</code></td></tr>
+          <tr><td>ブラウザ幾何検査器</td><td><a href="../skill/clear-explainer/scripts/check-visual.mjs">check-visual.mjs</a></td><td>SHA256 先頭 <code>D0B058BBACA420BC</code></td></tr>
+          <tr><td>事前登録プロトコル v3</td><td><a href="../review/preregistration-v3.md">preregistration-v3.md</a></td><td>SHA256 先頭 <code>BD7ED5697D56F756</code></td></tr>
+          <tr><td>凍結・較正ログ</td><td><a href="../review/freeze-log-v2.md">freeze-log-v2.md</a></td><td>較正 14 本・冷読者較正の全記録</td></tr>
+          <tr><td>敵対レビュー 2 通</td><td><a href="../review/critique-opus.md">Opus</a> ／ <a href="../review/critique-sol.md">Sol</a></td><td>凍結前に反映した P0 指摘原文</td></tr>
+          <tr><td>前版 v1 の調査報告</td><td><a href="../../dogfood-report/index.html">dogfood-report (v1)</a></td><td>冒頭・読み筋のビフォー対照</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+</section>
+
+</main>
+</body>
+</html>

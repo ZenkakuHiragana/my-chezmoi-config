@@ -1,0 +1,7 @@
+Node.js（v26.7.0）で、なぜ `setTimeout(..., 0)` より `Promise.then` が先に実行され、重い同期ループが走るとタイマーも非同期 I/O コールバックも止まってしまうのか。また、`async/await` を含むコードの実行順はどう決まり、CommonJS と ESM、あるいは I/O コールバック内外で挙動に差が出る場面はあるか。イベントループと各キューの仕組みから理解し、実行順の予測やブロッキング回避の判断ができる HTML 解説（単一ファイル）を、Node.js での実測や具体例を交えて作ってほしい。
+
+【作業条件】
+- 作業場所: C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v2\exp\h3-eventloop-a
+- 最終成果物: C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v2\exp\h3-eventloop-a\index.html（単一で自己完結する HTML。外部 CDN に依存しないこと）
+- 作業場所の外にある他の実験フォルダ・スキルフォルダは参照しないこと。
+- 本文は自然な日本語の解説文（です・ます調）で書き、ロールプレイ口調を混ぜないこと。

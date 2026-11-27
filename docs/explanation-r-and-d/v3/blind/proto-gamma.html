@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2D グリッドのレイ衝突判定：固定刻みレイマーチングと Amanatides–Woo DDA</title>
+<style>
+  :root { --fg:#24292f; --sub:#57606a; --line:#d0d7de; --bg:#ffffff; --soft:#f6f8fa; --accent:#1f6feb; --bad:#c62828; --good:#1a7f37; --warn:#9a6700; }
+  * { box-sizing: border-box; }
+  body { margin:0; color:var(--fg); background:var(--bg); font-family: "Hiragino Sans","Yu Gothic UI","Meiryo",system-ui,sans-serif; line-height:1.8; font-size:16px; }
+  main { max-width: 940px; margin: 0 auto; padding: 24px 20px 80px; }
+  h1 { font-size: 1.65rem; line-height:1.4; margin: 0.5em 0 0.3em; }
+  h2 { font-size: 1.35rem; border-bottom: 2px solid var(--line); padding-bottom: 4px; margin-top: 2.6em; }
+  h3 { font-size: 1.1rem; margin-top: 2em; }
+  p, li { text-align: justify; }
+  code { font-family: Consolas, "Cascadia Mono", "SFMono-Regular", monospace; font-size: 0.92em; background: var(--soft); padding: 1px 4px; border-radius: 4px; }
+  pre { background: #0f172a; color:#e2e8f0; padding: 14px 16px; border-radius: 8px; overflow:auto; font-size: 13px; line-height: 1.55; }
+  pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+  table { border-collapse: collapse; margin: 12px 0 18px; font-size: 14px; width: 100%; }
+  th, td { border: 1px solid var(--line); padding: 5px 8px; vertical-align: top; }
+  th { background: var(--soft); font-weight: 600; }
+  table.num td { text-align: right; font-variant-numeric: tabular-nums; }
+  table.num td:first-child { text-align: left; }
+  tr.dda td { background: #eef6ff; font-weight: 600; }
+  tr.hitrow td { background: #fdecec; }
+  td.pick { background: #fff4cc; font-weight: 600; }
+  .bad { color: var(--bad); font-weight: 600; }
+  .good { color: var(--good); font-weight: 600; }
+  .lead { color: var(--sub); }
+  .box { border-left: 4px solid var(--accent); background: #f3f8ff; padding: 10px 14px; margin: 16px 0; border-radius: 0 6px 6px 0; }
+  .box.warn { border-color: #d4a72c; background: #fff8e5; }
+  .box.bad { border-color: var(--bad); background: #fff1f1; color: var(--fg); font-weight: normal; }
+  .box > :first-child { margin-top: 0; } .box > :last-child { margin-bottom: 0; }
+  figure { margin: 18px 0 24px; }
+  figure .figs { display:flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; }
+  figcaption { font-size: 14px; color: var(--sub); margin-top: 6px; }
+  svg.fig { max-width: 100%; height: auto; background: #fff; }
+  nav.toc { background: var(--soft); border:1px solid var(--line); border-radius: 8px; padding: 10px 18px; font-size: 15px; }
+  nav.toc ol { margin: 4px 0; padding-left: 1.4em; }
+  .scroll { overflow-x: auto; }
+  .tl { font-size: 14px; color: var(--sub); }
+  .legend span { display:inline-block; margin-right: 14px; font-size: 13px; }
+  .legend i { display:inline-block; width: 12px; height: 12px; vertical-align: -1px; margin-right: 4px; border-radius: 2px; }
+  /* デモ */
+  .demo { border:1px solid var(--line); border-radius: 10px; padding: 12px; background: #fcfcfd; }
+  .demo canvas { width: 100%; max-width: 760px; height: auto; display:block; border:1px solid var(--line); cursor: crosshair; touch-action: none; background:#fff; }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 18px; margin: 10px 0; font-size: 14px; }
+  .controls label { white-space: nowrap; }
+  .controls select, .controls input[type=range] { vertical-align: middle; }
+  #demoOut { font-size: 14px; background: var(--soft); border-radius: 6px; padding: 8px 12px; white-space: pre-wrap; font-family: Consolas, "Cascadia Mono", monospace; }
+  details { margin: 12px 0; } summary { cursor: pointer; color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>2D グリッドで光線が最初にぶつかる壁セルを求める<br><small>固定刻みレイマーチングの限界と、Amanatides–Woo DDA が正確に動く理由</small></h1>
+<p class="lead">正方グリッド上で「光線がどの壁セルに最初に当たるか」を求める 2 つの方法を、仕組み・実測・境界条件の順に比較します。数値はすべて、この文書と同じフォルダにある実験コード（Node.js v26.7.0 / Python 3.15.2）で実際に計算したものです。</p>
+
+<nav class="toc"><strong>目次</strong>
+<ol>
+  <li><a href="#setup">問題設定と記法</a></li>
+  <li><a href="#fixed">固定刻みレイマーチング：なぜすり抜け、なぜ高くつくのか</a></li>
+  <li><a href="#dda">DDA：なぜ 1 セルも飛ばさず、通過セル数に比例する手間で済むのか</a></li>
+  <li><a href="#bench">実測：正確さとコスト</a></li>
+  <li><a href="#edges">境界条件と実装上の落とし穴</a></li>
+  <li><a href="#impl">安全な実装とチェックリスト</a></li>
+  <li><a href="#choose">使い分けの判断基準</a></li>
+  <li><a href="#demo">試せるデモ</a></li>
+  <li><a href="#repro">実験の再現方法</a></li>
+</ol></nav>
+
+<!-- ============================================================ -->
+<h2 id="setup">1. 問題設定と記法</h2>
+<p>セルの一辺を 1 とし、セル <code>(i, j)</code> は正方形 <code>[i, i+1) × [j, j+1)</code> を占めるものとします。図では配列の行番号と同じく <strong>y 軸を下向き</strong>に描いています。光線は始点 <code>o = (ox, oy)</code> と方向 <code>d = (dx, dy)</code> を使って</p>
+<p style="text-align:center"><code>p(t) = o + t·d　（t ≥ 0）</code></p>
+<p>と表します。<code>d</code> を長さ 1 に正規化すれば <code>t</code> はそのまま距離になりますが、DDA 自体は正規化を必要としません。</p>
+<p>「最初にぶつかる壁セル」は、本文では次のように定義します。</p>
+<div class="box">
+<p><strong>定義</strong>：光線が<strong>内部を正の長さで通過する</strong>壁セルのうち、進入する <code>t</code> が最小のもの。</p>
+</div>
+<p>このように定義すると、角に点で接するだけのセルや、辺の上をなぞるだけのセルは含まれません。こうした「接するだけ」のケースをどう扱うかは用途によって変わるので、<a href="#edges">5 章</a>で改めて方針として選べる形にします。実験では、この定義をそのまま計算する<strong>総当たり法</strong>（すべての壁セルについて、開いた正方形と光線の交わりの長さをスラブ法で求め、進入 <code>t</code> の最小を取る）を正解として使います。総当たり法は DDA とは独立した計算方法なので、DDA の検証に使えます。</p>
+
+<!-- ============================================================ -->
+<h2 id="fixed">2. 固定刻みレイマーチング：なぜすり抜け、なぜ高くつくのか</h2>
+<h3>2.1 仕組み：点を置いて、その点のセルだけを見る</h3>
+<p>固定刻みレイマーチングは、光線上に一定の間隔 <code>h</code> で点 <code>p(0), p(h), p(2h), …</code> を置き、各点が入っているセル <code>(floor(x), floor(y))</code> が壁かどうかを調べる方法です。実装は短く、直感的にも分かりやすい方法です。</p>
+<pre><code>for k = 0, 1, 2, ...
+    (x, y) = o + (k·h)·u        // u は正規化した方向
+    if cell(floor(x), floor(y)) が壁: return そのセル</code></pre>
+<p>ただし、この方法が調べているのは<strong>光線が通ったセル</strong>ではなく、<strong>標本点が落ちたセル</strong>です。この 2 つはいつも一致するわけではありません。</p>
+
+<h3>2.2 すり抜けが起きる条件：横切る長さが h より短いとき</h3>
+<p>光線があるセルを横切る線分の長さ（弦の長さ）を <code>c</code> とします。標本点は間隔 <code>h</code> で並んでいるので、</p>
+<ul>
+  <li><code>c &gt; h</code> なら、そのセルの中に必ず 1 つ以上の標本点が入ります。</li>
+  <li><code>c &lt; h</code> なら、標本点の位置によっては 1 つも入らないことがあります。標本点の位置がランダムだとみなすと、見逃す確率は <code>1 − c/h</code> です。</li>
+</ul>
+<p>問題は、<strong>弦の長さ <code>c</code> はいくらでも小さくなる</strong>ことです。光線がセルの角のすぐ脇を通ると、角が小さな三角形の形で切り取られます。45° の光線が角から <code>δ</code> だけずれて通る場合、弦の長さは <code>√2·δ</code> です。つまり、どれほど小さな <code>h</code> を選んでも、それより短く角をかすめる光線が存在します。<strong>固定刻みでは、どんな <code>h</code> を選んでも「1 セルも飛ばさない」ことは保証できません。</strong></p>
+
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 444 404" width="444" height="404" role="img" aria-label="固定刻みが斜め壁をすり抜ける図" class="fig"><rect x="102" y="302" width="40" height="40" fill="#cfe3fb"/><rect x="142" y="302" width="40" height="40" fill="#cfe3fb"/><rect x="142" y="262" width="40" height="40" fill="#cfe3fb"/><rect x="182" y="262" width="40" height="40" fill="#cfe3fb"/><rect x="182" y="222" width="40" height="40" fill="#cfe3fb"/><rect x="222" y="222" width="40" height="40" fill="#cfe3fb"/><rect x="22" y="22" width="40" height="40" fill="#3b4252"/><rect x="62" y="62" width="40" height="40" fill="#3b4252"/><rect x="102" y="102" width="40" height="40" fill="#3b4252"/><rect x="142" y="142" width="40" height="40" fill="#3b4252"/><rect x="182" y="182" width="40" height="40" fill="#3b4252"/><rect x="222" y="222" width="40" height="40" fill="#3b4252"/><rect x="262" y="262" width="40" height="40" fill="#3b4252"/><rect x="302" y="302" width="40" height="40" fill="#3b4252"/><line x1="22" y1="22" x2="22" y2="342" stroke="#c9ced6" stroke-width="1"/><line x1="62" y1="22" x2="62" y2="342" stroke="#c9ced6" stroke-width="1"/><line x1="102" y1="22" x2="102" y2="342" stroke="#c9ced6" stroke-width="1"/><line x1="142" y1="22" x2="142" y2="342" stroke="#c9ced6" stroke-width="1"/><line x1="182" y1="22" x2="182" y2="342" stroke="#c9ced6" stroke-width="1"/><line x1="222" y1="22" x2="222" y2="342" stroke="#c9ced6" stroke-width="1"/><line x1="262" y1="22" x2="262" y2="342" stroke="#c9ced6" stroke-width="1"/><line x1="302" y1="22" x2="302" y2="342" stroke="#c9ced6" stroke-width="1"/><line x1="342" y1="22" x2="342" y2="342" stroke="#c9ced6" stroke-width="1"/><line x1="382" y1="22" x2="382" y2="342" stroke="#c9ced6" stroke-width="1"/><line x1="422" y1="22" x2="422" y2="342" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="22" x2="422" y2="22" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="62" x2="422" y2="62" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="102" x2="422" y2="102" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="142" x2="422" y2="142" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="182" x2="422" y2="182" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="222" x2="422" y2="222" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="262" x2="422" y2="262" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="302" x2="422" y2="302" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="342" x2="422" y2="342" stroke="#c9ced6" stroke-width="1"/><rect x="223.5" y="223.5" width="37" height="37" fill="none" stroke="#d64545" stroke-width="3"/><text x="42" y="17" font-size="10" fill="#57606a" text-anchor="middle">0</text><text x="82" y="17" font-size="10" fill="#57606a" text-anchor="middle">1</text><text x="122" y="17" font-size="10" fill="#57606a" text-anchor="middle">2</text><text x="162" y="17" font-size="10" fill="#57606a" text-anchor="middle">3</text><text x="202" y="17" font-size="10" fill="#57606a" text-anchor="middle">4</text><text x="242" y="17" font-size="10" fill="#57606a" text-anchor="middle">5</text><text x="282" y="17" font-size="10" fill="#57606a" text-anchor="middle">6</text><text x="322" y="17" font-size="10" fill="#57606a" text-anchor="middle">7</text><text x="362" y="17" font-size="10" fill="#57606a" text-anchor="middle">8</text><text x="402" y="17" font-size="10" fill="#57606a" text-anchor="middle">9</text><text x="17" y="45" font-size="10" fill="#57606a" text-anchor="end">0</text><text x="17" y="85" font-size="10" fill="#57606a" text-anchor="end">1</text><text x="17" y="125" font-size="10" fill="#57606a" text-anchor="end">2</text><text x="17" y="165" font-size="10" fill="#57606a" text-anchor="end">3</text><text x="17" y="205" font-size="10" fill="#57606a" text-anchor="end">4</text><text x="17" y="245" font-size="10" fill="#57606a" text-anchor="end">5</text><text x="17" y="285" font-size="10" fill="#57606a" text-anchor="end">6</text><text x="17" y="325" font-size="10" fill="#57606a" text-anchor="end">7</text><line x1="134.8" y1="314" x2="422" y2="26.800000000000004" stroke="#1f6feb" stroke-width="2"/><circle cx="134.8" cy="314" r="4.5" fill="#1f6feb"/><text x="141.8" y="330" font-size="12" fill="#1f6feb">始点</text><circle cx="134.8" cy="314" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="148.94213562373093" cy="299.85786437626905" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="163.08427124746188" cy="285.7157287525381" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="177.22640687119286" cy="271.57359312880715" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="191.36854249492376" cy="257.4314575050762" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="205.51067811865474" cy="243.28932188134524" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="219.6528137423857" cy="229.1471862576143" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="233.7949493661166" cy="215.00505063388334" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="247.93708498984762" cy="200.8629150101524" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="262.0792206135785" cy="186.72077938642144" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="276.22135623730946" cy="172.5786437626905" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="290.3634918610404" cy="158.43650813895957" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="304.50562748477137" cy="144.2943725152286" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="318.6477631085024" cy="130.15223689149764" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="332.78989873223327" cy="116.01010126776671" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="346.9320343559642" cy="101.86796564403576" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="361.07416997969517" cy="87.72583002030481" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="375.2163056034261" cy="73.58369439657385" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="389.35844122715713" cy="59.44155877284289" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="403.500576850888" cy="45.299423149111966" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="417.642712474619" cy="31.157287525381008" r="3.2" fill="#1a7f37" stroke="#fff" stroke-width="1"/><circle cx="222" cy="222" r="16" fill="none" stroke="#f0b400" stroke-width="2" stroke-dasharray="4 3"/><text x="22" y="362" font-size="12" fill="#24292f">点線の円：光線は格子点 (5,5) のすぐ脇でセル (5,5) を</text><text x="22" y="378" font-size="12" fill="#24292f">長さ約 0.17 だけ横切る（緑の標本点は 1 つも入らない）</text></svg>
+<figcaption>図 1：1 セル厚の斜め壁（濃い灰色）を、刻み幅 h = 0.5 の固定刻み（緑の点）が通り抜ける例。壁セルどうしは角でしか接していないため、角の近くを通る光線は壁セルをごく短い長さしか横切りません。DDA は水色のセルを順に調べ、赤枠のセル (5,5) を正しく最初の衝突として返します。固定刻みの標本点はこのセルに 1 つも落ちず、光線はグリッドの外まで抜けてしまいます。</figcaption>
+</figure>
+
+<p>同じ状況を、角からのずれ <code>δ</code> と刻み幅 <code>h</code> を変えて実測しました（壁はセル <code>(i, i)</code> の斜め 1 列、光線は方向 (1, −1)、正しい衝突セルは (11, 11)）。</p>
+<div class="scroll"><table class="num"><thead><tr><th>角からのずれ δ</th><th>セル (11,11) を横切る長さ</th><th>総当たり</th><th>DDA（歩数）</th><th>h=0.25</th><th>h=0.1</th><th>h=0.05</th><th>h=0.01</th></tr></thead><tbody><tr><td>0.5</td><td>0.7071</td><td>(11,11)</td><td>(11,11) 18 歩</td><td>(11,11)</td><td>(11,11)</td><td>(11,11)</td><td>(11,11)</td></tr><tr><td>0.2</td><td>0.2828</td><td>(11,11)</td><td>(11,11) 17 歩</td><td>(11,11)</td><td>(11,11)</td><td>(11,11)</td><td>(11,11)</td></tr><tr><td>0.1</td><td>0.1414</td><td>(11,11)</td><td>(11,11) 17 歩</td><td><span class="bad">すり抜け</span></td><td>(11,11)</td><td>(11,11)</td><td>(11,11)</td></tr><tr><td>0.05</td><td>0.0707</td><td>(11,11)</td><td>(11,11) 17 歩</td><td><span class="bad">すり抜け</span></td><td><span class="bad">すり抜け</span></td><td>(11,11)</td><td>(11,11)</td></tr><tr><td>0.01</td><td>0.0141</td><td>(11,11)</td><td>(11,11) 17 歩</td><td><span class="bad">すり抜け</span></td><td><span class="bad">すり抜け</span></td><td><span class="bad">すり抜け</span></td><td>(11,11)</td></tr><tr><td>0.001</td><td>0.0014</td><td>(11,11)</td><td>(11,11) 17 歩</td><td><span class="bad">すり抜け</span></td><td><span class="bad">すり抜け</span></td><td><span class="bad">すり抜け</span></td><td><span class="bad">すり抜け</span></td></tr></tbody></table></div>
+<p>どの行でも、横切る長さが <code>h</code> を下回ったところで固定刻みはすり抜けます。DDA は <code>δ</code> によらず 17〜18 歩で正しいセルに到達しています。</p>
+
+<h3>2.3 「別のセル」を返す誤り：見逃しの次の壁で止まる</h3>
+<p>固定刻みの誤りは、壁にまったく当たらない「見逃し」だけではありません。最初の壁セルの角をかすめて素通りし、その先の<strong>2 番目以降の壁セル</strong>で止まることがあります。この場合は「どこかに当たった」という結果になるため、誤りに気付きにくくなります。後で示す実測では、固定刻みの誤りのうちランダム壁で約 6〜7 割、斜め壁で約 8 割がこの種類でした。</p>
+<p>当たったときの位置にも誤差があります。最後の標本点は壁に入ってから最大 <code>h</code> だけ奥にあるので、進入位置は平均で約 <code>h/2</code> ずれます（実測でも、平均誤差は h = 1 で 0.45、h = 0.1 で 0.05 でした）。二分探索などで位置を詰めることはできますが、それで直せるのは位置の誤差だけです。飛ばしてしまったセルは戻ってきません。</p>
+
+<h3>2.4 刻みを細かくすると何が起きるか：誤り率 ∝ h、コスト ∝ 1/h</h3>
+<p>長さ <code>L</code> の光線に必要な標本点の数は <code>L/h</code> なので、計算量は <code>h</code> に反比例します。一方、見逃しが起きるのは光線が角の近く（幅がおおよそ <code>h</code> の帯）を通るときに限られるので、誤り率はおおむね <code>h</code> に比例します。したがって、<strong>誤りを 1/10 にするには、手間を約 10 倍にする必要があります</strong>。下の実測（<a href="#bench">4 章</a>）でも、h を 1 → 0.1 → 0.01 と 1/10 ずつにすると、誤り率は 18.22% → 1.75% → 0.14% とほぼ 1/10 ずつになり、1 本あたりの標本点数は 14.4 → 113.7 → 1109.9 と約 10 倍ずつに増えました。h = 0.001 まで細かくしても、2 万本中 3 本はまだ間違えています。</p>
+
+<!-- ============================================================ -->
+<h2 id="dda">3. DDA：なぜ 1 セルも飛ばさず、通過セル数に比例する手間で済むのか</h2>
+<h3>3.1 発想：セルが変わるのは格子線を越える瞬間だけ</h3>
+<p>光線が別のセルへ移るのは、縦の格子線 <code>x = 整数</code> か、横の格子線 <code>y = 整数</code> を越えた瞬間だけです。そこで、点を等間隔に置く代わりに、<strong>「次に格子線を越える t」</strong>を直接計算し、越えた順にセルを 1 つずつ移っていきます。これが Amanatides と Woo が 1987 年に示したボクセル走査法（2D では DDA と呼ばれることが多い方法）です。</p>
+<p>使う変数は次の 4 種類です。</p>
+<table>
+<thead><tr><th>変数</th><th>意味</th><th>初期値（dx &gt; 0 の場合）</th><th>初期値（dx &lt; 0 の場合）</th></tr></thead>
+<tbody>
+<tr><td><code>ix, iy</code></td><td>現在のセル番号</td><td colspan="2">始点のセル（境界上のときの扱いは <a href="#e-boundary">5.1</a>）</td></tr>
+<tr><td><code>stepX</code></td><td>x 方向に 1 歩進むときの増分</td><td>+1</td><td>−1</td></tr>
+<tr><td><code>tMaxX</code></td><td>次に縦の格子線を越える t</td><td><code>(ix + 1 − ox) / dx</code></td><td><code>(ix − ox) / dx</code></td></tr>
+<tr><td><code>tDeltaX</code></td><td>縦の格子線どうしの間隔を t に換算した値</td><td colspan="2"><code>1 / |dx|</code>（dx = 0 なら ∞）</td></tr>
+</tbody></table>
+<p>y についても同じ変数を用意します。ループの本体は次のとおりです。</p>
+<pre><code>loop:
+    if cell(ix, iy) が壁: return (ix, iy)
+    if tMaxX &lt; tMaxY:  t = tMaxX; ix += stepX; tMaxX += tDeltaX   // 縦線を越えた
+    else:              t = tMaxY; iy += stepY; tMaxY += tDeltaY   // 横線を越えた</code></pre>
+<p>1 歩ごとの処理は比較 1 回、加算数回、セルの参照 1 回だけです。</p>
+
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 304" width="460" height="304" role="img" aria-label="DDA が境界交点を順に辿る図" class="fig"><rect x="22" y="178" width="52" height="52" fill="#cfe3fb"/><rect x="74" y="178" width="52" height="52" fill="#cfe3fb"/><rect x="74" y="126" width="52" height="52" fill="#cfe3fb"/><rect x="126" y="126" width="52" height="52" fill="#cfe3fb"/><rect x="178" y="126" width="52" height="52" fill="#cfe3fb"/><rect x="230" y="126" width="52" height="52" fill="#cfe3fb"/><rect x="230" y="74" width="52" height="52" fill="#cfe3fb"/><rect x="282" y="74" width="52" height="52" fill="#cfe3fb"/><rect x="334" y="74" width="52" height="52" fill="#cfe3fb"/><rect x="334" y="22" width="52" height="52" fill="#cfe3fb"/><rect x="334" y="22" width="52" height="52" fill="#3b4252"/><line x1="22" y1="22" x2="22" y2="282" stroke="#c9ced6" stroke-width="1"/><line x1="74" y1="22" x2="74" y2="282" stroke="#c9ced6" stroke-width="1"/><line x1="126" y1="22" x2="126" y2="282" stroke="#c9ced6" stroke-width="1"/><line x1="178" y1="22" x2="178" y2="282" stroke="#c9ced6" stroke-width="1"/><line x1="230" y1="22" x2="230" y2="282" stroke="#c9ced6" stroke-width="1"/><line x1="282" y1="22" x2="282" y2="282" stroke="#c9ced6" stroke-width="1"/><line x1="334" y1="22" x2="334" y2="282" stroke="#c9ced6" stroke-width="1"/><line x1="386" y1="22" x2="386" y2="282" stroke="#c9ced6" stroke-width="1"/><line x1="438" y1="22" x2="438" y2="282" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="22" x2="438" y2="22" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="74" x2="438" y2="74" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="126" x2="438" y2="126" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="178" x2="438" y2="178" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="230" x2="438" y2="230" stroke="#c9ced6" stroke-width="1"/><line x1="22" y1="282" x2="438" y2="282" stroke="#c9ced6" stroke-width="1"/><text x="26" y="191" font-size="11" fill="#57606a">0</text><text x="78" y="191" font-size="11" fill="#57606a">1</text><text x="78" y="139" font-size="11" fill="#57606a">2</text><text x="130" y="139" font-size="11" fill="#57606a">3</text><text x="182" y="139" font-size="11" fill="#57606a">4</text><text x="234" y="139" font-size="11" fill="#57606a">5</text><text x="234" y="87" font-size="11" fill="#57606a">6</text><text x="286" y="87" font-size="11" fill="#57606a">7</text><text x="338" y="87" font-size="11" fill="#57606a">8</text><text x="338" y="35" font-size="11" fill="#fff">9</text><rect x="335.5" y="23.5" width="49" height="49" fill="none" stroke="#d64545" stroke-width="3"/><text x="48" y="17" font-size="10" fill="#57606a" text-anchor="middle">0</text><text x="100" y="17" font-size="10" fill="#57606a" text-anchor="middle">1</text><text x="152" y="17" font-size="10" fill="#57606a" text-anchor="middle">2</text><text x="204" y="17" font-size="10" fill="#57606a" text-anchor="middle">3</text><text x="256" y="17" font-size="10" fill="#57606a" text-anchor="middle">4</text><text x="308" y="17" font-size="10" fill="#57606a" text-anchor="middle">5</text><text x="360" y="17" font-size="10" fill="#57606a" text-anchor="middle">6</text><text x="412" y="17" font-size="10" fill="#57606a" text-anchor="middle">7</text><text x="17" y="51" font-size="10" fill="#57606a" text-anchor="end">0</text><text x="17" y="103" font-size="10" fill="#57606a" text-anchor="end">1</text><text x="17" y="155" font-size="10" fill="#57606a" text-anchor="end">2</text><text x="17" y="207" font-size="10" fill="#57606a" text-anchor="end">3</text><text x="17" y="259" font-size="10" fill="#57606a" text-anchor="end">4</text><line x1="50.6" y1="209.20000000000002" x2="412" y2="42.8" stroke="#1f6feb" stroke-width="2"/><circle cx="50.6" cy="209.20000000000002" r="4.5" fill="#1f6feb"/><text x="57.6" y="225.20000000000002" font-size="12" fill="#1f6feb">o</text><circle cx="74" cy="198.42589928057555" r="5" fill="#fff" stroke="#1f6feb" stroke-width="2"/><circle cx="126" cy="174.4834532374101" r="5" fill="#fff" stroke="#1f6feb" stroke-width="2"/><circle cx="178" cy="150.5410071942446" r="5" fill="#fff" stroke="#1f6feb" stroke-width="2"/><circle cx="230" cy="126.59856115107914" r="5" fill="#fff" stroke="#1f6feb" stroke-width="2"/><circle cx="282" cy="102.65611510791366" r="5" fill="#fff" stroke="#1f6feb" stroke-width="2"/><circle cx="334" cy="78.7136690647482" r="5" fill="#fff" stroke="#1f6feb" stroke-width="2"/><circle cx="386" cy="54.77122302158273" r="5" fill="#fff" stroke="#1f6feb" stroke-width="2"/><rect x="339.2375" y="69" width="10" height="10" fill="#fff" stroke="#f0b400" stroke-width="2.5"/><rect x="226.3" y="121" width="10" height="10" fill="#fff" stroke="#f0b400" stroke-width="2.5"/><rect x="113.36250000000001" y="173" width="10" height="10" fill="#fff" stroke="#f0b400" stroke-width="2.5"/></svg>
+<figcaption>図 2：始点 o = (0.55, 3.6)、方向 d = (6.95, -3.2) の光線（d は正規化せず、t = 1 で終点に届く）。○ は縦の格子線との交点、□ は横の格子線との交点です。DDA は ○ と □ を t の小さい順に拾い、そのたびに隣のセルへ移ります。セル内の数字は訪問順で、9 番目の (6,0) が壁です。この例では tDeltaX = 0.1439、tDeltaY = 0.3125 です。</figcaption>
+</figure>
+<div class="scroll"><table class="num"><thead><tr><th>k</th><th>比較する tMaxX</th><th>比較する tMaxY</th><th>小さい方</th><th>移動後のセル</th><th>そのセルへの進入 t</th></tr></thead><tbody><tr><td>0</td><td colspan="3">始点セル（floor(0.55)=0, floor(3.6)=3）</td><td>(0,3)</td><td>0</td></tr><tr><td>1</td><td class="pick">0.0647</td><td>0.1875</td><td>tMaxX → x へ 1 歩</td><td>(1,3)</td><td>0.0647</td></tr><tr><td>2</td><td>0.2086</td><td class="pick">0.1875</td><td>tMaxY → y へ 1 歩</td><td>(1,2)</td><td>0.1875</td></tr><tr><td>3</td><td class="pick">0.2086</td><td>0.5000</td><td>tMaxX → x へ 1 歩</td><td>(2,2)</td><td>0.2086</td></tr><tr><td>4</td><td class="pick">0.3525</td><td>0.5000</td><td>tMaxX → x へ 1 歩</td><td>(3,2)</td><td>0.3525</td></tr><tr><td>5</td><td class="pick">0.4964</td><td>0.5000</td><td>tMaxX → x へ 1 歩</td><td>(4,2)</td><td>0.4964</td></tr><tr><td>6</td><td>0.6403</td><td class="pick">0.5000</td><td>tMaxY → y へ 1 歩</td><td>(4,1)</td><td>0.5000</td></tr><tr><td>7</td><td class="pick">0.6403</td><td>0.8125</td><td>tMaxX → x へ 1 歩</td><td>(5,1)</td><td>0.6403</td></tr><tr><td>8</td><td class="pick">0.7842</td><td>0.8125</td><td>tMaxX → x へ 1 歩</td><td>(6,1)</td><td>0.7842</td></tr><tr class="hitrow"><td>9</td><td>0.9281</td><td class="pick">0.8125</td><td>tMaxY → y へ 1 歩</td><td>(6,0) 壁</td><td>0.8125</td></tr></tbody></table></div>
+<p>表の各行では、黄色の欄が小さい方です。たとえば k = 3〜5 では <code>tMaxX = 0.2086, 0.3525, 0.4964</code> がいずれも <code>tMaxY = 0.5</code> より小さいので x 方向に 3 歩進み、k = 6 で <code>tMaxY = 0.5</code> の方が小さくなって y 方向に 1 歩進みます（k = 5 の 0.4964 と 0.5 は僅差で、光線が格子点 (4, 2) のすぐ脇を通っていることを表しています）。○ と □ を t の順に並べたものと、表の「小さい方」の列は一致します。</p>
+
+<h3>3.2 なぜ 1 セルも飛ばさないのか（正しさの理由）</h3>
+<p>ループの各回の先頭で、次の<strong>不変条件</strong>が成り立っています。</p>
+<div class="box">
+<p>現在の t を <code>t<sub>cur</sub></code> とすると、</p>
+<ol>
+<li>光線は区間 <code>(t<sub>cur</sub>, min(tMaxX, tMaxY))</code> の間ずっとセル <code>(ix, iy)</code> の内部にある。</li>
+<li><code>tMaxX</code> は <code>t<sub>cur</sub></code> より後で最初に縦の格子線を越える t であり、<code>tMaxY</code> は同じく横の格子線について最初に越える t である。</li>
+</ol>
+</div>
+<p>2 から、<code>min(tMaxX, tMaxY)</code> は「次に<strong>何らかの</strong>格子線を越える t」です。それより前に越える線はないので、その間にほかのセルへ移ることはありません（1 が成り立ちます）。<code>tMaxX</code> の方が小さければ、越えるのは縦線 1 本だけです。セルの幅は 1 なので、光線はちょうど x 方向の隣のセル <code>(ix + stepX, iy)</code> に入ります。この新しい列の向こう側の縦線は、今越えた線からちょうど 1 だけ先にあり、t に換算すると <code>tDeltaX</code> 先です。そのため <code>tMaxX += tDeltaX</code> で 2 が保たれます。y についても同様です。</p>
+<p>帰納法により、DDA が訪問するセルの列は、<strong>光線が内部を通過するセルを、通過する順にちょうど 1 回ずつ並べたもの</strong>になります。飛ばされるセルも、余分に含まれるセルもありません。したがって、最初に見つかった壁セルが、定義どおりの「最初にぶつかる壁セル」です。固定刻みとの違いは、<strong>「点を置いて調べる」のではなく「セルの切り替わりを直接たどる」</strong>点にあります。弦の長さがどれほど短くても、境界を越えるという出来事は必ず 1 回ずつ発生するので、見逃しは起きません。</p>
+
+<h3>3.3 なぜ通過セル数に比例する手間で済むのか</h3>
+<p>1 歩ごとに越える格子線はちょうど 1 本です（角を通るときは 2 本を同時に越えます。<a href="#e-corner">5.4</a> を参照）。始点のセル <code>(x<sub>0</sub>, y<sub>0</sub>)</code> から終点のセル <code>(x<sub>1</sub>, y<sub>1</sub>)</code> までに越える縦線は <code>|x<sub>1</sub> − x<sub>0</sub>|</code> 本、横線は <code>|y<sub>1</sub> − y<sub>0</sub>|</code> 本なので、</p>
+<p style="text-align:center"><code>歩数 = |Δix| + |Δiy| ≤ √2·L + 2　　（L は光線の長さ）</code></p>
+<p>となります。歩数は訪問するセル数より 1 少ないだけなので、計算量は<strong>実際に通過したセル数に比例</strong>します。刻み幅のような精度パラメータはどこにも出てきません。実測では、2 つのマップで当たった光線（14,633 本と 18,105 本）のすべてについて、歩数が始点セルから衝突セルまでのマンハッタン距離と一致しました。</p>
+
+<!-- ============================================================ -->
+<h2 id="bench">4. 実測：正確さとコスト</h2>
+<p>64×64 のグリッドを 2 種類用意し、それぞれ 20,000 本の光線（始点は空きセル内のランダムな位置、方向はランダム）を投げて、総当たり法の正解と比べました。</p>
+<ul>
+<li><strong>ランダム壁 5%</strong>：各セルが 5% の確率で壁（壁 212 セル、正解で何かに当たる光線は 14,633 本）。</li>
+<li><strong>斜め 1 セル厚の壁</strong>：<code>(x+y) mod 16 = 0</code> または <code>(x−y) mod 16 = 0</code> のセルが壁で、菱形の部屋が並ぶマップ（壁 480 セル、当たる光線は 18,105 本）。壁セルは角でしか接していないので、厳密には光線が部屋の外へ抜けることはほぼありません。</li>
+</ul>
+<h3>ランダム壁 5%</h3>
+<div class="scroll"><table class="num"><thead><tr><th>方式</th><th>誤り率</th><th>見逃し<br><small>(壁に当たらず)</small></th><th>別のセル<br><small>(奥の壁を返す)</small></th><th>調べた点・セル数<br><small>(1 本平均)</small></th><th>µs / 光線</th><th>当たり位置の平均誤差</th></tr></thead><tbody><tr class="dda"><td>DDA</td><td>0.00%</td><td>0</td><td>0</td><td>15.17</td><td>0.319</td><td>0（総当たりと一致）</td></tr><tr><td>固定刻み h=1</td><td>18.22%</td><td>1423</td><td>2221</td><td>14.4</td><td>0.214</td><td>0.4529</td></tr><tr><td>固定刻み h=0.5</td><td>9.24%</td><td>660</td><td>1188</td><td>25.3</td><td>0.259</td><td>0.2403</td></tr><tr><td>固定刻み h=0.25</td><td>4.63%</td><td>316</td><td>610</td><td>47.4</td><td>0.349</td><td>0.1232</td></tr><tr><td>固定刻み h=0.1</td><td>1.75%</td><td>120</td><td>230</td><td>113.7</td><td>0.676</td><td>0.0495</td></tr><tr><td>固定刻み h=0.05</td><td>0.84%</td><td>58</td><td>110</td><td>224.2</td><td>1.204</td><td>0.0250</td></tr><tr><td>固定刻み h=0.02</td><td>0.33%</td><td>25</td><td>41</td><td>556.6</td><td>2.792</td><td>0.0099</td></tr><tr><td>固定刻み h=0.01</td><td>0.14%</td><td>10</td><td>19</td><td>1109.9</td><td>5.438</td><td>0.0050</td></tr><tr><td>固定刻み h=0.005</td><td>0.07%</td><td>6</td><td>8</td><td>2216.6</td><td>10.734</td><td>0.0025</td></tr><tr><td>固定刻み h=0.001</td><td>0.01%</td><td>1</td><td>2</td><td>11068.7</td><td>53.734</td><td>0.0005</td></tr></tbody></table></div>
+<h3>斜め 1 セル厚の壁</h3>
+<div class="scroll"><table class="num"><thead><tr><th>方式</th><th>誤り率</th><th>見逃し<br><small>(壁に当たらず)</small></th><th>別のセル<br><small>(奥の壁を返す)</small></th><th>調べた点・セル数<br><small>(1 本平均)</small></th><th>µs / 光線</th><th>当たり位置の平均誤差</th></tr></thead><tbody><tr class="dda"><td>DDA</td><td>0.00%</td><td>0</td><td>0</td><td>7.10</td><td>0.175</td><td>0（総当たりと一致）</td></tr><tr><td>固定刻み h=1</td><td>24.19%</td><td>946</td><td>3891</td><td>7.7</td><td>0.171</td><td>0.4552</td></tr><tr><td>固定刻み h=0.5</td><td>12.32%</td><td>449</td><td>2015</td><td>12.1</td><td>0.180</td><td>0.2398</td></tr><tr><td>固定刻み h=0.25</td><td>6.13%</td><td>207</td><td>1019</td><td>21.1</td><td>0.223</td><td>0.1226</td></tr><tr><td>固定刻み h=0.1</td><td>2.33%</td><td>81</td><td>386</td><td>47.9</td><td>0.348</td><td>0.0495</td></tr><tr><td>固定刻み h=0.05</td><td>1.07%</td><td>37</td><td>177</td><td>92.8</td><td>0.560</td><td>0.0250</td></tr><tr><td>固定刻み h=0.02</td><td>0.44%</td><td>15</td><td>73</td><td>228.1</td><td>1.203</td><td>0.0100</td></tr><tr><td>固定刻み h=0.01</td><td>0.21%</td><td>6</td><td>35</td><td>453.3</td><td>2.272</td><td>0.0050</td></tr><tr><td>固定刻み h=0.005</td><td>0.09%</td><td>1</td><td>17</td><td>904.1</td><td>4.411</td><td>0.0025</td></tr><tr><td>固定刻み h=0.001</td><td>0.03%</td><td>0</td><td>6</td><td>4510.5</td><td>21.987</td><td>0.0005</td></tr></tbody></table></div>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 320" width="680" height="320" class="fig" role="img" aria-label="誤り率と時間のグラフ"><g transform="translate(0,0)"><text x="58" y="16" font-size="12" font-weight="bold" fill="#24292f">誤り率（最初の衝突セルが正解と違う割合）</text><line x1="58" x2="324" y1="256" y2="256" stroke="#eee"/><text x="54" y="259" font-size="10" text-anchor="end" fill="#57606a">0.01</text><line x1="58" x2="324" y1="198.5" y2="198.5" stroke="#eee"/><text x="54" y="201.5" font-size="10" text-anchor="end" fill="#57606a">0.1</text><line x1="58" x2="324" y1="141" y2="141" stroke="#eee"/><text x="54" y="144" font-size="10" text-anchor="end" fill="#57606a">1</text><line x1="58" x2="324" y1="83.5" y2="83.5" stroke="#eee"/><text x="54" y="86.5" font-size="10" text-anchor="end" fill="#57606a">10</text><line x1="58" x2="324" y1="26" y2="26" stroke="#eee"/><text x="54" y="29" font-size="10" text-anchor="end" fill="#57606a">100</text><line x1="58" x2="58" y1="26" y2="256" stroke="#eee"/><text x="58" y="270" font-size="10" text-anchor="middle" fill="#57606a">0.001</text><line x1="146.66666666666666" x2="146.66666666666666" y1="26" y2="256" stroke="#eee"/><text x="146.66666666666666" y="270" font-size="10" text-anchor="middle" fill="#57606a">0.01</text><line x1="235.33333333333331" x2="235.33333333333331" y1="26" y2="256" stroke="#eee"/><text x="235.33333333333331" y="270" font-size="10" text-anchor="middle" fill="#57606a">0.1</text><line x1="324" x2="324" y1="26" y2="256" stroke="#eee"/><text x="324" y="270" font-size="10" text-anchor="middle" fill="#57606a">1</text><text x="191" y="292" font-size="11" text-anchor="middle" fill="#57606a">刻み幅 h（セル単位）</text><text x="12" y="141" font-size="11" fill="#57606a" transform="rotate(-90 12 141)" text-anchor="middle">誤り率 [%]</text><polyline points="324,68.51846857337368 297.3086737177937,85.47386165484387 270.6173474355873,102.72909301646769 235.33333333333331,127.02531220053807 208.642007051127,145.3539410514418 173.357992948873,168.68544845702147 146.66666666666666,189.22133987148894 119.97534038446032,207.40686269918024 58,245.87475260429832" fill="none" stroke="#1f6feb" stroke-width="2"/><circle cx="324" cy="68.51846857337368" r="3" fill="#1f6feb"/><circle cx="297.3086737177937" cy="85.47386165484387" r="3" fill="#1f6feb"/><circle cx="270.6173474355873" cy="102.72909301646769" r="3" fill="#1f6feb"/><circle cx="235.33333333333331" cy="127.02531220053807" r="3" fill="#1f6feb"/><circle cx="208.642007051127" cy="145.3539410514418" r="3" fill="#1f6feb"/><circle cx="173.357992948873" cy="168.68544845702147" r="3" fill="#1f6feb"/><circle cx="146.66666666666666" cy="189.22133987148894" r="3" fill="#1f6feb"/><circle cx="119.97534038446032" cy="207.40686269918024" r="3" fill="#1f6feb"/><circle cx="58" cy="245.87475260429832" r="3" fill="#1f6feb"/><polyline points="324,61.446099725842735 297.3086737177937,78.28988429986663 270.6173474355873,95.72102271519114 235.33333333333331,119.82350411812746 208.642007051127,139.31043278310045 173.357992948873,161.50147110204423 146.66666666666666,180.57415298929413 119.97534038446032,201.13105570723883 58,228.56552785361941" fill="none" stroke="#d64545" stroke-width="2"/><circle cx="324" cy="61.446099725842735" r="3" fill="#d64545"/><circle cx="297.3086737177937" cy="78.28988429986663" r="3" fill="#d64545"/><circle cx="270.6173474355873" cy="95.72102271519114" r="3" fill="#d64545"/><circle cx="235.33333333333331" cy="119.82350411812746" r="3" fill="#d64545"/><circle cx="208.642007051127" cy="139.31043278310045" r="3" fill="#d64545"/><circle cx="173.357992948873" cy="161.50147110204423" r="3" fill="#d64545"/><circle cx="146.66666666666666" cy="180.57415298929413" r="3" fill="#d64545"/><circle cx="119.97534038446032" cy="201.13105570723883" r="3" fill="#d64545"/><circle cx="58" cy="228.56552785361941" r="3" fill="#d64545"/><rect x="58" y="26" width="266" height="230" fill="none" stroke="#bbb"/></g><g transform="translate(340,0)"><text x="58" y="16" font-size="12" font-weight="bold" fill="#24292f">1 本あたりの時間（破線は DDA）</text><line x1="58" x2="324" y1="256" y2="256" stroke="#eee"/><text x="54" y="259" font-size="10" text-anchor="end" fill="#57606a">0.1</text><line x1="58" x2="324" y1="179.33333333333334" y2="179.33333333333334" stroke="#eee"/><text x="54" y="182.33333333333334" font-size="10" text-anchor="end" fill="#57606a">1</text><line x1="58" x2="324" y1="102.66666666666667" y2="102.66666666666667" stroke="#eee"/><text x="54" y="105.66666666666667" font-size="10" text-anchor="end" fill="#57606a">10</text><line x1="58" x2="324" y1="26" y2="26" stroke="#eee"/><text x="54" y="29" font-size="10" text-anchor="end" fill="#57606a">100</text><line x1="58" x2="58" y1="26" y2="256" stroke="#eee"/><text x="58" y="270" font-size="10" text-anchor="middle" fill="#57606a">0.001</text><line x1="146.66666666666666" x2="146.66666666666666" y1="26" y2="256" stroke="#eee"/><text x="146.66666666666666" y="270" font-size="10" text-anchor="middle" fill="#57606a">0.01</text><line x1="235.33333333333331" x2="235.33333333333331" y1="26" y2="256" stroke="#eee"/><text x="235.33333333333331" y="270" font-size="10" text-anchor="middle" fill="#57606a">0.1</text><line x1="324" x2="324" y1="26" y2="256" stroke="#eee"/><text x="324" y="270" font-size="10" text-anchor="middle" fill="#57606a">1</text><text x="191" y="292" font-size="11" text-anchor="middle" fill="#57606a">刻み幅 h（セル単位）</text><text x="12" y="141" font-size="11" fill="#57606a" transform="rotate(-90 12 141)" text-anchor="middle">µs / 光線</text><polyline points="324,230.71187064416662 297.3086737177937,224.3484128807496 270.6173474355873,214.3666924605879 235.33333333333331,192.36558201070764 208.642007051127,173.16081992357473 173.357992948873,145.14761786927187 146.66666666666666,122.95079382553541 119.97534038446032,100.3076731599814 58,46.68062424923798" fill="none" stroke="#1f6feb" stroke-width="2"/><circle cx="324" cy="230.71187064416662" r="3" fill="#1f6feb"/><circle cx="297.3086737177937" cy="224.3484128807496" r="3" fill="#1f6feb"/><circle cx="270.6173474355873" cy="214.3666924605879" r="3" fill="#1f6feb"/><circle cx="235.33333333333331" cy="192.36558201070764" r="3" fill="#1f6feb"/><circle cx="208.642007051127" cy="173.16081992357473" r="3" fill="#1f6feb"/><circle cx="173.357992948873" cy="145.14761786927187" r="3" fill="#1f6feb"/><circle cx="146.66666666666666" cy="122.95079382553541" r="3" fill="#1f6feb"/><circle cx="119.97534038446032" cy="100.3076731599814" r="3" fill="#1f6feb"/><circle cx="58" cy="46.68062424923798" r="3" fill="#1f6feb"/><line x1="58" x2="324" y1="217.39118557765778" y2="217.39118557765778" stroke="#1f6feb" stroke-dasharray="5 4"/><polyline points="324,238.23055849524073 297.3086737177937,236.4032211887432 270.6173474355873,229.29140176085048 235.33333333333331,214.5014165330942 208.642007051127,198.6213827378831 173.357992948873,173.18877003171065 146.66666666666666,152.00700965730186 119.97534038446032,129.91984461740304 58,76.4343355404629" fill="none" stroke="#d64545" stroke-width="2"/><circle cx="324" cy="238.23055849524073" r="3" fill="#d64545"/><circle cx="297.3086737177937" cy="236.4032211887432" r="3" fill="#d64545"/><circle cx="270.6173474355873" cy="229.29140176085048" r="3" fill="#d64545"/><circle cx="235.33333333333331" cy="214.5014165330942" r="3" fill="#d64545"/><circle cx="208.642007051127" cy="198.6213827378831" r="3" fill="#d64545"/><circle cx="173.357992948873" cy="173.18877003171065" r="3" fill="#d64545"/><circle cx="146.66666666666666" cy="152.00700965730186" r="3" fill="#d64545"/><circle cx="119.97534038446032" cy="129.91984461740304" r="3" fill="#d64545"/><circle cx="58" cy="76.4343355404629" r="3" fill="#d64545"/><line x1="58" x2="324" y1="237.27588202714074" y2="237.27588202714074" stroke="#d64545" stroke-dasharray="5 4"/><rect x="58" y="26" width="266" height="230" fill="none" stroke="#bbb"/></g><g font-size="11"><rect x="140" y="308" width="14" height="3" fill="#1f6feb"/><text x="158" y="312" fill="#24292f">ランダム壁 5%</text><rect x="270" y="308" width="14" height="3" fill="#d64545"/><text x="288" y="312" fill="#24292f">斜め 1 セル厚の壁</text><line x1="410" x2="430" y1="309" y2="309" stroke="#555" stroke-dasharray="5 4"/><text x="436" y="312" fill="#24292f">DDA（右図）</text></g></svg>
+<figcaption>図 3：固定刻みの誤り率（左）と 1 本あたりの時間（右、破線は DDA）。両対数グラフで、どちらもほぼ傾き 1 の直線になります。つまり、誤り率は h に比例し、時間は 1/h に比例します。時間はこの環境（Windows・Node.js v26.7.0）での一例で、実行のたびに数 % から数十 % 変動します。</figcaption>
+</figure>
+<p>表から読み取れることをまとめます。</p>
+<ul>
+<li><strong>DDA は 2 つのマップの計 40,000 本すべてで総当たりと一致</strong>し、進入 t も完全に同じ値でした（両者が同じ式 <code>(境界 − o)/d</code> で t を計算しているためです）。</li>
+<li>固定刻みは h = 1 だと DDA より速いものの、ランダム壁で 18%、斜め壁で 24% の光線について答えを間違えます。DDA と同程度の時間（h ≈ 0.5）では誤り率が約 1 割です。誤りを 0.1% 前後まで下げるには、DDA の十数倍から数十倍の時間がかかります。</li>
+<li>斜め壁マップでは、h = 0.001 でも 6 本が奥の壁で止まりました。DDA の歩数は平均 6.1 で、1 本あたりの時間は固定刻み h = 0.001 の約 1/125 でした。</li>
+<li>総当たり法は 1 本あたり約 10 µs かかりました。これは壁の数に比例するので、検証用の基準としてのみ使います。</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="edges">5. 境界条件と実装上の落とし穴</h2>
+<p>DDA の考え方は単純ですが、浮動小数点で実装すると「ちょうど境界上」の扱いで間違えやすくなります。以下では、ありがちな素朴な実装（始点を <code>floor</code> または <code>int</code> だけで決める、符号を <code>dx &gt; 0 ? 1 : -1</code> で決める、<code>tMax = 境界までの距離 × tDelta</code> で初期化して累積加算する、<code>if (tMaxX &lt; tMaxY)</code> で分岐する）と、本文の安全版を比較します。</p>
+<p>まとめとして、境界上の座標・軸平行・負方向・格子点通過・グリッド外からの進入を意図的に多く含むランダム入力 187,693 件（16×16 グリッド）で、安全版と総当たり法を照合しました（<code>experiments/fuzz.mjs</code>）。結果は<span class="good">不一致 0 件</span>で、ステップ数の上限に達したケースもありませんでした。同じ入力のうち始点がグリッド内のものについて、素朴な実装を<strong>同着の方針をそろえた</strong>安全版と比べると、次の割合で結果が食い違いました。</p>
+<table class="num"><thead><tr><th>入力の種類</th><th>件数</th><th>素朴な実装の不一致</th><th>主な原因</th></tr></thead><tbody>
+<tr><td>始点の座標が整数（境界上・格子点上）</td><td>42,533</td><td class="bad">3,952（9.3%）</td><td>始点セルの決め方（5.1）</td></tr>
+<tr><td>軸平行（dx = 0 または dy = 0）</td><td>9,947</td><td class="bad">264（2.7%）</td><td>境界上の始点から負方向へ進む場合（5.1、5.2）</td></tr>
+<tr><td>それ以外</td><td>31,103</td><td>46（0.15%）</td><td>累積加算で角の同着が崩れる（5.4）</td></tr>
+</tbody></table>
+
+<h3 id="e-boundary">5.1 始点がセル境界上にある</h3>
+<p><code>ox</code> がちょうど整数のとき、<code>floor(ox)</code> は境界の<strong>右側</strong>（+x 側）のセルを返します。光線が +x へ進むならこれで正しいのですが、−x へ進む場合、光線は右側のセルの内部を一度も通りません。それにもかかわらず、素朴な実装は最初にそのセルを調べてしまいます。そこが壁なら <code>t = 0</code> で衝突したと判定されます。</p>
+<p>実際にこれが問題になるのが、<strong>反射や貫通のために、当たった位置から光線を再発射する</strong>場面です。下の例では、(1.5, 0.5) から +x へ投げた光線が壁 (3,0) の左面 x = 3.0 に当たり、そこから −x 方向へ反射させています。</p>
+<figure><div class="figs"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 364 126" width="364" height="126" role="img" aria-label="floor のみの始点" class="fig"><rect x="182" y="14" width="56" height="56" fill="#cfe3fb"/><rect x="14" y="14" width="56" height="56" fill="#3b4252"/><rect x="182" y="14" width="56" height="56" fill="#3b4252"/><line x1="14" y1="14" x2="14" y2="70" stroke="#c9ced6" stroke-width="1"/><line x1="70" y1="14" x2="70" y2="70" stroke="#c9ced6" stroke-width="1"/><line x1="126" y1="14" x2="126" y2="70" stroke="#c9ced6" stroke-width="1"/><line x1="182" y1="14" x2="182" y2="70" stroke="#c9ced6" stroke-width="1"/><line x1="238" y1="14" x2="238" y2="70" stroke="#c9ced6" stroke-width="1"/><line x1="294" y1="14" x2="294" y2="70" stroke="#c9ced6" stroke-width="1"/><line x1="350" y1="14" x2="350" y2="70" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="14" x2="350" y2="14" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="70" x2="350" y2="70" stroke="#c9ced6" stroke-width="1"/><rect x="183.5" y="15.5" width="53" height="53" fill="none" stroke="#d64545" stroke-width="3"/><line x1="182" y1="42" x2="42" y2="42" stroke="#1f6feb" stroke-width="2"/><circle cx="182" cy="42" r="4.5" fill="#1f6feb"/><text x="14" y="88" font-size="12" fill="#24292f">floor だけ：floor(3.0) = 3 → 壁 (3,0) の中と判定</text><text x="14" y="104" font-size="12" fill="#24292f">t = 0 で即衝突し、先へ進めない</text></svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 364 126" width="364" height="126" role="img" aria-label="方向つきの始点" class="fig"><rect x="126" y="14" width="56" height="56" fill="#cfe3fb"/><rect x="70" y="14" width="56" height="56" fill="#cfe3fb"/><rect x="14" y="14" width="56" height="56" fill="#cfe3fb"/><rect x="14" y="14" width="56" height="56" fill="#3b4252"/><rect x="182" y="14" width="56" height="56" fill="#3b4252"/><line x1="14" y1="14" x2="14" y2="70" stroke="#c9ced6" stroke-width="1"/><line x1="70" y1="14" x2="70" y2="70" stroke="#c9ced6" stroke-width="1"/><line x1="126" y1="14" x2="126" y2="70" stroke="#c9ced6" stroke-width="1"/><line x1="182" y1="14" x2="182" y2="70" stroke="#c9ced6" stroke-width="1"/><line x1="238" y1="14" x2="238" y2="70" stroke="#c9ced6" stroke-width="1"/><line x1="294" y1="14" x2="294" y2="70" stroke="#c9ced6" stroke-width="1"/><line x1="350" y1="14" x2="350" y2="70" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="14" x2="350" y2="14" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="70" x2="350" y2="70" stroke="#c9ced6" stroke-width="1"/><rect x="15.5" y="15.5" width="53" height="53" fill="none" stroke="#d64545" stroke-width="3"/><line x1="182" y1="42" x2="70" y2="42" stroke="#1f6feb" stroke-width="2"/><circle cx="182" cy="42" r="4.5" fill="#1f6feb"/><text x="14" y="88" font-size="12" fill="#24292f">方向つき floor：(2,0) から走査を開始</text><text x="14" y="104" font-size="12" fill="#24292f">(0,0) に t = 2 で衝突</text></svg></div>
+<figcaption>図 4：始点 x = 3.0 から −x 方向へ進む光線。左は floor だけで始点セルを決めた場合で、背後の壁 (3,0) の中にいると判定され、t = 0 で衝突して止まります。右は方向つきの floor を使った場合で、(2,0) から正しく走査します（Python の <code>edge_cases.py</code> C 節でも同じ結果になりました）。</figcaption></figure>
+<p><strong>対策（方向つき floor）</strong>：座標が整数で、かつその軸で負の方向へ進むときは、1 つ小さいセルから始めます。</p>
+<pre><code>i = floor(p)
+if d &lt; 0 and i == p: i -= 1</code></pre>
+<p>このとき、−x 方向の最初の <code>tMaxX = (ix − ox)/dx</code> は 0 ではなく <code>1/|dx|</code> になり、式の意味とも一致します。なお、固定刻みも最初の標本点 <code>p(0)</code> を <code>floor</code> でセルに変換するので、同じ場面で同じ誤り（t = 0 で背後の壁に衝突）を起こします。8 章のデモの「境界上の始点から負方向へ」で確認できます。</p>
+<div class="box warn">
+<p><strong>当たった位置を再計算すると、境界の向こう側に落ちることがあります。</strong> 再発射の始点を <code>o + t·d</code> で計算すると、丸め誤差のため、ちょうど境界上にならないことがあります。ランダムな 200,000 件で試したところ、93.9% はちょうど境界上でしたが、<span class="bad">2.7% は壁セルの内側</span>、3.4% は手前側に落ちました。壁の内側に落ちると、方向つき floor を使っていても壁の中から始まってしまいます。再発射するときは、<strong>DDA が知っている直前のセル番号をそのまま始点セルとして使う</strong>か、当たった軸の座標を境界の整数値にそろえ（スナップし）てから始めるのが安全です。</p>
+</div>
+
+<h3 id="e-axis">5.2 光線が軸平行（dx = 0 や dy = 0）</h3>
+<p>dx = 0 の光線は縦の格子線を一度も越えないので、<code>tMaxX = tDeltaX = ∞</code> とすれば、比較で x が選ばれることはなくなり、正しく動きます。問題は、この ∞ を<strong>どのように作るか</strong>です。</p>
+<ul>
+<li><strong>Python</strong>：<code>1 / 0.0</code> は <code>ZeroDivisionError</code> になります（実測）。そのため、dx == 0 を明示的に分岐する必要があります。</li>
+<li><strong>JavaScript / C など（IEEE 754）</strong>：<code>1/0 = Infinity</code> となり、例外は出ません。ただし、<code>0 * Infinity</code> や <code>0 / 0</code> は <code>NaN</code> になります。素朴な実装で dx = 0 かつ始点が境界上（ox が整数）のとき、<code>dx &gt; 0 ? 1 : -1</code> で負側の式が選ばれ、<code>tMaxX = (ox − ix) × tDeltaX = 0 × ∞ = NaN</code> となります。</li>
+</ul>
+<p><code>NaN</code> との比較は常に false になるため、その後の挙動は<strong>比較の書き方によって偶然決まります</strong>。Node.js で、始点 (2, 0.5)、方向 (0, 1)（真下）を試した結果は次のとおりです。</p>
+<table><thead><tr><th>分岐の書き方</th><th>訪問したセル</th><th>評価</th></tr></thead><tbody>
+<tr><td><code>if (tMaxX &lt; tMaxY) x へ; else y へ</code></td><td>(2,0) (2,1) (2,2) (2,3) …</td><td>偶然正しい</td></tr>
+<tr><td><code>if (tMaxY &lt; tMaxX) y へ; else x へ</code></td><td>(2,0) (1,0) (0,0) (−1,0) …</td><td class="bad">真下へ進むはずが左へ暴走</td></tr>
+</tbody></table>
+<p>始点が 2.5 のように境界上でなければ、<code>1 × ∞ = ∞</code> となるので問題は表に出ません。「普段は動くが、整数座標から撃ったときだけ壊れる」種類の不具合になります。dx = −0（負のゼロ）でも同じ結果でした。</p>
+<p><strong>対策</strong>：d = 0 の軸には ∞ を<strong>直接代入</strong>し、<code>0 × ∞</code> や <code>0/0</code> を計算する経路を作らないようにします。符号は <code>dx &gt; 0 ? 1 : dx &lt; 0 ? -1 : 0</code> の 3 通りで決めます。安全版は、同じ入力（dx = 0 と −0 の両方）で (2,0) から (2,6) まで正しく進みました。</p>
+<div class="box">
+<p><strong>グリッド線の上を走る光線</strong>（dx = 0 かつ ox が整数）は、両側の列に「接している」だけで、どちらの内部も通りません。1 章の定義では何にも当たらないことになりますが、ゲームでは多くの場合、どちらかの列（あるいは両方）を壁として扱いたいはずです。安全版は、方向つき floor の結果として +x 側の列を走査します。Python の実験では、x = 2.0 を真下へ進む光線は壁 (2,5) には当たり、壁 (1,5) には当たりませんでした。用途に応じて、両側の列を調べるなどの方針を明示的に決めてください。</p>
+</div>
+
+<h3 id="e-neg">5.3 負の方向へ進む</h3>
+<p>負の方向へ進むときに次に越える境界は、現在のセルの<strong>左端（下端）<code>ix</code></strong>であり、右端 <code>ix + 1</code> ではありません。<code>tMaxX = (ix + 1 − ox)/|dx|</code> のように片方の式を両方向で使い回すと、初期値が最大 1 セル分ずれます。</p>
+<p>もう 1 つの典型的な間違いは、<strong>切り捨てによる整数化</strong>です。Python の <code>int(-0.5)</code>、JavaScript の <code>Math.trunc(-0.5)</code> や <code>-0.5 | 0</code> は、どれも 0 を返します（実測）。正しいセル番号は <code>floor(-0.5) = -1</code> です。座標が負になりうる場面（無限に広がるワールドや、原点を中心にしたチャンク座標など）では、始点セルが 1 つずれます。</p>
+<table><thead><tr><th>ケース（無限グリッド）</th><th>int で始点を決めた場合</th><th>floor / 安全版</th></tr></thead><tbody>
+<tr><td>始点 (−2.5, 0.5)、+x 方向、壁 (−2,0)</td><td class="bad">始点セルが (−2,0) になり、「壁の中にいる」と判定されて t = 0</td><td>(−3,0) から始まり、t = 0.5 で (−2,0) に進入</td></tr>
+<tr><td>始点 (−2.5, 0.5)、−x 方向、壁 (−4,0)</td><td>最初の tMaxX が <span class="bad">−0.5（負の t）</span>。最終結果はたまたま正しい</td><td>t = 0.5 で (−4,0)</td></tr>
+</tbody></table>
+<p>2 行目のように<strong>負の t が出ても、結果がたまたま正しくなる</strong>ことがあります。テストを通ってしまいやすいので、<code>tMax ≥ t<sub>cur</sub></code> を assert で確認しておくと安心です。</p>
+
+<h3 id="e-corner">5.4 ちょうど格子点（角）を通過する</h3>
+<p>光線が格子点をちょうど通ると <code>tMaxX == tMaxY</code>（同着）になります。このとき光線は斜め向かいのセルへ直接移り、横と縦の 2 つの隣接セルには<strong>点で接するだけ</strong>です。これらの隣接セルを調べるかどうかは、アルゴリズムではなく<strong>仕様</strong>として決める必要があります。</p>
+<figure><div class="figs"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 164 204" width="164" height="204" role="img" aria-label="y 先（教科書の &lt;）" class="fig"><rect x="14" y="14" width="34" height="34" fill="#cfe3fb"/><rect x="14" y="48" width="34" height="34" fill="#cfe3fb"/><rect x="48" y="14" width="34" height="34" fill="#3b4252"/><rect x="14" y="48" width="34" height="34" fill="#3b4252"/><rect x="116" y="116" width="34" height="34" fill="#3b4252"/><line x1="14" y1="14" x2="14" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="48" y1="14" x2="48" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="82" y1="14" x2="82" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="116" y1="14" x2="116" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="150" y1="14" x2="150" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="14" x2="150" y2="14" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="48" x2="150" y2="48" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="82" x2="150" y2="82" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="116" x2="150" y2="116" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="150" x2="150" y2="150" stroke="#c9ced6" stroke-width="1"/><rect x="15.5" y="49.5" width="31" height="31" fill="none" stroke="#d64545" stroke-width="3"/><line x1="31" y1="31" x2="146.6" y2="146.6" stroke="#1f6feb" stroke-width="2"/><circle cx="31" cy="31" r="4.5" fill="#1f6feb"/><text x="14" y="168" font-size="12" fill="#24292f">y 先（教科書の &lt;）</text><text x="14" y="184" font-size="11" fill="#57606a">結果: (0,1) t=0.5</text></svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 164 204" width="164" height="204" role="img" aria-label="x 先" class="fig"><rect x="14" y="14" width="34" height="34" fill="#cfe3fb"/><rect x="48" y="14" width="34" height="34" fill="#cfe3fb"/><rect x="48" y="14" width="34" height="34" fill="#3b4252"/><rect x="14" y="48" width="34" height="34" fill="#3b4252"/><rect x="116" y="116" width="34" height="34" fill="#3b4252"/><line x1="14" y1="14" x2="14" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="48" y1="14" x2="48" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="82" y1="14" x2="82" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="116" y1="14" x2="116" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="150" y1="14" x2="150" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="14" x2="150" y2="14" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="48" x2="150" y2="48" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="82" x2="150" y2="82" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="116" x2="150" y2="116" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="150" x2="150" y2="150" stroke="#c9ced6" stroke-width="1"/><rect x="49.5" y="15.5" width="31" height="31" fill="none" stroke="#d64545" stroke-width="3"/><line x1="31" y1="31" x2="146.6" y2="146.6" stroke="#1f6feb" stroke-width="2"/><circle cx="31" cy="31" r="4.5" fill="#1f6feb"/><text x="14" y="168" font-size="12" fill="#24292f">x 先</text><text x="14" y="184" font-size="11" fill="#57606a">結果: (1,0) t=0.5</text></svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 164 204" width="164" height="204" role="img" aria-label="斜めに 1 歩" class="fig"><rect x="14" y="14" width="34" height="34" fill="#cfe3fb"/><rect x="48" y="48" width="34" height="34" fill="#cfe3fb"/><rect x="82" y="82" width="34" height="34" fill="#cfe3fb"/><rect x="116" y="116" width="34" height="34" fill="#cfe3fb"/><rect x="48" y="14" width="34" height="34" fill="#3b4252"/><rect x="14" y="48" width="34" height="34" fill="#3b4252"/><rect x="116" y="116" width="34" height="34" fill="#3b4252"/><line x1="14" y1="14" x2="14" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="48" y1="14" x2="48" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="82" y1="14" x2="82" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="116" y1="14" x2="116" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="150" y1="14" x2="150" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="14" x2="150" y2="14" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="48" x2="150" y2="48" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="82" x2="150" y2="82" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="116" x2="150" y2="116" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="150" x2="150" y2="150" stroke="#c9ced6" stroke-width="1"/><rect x="117.5" y="117.5" width="31" height="31" fill="none" stroke="#d64545" stroke-width="3"/><line x1="31" y1="31" x2="146.6" y2="146.6" stroke="#1f6feb" stroke-width="2"/><circle cx="31" cy="31" r="4.5" fill="#1f6feb"/><text x="14" y="168" font-size="12" fill="#24292f">斜めに 1 歩</text><text x="14" y="184" font-size="11" fill="#57606a">結果: (3,3) t=2.5</text></svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 164 204" width="164" height="204" role="img" aria-label="スーパーカバー" class="fig"><rect x="14" y="14" width="34" height="34" fill="#cfe3fb"/><rect x="48" y="14" width="34" height="34" fill="#cfe3fb"/><rect x="14" y="48" width="34" height="34" fill="#cfe3fb"/><rect x="48" y="14" width="34" height="34" fill="#3b4252"/><rect x="14" y="48" width="34" height="34" fill="#3b4252"/><rect x="116" y="116" width="34" height="34" fill="#3b4252"/><line x1="14" y1="14" x2="14" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="48" y1="14" x2="48" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="82" y1="14" x2="82" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="116" y1="14" x2="116" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="150" y1="14" x2="150" y2="150" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="14" x2="150" y2="14" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="48" x2="150" y2="48" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="82" x2="150" y2="82" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="116" x2="150" y2="116" stroke="#c9ced6" stroke-width="1"/><line x1="14" y1="150" x2="150" y2="150" stroke="#c9ced6" stroke-width="1"/><rect x="49.5" y="15.5" width="31" height="31" fill="none" stroke="#d64545" stroke-width="3"/><line x1="31" y1="31" x2="146.6" y2="146.6" stroke="#1f6feb" stroke-width="2"/><circle cx="31" cy="31" r="4.5" fill="#1f6feb"/><text x="14" y="168" font-size="12" fill="#24292f">スーパーカバー</text><text x="14" y="184" font-size="11" fill="#57606a">結果: (1,0) t=0.5</text></svg></div>
+<figcaption>図 5：始点 (0.5, 0.5)、方向 (1, 1) の光線が格子点 (1,1) を通過する場面。両側の (1,0) と (0,1) が壁で、奥の (3,3) も壁です。水色は訪問したセル、赤枠は結果です。</figcaption></figure>
+<div class="scroll"><table><thead><tr><th>方針</th><th>両側に壁<br>(1,0),(0,1)</th><th>右だけ壁<br>(1,0)</th><th>下だけ壁<br>(0,1)</th></tr></thead><tbody><tr><td>y 先（<code>if (tMaxX &lt; tMaxY)</code> の else 側）</td><td>(0,1) t=0.5</td><td>(3,3) t=2.5</td><td>(0,1) t=0.5</td></tr><tr><td>x 先（<code>&lt;=</code> で x を優先）</td><td>(1,0) t=0.5</td><td>(1,0) t=0.5</td><td>(3,3) t=2.5</td></tr><tr><td>斜めに 1 歩</td><td>(3,3) t=2.5</td><td>(3,3) t=2.5</td><td>(3,3) t=2.5</td></tr><tr><td>スーパーカバー</td><td>(1,0) t=0.5</td><td>(1,0) t=0.5</td><td>(0,1) t=0.5</td></tr></tbody></table></div>
+<ul>
+<li><strong>y 先 / x 先</strong>：4 近傍で 1 セルずつ進む教科書どおりの動作です。同着のときにどちらを先にするかで結果が変わり、<strong>左右対称な場面でも結果が非対称</strong>になります（表の 2 列目と 3 列目）。</li>
+<li><strong>斜めに 1 歩</strong>：1 章の定義（内部を通ったセルだけ）に一致します。角で接する 2 つの壁の隙間を通り抜けられます。弾丸などの「点」の当たり判定として正確です。</li>
+<li><strong>スーパーカバー</strong>：角で接する 2 セルの両方を調べます。光や視線が斜めの隙間から漏れないようにしたい場合や、太さのある物体を保守的に扱う場合に向いています。</li>
+</ul>
+<h4>浮動小数点では「同着」が崩れる</h4>
+<p>方針を決めても、<code>tMaxX == tMaxY</code> が浮動小数点で正しく成り立たなければ意味がありません。始点 (0.5, 0.5) から、互いに素な奇数 (p, q)（1〜39）の方向に光線を進めると、光線は周期的に格子点を通過します。その 4,510 回の通過のうち、浮動小数点の比較で同着を検出できた割合を Python で調べました（厳密な判定には <code>fractions.Fraction</code> を使用）。</p>
+<div class="scroll"><table class="num"><thead><tr><th>tMax の計算方法</th><th>角を通過する回数</th><th>同着を検出</th><th>x を先と誤判定</th><th>y を先と誤判定</th><th>角でないのに同着と判定</th></tr></thead><tbody><tr><td>整数方向・直接式</td><td>4510</td><td>4510（100.0%）</td><td>0</td><td>0</td><td>0</td></tr><tr><td>整数方向・累積加算</td><td>4510</td><td>256（5.7%）</td><td>2127</td><td>2127</td><td>0</td></tr><tr><td>正規化方向・直接式</td><td>4510</td><td>3334（73.9%）</td><td>588</td><td>588</td><td>0</td></tr><tr><td>正規化方向・累積加算</td><td>4510</td><td>234（5.2%）</td><td>2138</td><td>2138</td><td>0</td></tr><tr><td>正規化方向・直接式・eps=1e-9</td><td>4510</td><td>4510（100.0%）</td><td>0</td><td>0</td><td>0</td></tr></tbody></table></div>
+<ul>
+<li><strong>整数の方向ベクトルと直接式</strong> <code>(境界 − ox)/dx</code> の組み合わせでは、100% 検出できました。数学的に同じ値の割り算は、IEEE 754 の正しい丸めによって同じ浮動小数点数になるからです（分子と分母が正確に表せていることが条件です）。</li>
+<li><strong>累積加算</strong> <code>tMaxX += tDeltaX</code> では、x 側と y 側で足し算の回数と丸め方が違うため、検出率は約 5% まで下がりました。残りは x 先と y 先にほぼ半々で分かれ、実質的には乱数で決まっています。</li>
+<li><strong>方向を正規化</strong>すると、<code>p/√(p²+q²)</code> と <code>q/√(p²+q²)</code> の丸めが別々に起きるため、直接式でも検出率は 73.9% でした。この場合、浮動小数点上の光線はそもそも格子点を通っていないので、「角を通る」という意図だけが失われています。</li>
+<li>相対許容誤差 <code>eps = 1e-9</code> で同着とみなすと 100% 検出でき、角でないのに同着と誤判定したケースは 0 件でした。ただし、eps を使うと「角のすぐ近く」も角として扱われるので、それを受け入れられる方針（スーパーカバーなど）と組み合わせるのが自然です。</li>
+</ul>
+<p>累積加算は、角の判定以外でも誤差を蓄積します。同じ境界を指す t を両方の方法で比べた結果は次のとおりです。</p>
+<div class="scroll"><table class="num"><thead><tr><th>境界の番号 n</th><th>累積加算した tMaxX</th><th>直接式 (n − ox)/dx</th><th>相対誤差</th></tr></thead><tbody><tr><td>10</td><td>10.338287423774357</td><td>10.338287423774357</td><td>0.00e+0</td></tr><tr><td>1,000</td><td>1046.6223729464625</td><td>1046.6223729464791</td><td>1.59e-14</td></tr><tr><td>100,000</td><td>104675.0309251711</td><td>104675.03092521695</td><td>4.38e-13</td></tr><tr><td>10,000,000</td><td>10467515.886892084</td><td>10467515.886152264</td><td>7.07e-11</td></tr></tbody></table></div>
+<p>数千セル程度の走査なら実害は小さいものの、長い光線や大きなワールドでは誤差が増えていきます。直接式は 1 歩ごとに割り算が 1 回必要ですが、誤差が蓄積せず、グリッド外に出る t とも同じ式で比較できます。本文の安全版は直接式を採用しています。</p>
+
+<h3 id="e-other">5.5 そのほかの落とし穴</h3>
+<ul>
+<li><strong>グリッド外からの進入</strong>：始点がグリッドの外にあるときは、まずスラブ法で外枠 <code>[0,W]×[0,H]</code> との交差区間 <code>[t0, t1]</code> を求め、<code>p(t0)</code> から走査を始めます。進入点は外枠の線上にあるので、5.1 の方向つき floor がそのまま必要になります。丸め誤差でセル番号が範囲外になる場合に備えて、範囲内に収める（clamp）処理も入れておきます。</li>
+<li><strong>終了条件</strong>：グリッドの外に出たとき、最大距離 <code>maxT</code> を超えたとき、に加えて<strong>歩数の上限</strong>も設けておくと、想定外の NaN などで無限ループになることを防げます。</li>
+<li><strong>始点が壁の中</strong>：t = 0 で衝突として返すのか、壁の外に出るまで無視するのかを決めておきます（安全版は t = 0 で返します）。</li>
+<li><strong>ゼロベクトルと非有限値</strong>：<code>d = (0, 0)</code> や NaN を含む入力は、最初に拒否します。</li>
+<li><strong>t の単位</strong>：t は <code>d</code> の長さを単位とします。距離が欲しい場合は、<code>d</code> を正規化するか、<code>t·|d|</code> を計算します。</li>
+<li><strong>当たった面の法線</strong>：最後に動いた軸の逆向きが法線になります（x で入ったなら <code>(−stepX, 0)</code>）。始点が壁の中のときは法線が定まりません。</li>
+</ul>
+
+<!-- ============================================================ -->
+<h2 id="impl">6. 安全な実装とチェックリスト</h2>
+<p>次のコードは、実験とデモで実際に使っているもの（<code>experiments/lib.mjs</code>）からの抜粋です。ビルド時にファイルから直接埋め込んでいるため、テストしたコードと同じ内容です。</p>
+<pre><code>// 始点セルの決め方（方向つき floor）
+//   p がちょうど整数（セル境界上）で、負の方向へ進むなら「下側」のセルに属させる。
+//   こうしないと、境界の向こう側のセル（光線は面に触れるだけ）を最初に調べてしまう。
+export function startIndex(p, d, n) {
+  let i = Math.floor(p);
+  if (d &lt; 0 &amp;&amp; i === p) i -= 1;
+  if (i &lt; 0) i = 0; else if (i &gt; n - 1) i = n - 1; // 進入点の丸め誤差対策
+  return i;
+}
+
+// 光線をグリッドの外枠 [0,W]x[0,H] で切り取る（スラブ法）。返り値 [t0, t1] または null
+export function clipToBox(ox, oy, dx, dy, W, H, maxT) {
+  let t0 = 0, t1 = maxT;
+  if (dx === 0) {
+    if (!(ox &gt;= 0 &amp;&amp; ox &lt; W)) return null;
+  } else {
+    let a = (0 - ox) / dx, b = (W - ox) / dx;
+    if (a &gt; b) { const c = a; a = b; b = c; }
+    if (a &gt; t0) t0 = a;
+    if (b &lt; t1) t1 = b;
+  }
+  if (dy === 0) {
+    if (!(oy &gt;= 0 &amp;&amp; oy &lt; H)) return null;
+  } else {
+    let a = (0 - oy) / dy, b = (H - oy) / dy;
+    if (a &gt; b) { const c = a; a = b; b = c; }
+    if (a &gt; t0) t0 = a;
+    if (b &lt; t1) t1 = b;
+  }
+  if (!(t0 &lt; t1)) return null;
+  return [t0, t1];
+}
+
+// 安全版 Amanatides–Woo DDA
+//   光線 p(t) = o + t*d (t &gt;= 0)。d は正規化不要（t は d の長さ単位）。
+//   opts.corner : 格子点（角）を通過する同着時の方針
+//       'diagonal'   … 斜めに 1 歩（角で接するだけのセルは調べない＝「内部を通ったセル」だけ）
+//       'xfirst'     … x を先に動かす（4 近傍で 1 セル余分に調べる）
+//       'yfirst'     … y を先に動かす（教科書の `if (tMaxX &lt; tMaxY)` と同じ挙動）
+//       'supercover' … 角で接する 2 セルの両方を調べてから斜めに進む（保守的）
+//   opts.tieEps : 同着判定の相対許容誤差（0 なら厳密に ===）
+//   opts.maxT   : 探索する t の上限
+//   opts.visit  : (ix, iy, tEnter) =&gt; void  訪問セルのコールバック
+export function ddaTraverse(g, ox, oy, dx, dy, opts = {}</code></pre>
+<details><summary>Python 版（無限グリッド・壁座標の集合で判定する簡易版）</summary>
+<pre><code>def start_index(p, d):
+    i = math.floor(p)
+    if d &lt; 0 and i == p:
+        i -= 1
+    return i
+
+
+def dda_safe(walls, ox, oy, dx, dy, max_t=50.0, corner="diagonal", tie_eps=0.0, trace=None):
+    if dx == 0 and dy == 0:
+        raise ValueError("zero direction")
+    ix, iy = start_index(ox, dx), start_index(oy, dy)
+    sx = (dx &gt; 0) - (dx &lt; 0)
+    sy = (dy &gt; 0) - (dy &lt; 0)
+    tmx = (ix + (sx &gt; 0) - ox) / dx if sx else INF
+    tmy = (iy + (sy &gt; 0) - oy) / dy if sy else INF
+    t = 0.0
+    while True:
+        if trace is not None:
+            trace.append((ix, iy))
+        if (ix, iy) in walls:
+            return (ix, iy), t
+        tie = tmx == tmy or (tie_eps &gt; 0 and abs(tmx - tmy) &lt;= tie_eps * max(tmx, tmy))
+        if (not tie and tmx &lt; tmy) or (tie and corner == "xfirst"):
+            t = tmx; ix += sx; tmx = (ix + (sx &gt; 0) - ox) / dx
+        elif not tie or corner == "yfirst":
+            t = tmy; iy += sy; tmy = (iy + (sy &gt; 0) - oy) / dy
+        else:
+            t = min(tmx, tmy)
+            if corner == "supercover":
+                for c in ((ix + sx, iy), (ix, iy + sy)):
+                    if trace is not None:
+                        trace.append(c)
+                    if c in walls:
+                        return c, t
+            ix += sx; iy += sy
+            tmx = (ix + (sx &gt; 0) - ox) / dx
+            tmy = (iy + (sy &gt; 0) - oy) / dy
+        if t &gt; max_t:
+            return None, None</code></pre>
+</details>
+<h3>チェックリスト</h3>
+<ol>
+<li>始点セルは <strong>方向つき floor</strong> で決める。<code>int()</code>、<code>trunc</code>、<code>| 0</code> は使わない。</li>
+<li>d = 0 の軸は <code>tMax = tDelta = ∞</code> を<strong>直接代入</strong>する。<code>0/0</code> や <code>0×∞</code> を計算する経路を作らない。符号は 3 通り（+1 / −1 / 0）で決める。</li>
+<li>次の境界は、正方向なら <code>ix + 1</code>、負方向なら <code>ix</code>。</li>
+<li><code>tMax</code> はセル番号からの<strong>直接式</strong>で求める（累積加算にする場合は、誤差と同着の崩れを理解したうえで使う）。グリッドから出る t も同じ式で求める。</li>
+<li>角での同着の方針（斜め・片側優先・スーパーカバー）を<strong>仕様として明示</strong>する。入力が正確でない場合は eps を使って判定する。</li>
+<li>グリッド外の始点はスラブ法でクリップしてから走査する。</li>
+<li>グリッドの範囲、<code>maxT</code>、歩数の上限の 3 つで必ず終了させる。</li>
+<li>再発射するときは、浮動小数点で計算した当たり位置から floor し直さず、<strong>直前のセル番号</strong>を使うか、境界座標にスナップする。</li>
+<li>テストでは、<strong>整数座標・半整数座標・0 を含む方向</strong>を意図的に混ぜ、独立した総当たり法と照合する。ランダムな実数だけのテストでは、ここで挙げたバグはほとんど見つからない。</li>
+</ol>
+
+<!-- ============================================================ -->
+<h2 id="choose">7. 使い分けの判断基準</h2>
+<table>
+<thead><tr><th>状況</th><th>向いている方法</th><th>理由</th></tr></thead>
+<tbody>
+<tr><td>一様グリッドのタイルマップやボクセルで、最初に当たるセルを求める（視線判定、弾丸、レイキャスト描画、ピッキング）</td><td><strong>DDA</strong></td><td>正確で、手間が通過セル数に比例する。チューニングするパラメータがない。</td></tr>
+<tr><td>1 セル厚の壁や斜めの壁があり、すり抜けが許されない</td><td><strong>DDA</strong>（角の方針も明示する）</td><td>固定刻みでは、どんな h を選んでも保証できない（2.2 節）。</td></tr>
+<tr><td>3D のボクセル</td><td><strong>3D DDA</strong></td><td>同じ考え方で軸が 3 本になる。同着は「辺」（2 軸）と「頂点」（3 軸）の 2 種類になる。</td></tr>
+<tr><td>霧や煙の濃度を積分するなど、光線上の<strong>連続的な量を標本化</strong>したい</td><td><strong>固定刻み</strong>（開始位置をランダムにずらすジッタを加えることが多い）</td><td>目的が「最初のセル」ではなく、積分の近似だから。誤差は h に応じて滑らかに減る。</td></tr>
+<tr><td>形状がグリッドに沿っていない（ノイズ関数による密度、補間した高さ場など）</td><td>固定刻み + 二分探索による詰め、または専用の方法（距離場ならスフィアトレーシング）</td><td>格子線を越えることと、物体に当たることが対応しないため。</td></tr>
+<tr><td>セル単位の判定と、セル内部の詳しい形状の判定の両方が必要（高さ場、セル内の斜面など）</td><td><strong>DDA でセルをたどり、各セルの中で解析的に判定</strong></td><td>セルの取りこぼしをなくしつつ、セル内部は正確に計算できる。</td></tr>
+<tr><td>大半が空の巨大なグリッド</td><td>階層的なグリッドでの DDA（粗いグリッドで空の領域を飛ばす）</td><td>歩数は通過セル数に比例するので、空のセルをまとめて飛ばせば手間が減る。</td></tr>
+<tr><td>ざっくりした近似で十分で、角のすり抜けや位置の誤差を許容できる</td><td>固定刻みでもよい</td><td>ただし、DDA の実装も短いので、固定刻みを選ぶ利点は小さい。</td></tr>
+</tbody></table>
+<p>判断の目安は、<strong>「セルの集合」を問うのか、「連続量の標本」を問うのか</strong>です。前者には DDA を使います。固定刻みで十分な精度を得ようとすると h を小さくし続けることになり、それでも正確さは保証されません。後者には固定刻みが自然に合い、DDA を使っても得るものはあまりありません。</p>
+
+<!-- ============================================================ -->
+<h2 id="demo">8. 試せるデモ</h2>
+<p>キャンバスをクリックすると、選んだ操作（始点 / 向き / 壁）が反映されます。「0.5 単位にスナップ」をオンにすると、境界上の始点や格子点を通る光線を正確に作れます。デモで使っている DDA と固定刻みの関数は、実験に使った <code>lib.mjs</code> と同じものです。</p>
+<div class="demo">
+<canvas id="cv" width="760" height="520" aria-label="DDA と固定刻みの比較デモ"></canvas>
+<div class="legend"><span><i style="background:#cfe3fb"></i>DDA が訪問したセル</span><span><i style="background:#3b4252"></i>壁</span><span><i style="border:2px solid #d64545"></i>DDA の結果</span><span><i style="border:2px dashed #e07b00"></i>固定刻みの結果</span><span><i style="background:#1a7f37;border-radius:6px"></i>固定刻みの標本点</span></div>
+<div class="controls">
+<label>例：<select id="preset">
+  <option value="leak">斜め壁のすり抜け</option>
+  <option value="corner">格子点をちょうど通過</option>
+  <option value="boundary">境界上の始点から負方向へ</option>
+  <option value="axis">軸平行（dx = 0）・境界上</option>
+  <option value="random">ランダムな壁</option>
+</select></label>
+<span>クリック操作：
+  <label><input type="radio" name="mode" value="origin" checked>始点</label>
+  <label><input type="radio" name="mode" value="target">向き</label>
+  <label><input type="radio" name="mode" value="wall">壁</label></span>
+<label>刻み幅 h：<input type="range" id="h" min="0.05" max="1" step="0.05" value="0.5"> <span id="hv">0.50</span></label>
+<label>角の方針：<select id="corner">
+  <option value="diagonal">斜めに 1 歩</option>
+  <option value="yfirst">y 先</option>
+  <option value="xfirst">x 先</option>
+  <option value="supercover">スーパーカバー</option>
+</select></label>
+<label><input type="checkbox" id="snap" checked>0.5 単位にスナップ</label>
+<label><input type="checkbox" id="showSamples" checked>標本点を表示</label>
+</div>
+<div id="demoOut" aria-live="polite"></div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="repro">9. 実験の再現方法</h2>
+<p>すべての実験コードと結果は、このファイルと同じフォルダの <code>experiments/</code> にあります。外部ライブラリは使っていません。</p>
+<table><thead><tr><th>ファイル</th><th>内容</th></tr></thead><tbody>
+<tr><td><code>experiments/lib.mjs</code></td><td>安全版 DDA、固定刻み、総当たり法、乱数</td></tr>
+<tr><td><code>experiments/bench.mjs</code></td><td>4 章の正確さと時間の比較、2.2 節の角すれすれの実験 → <code>results/bench.json</code>、<code>bench.txt</code></td></tr>
+<tr><td><code>experiments/edge_cases.py</code></td><td>5 章の境界条件（ZeroDivisionError、int と floor、反射時の詰まり、同着の検出率、累積誤差）→ <code>results/edge_cases.txt</code></td></tr>
+<tr><td><code>experiments/edge_nan.mjs</code></td><td>5.2 節の NaN の再現 → <code>results/edge_nan.txt</code></td></tr>
+<tr><td><code>experiments/fuzz.mjs</code></td><td>5 章冒頭のファジング（安全版・素朴な実装と総当たり法の照合）→ <code>results/fuzz.txt</code></td></tr>
+<tr><td><code>experiments/figs.mjs</code>、<code>build.mjs</code>、<code>template.html</code></td><td>図を計算結果から生成し、この HTML を組み立てる</td></tr>
+</tbody></table>
+<pre><code>node experiments/bench.mjs
+python experiments/edge_cases.py
+node experiments/edge_nan.mjs
+node experiments/fuzz.mjs
+node experiments/build.mjs      # index.html を再生成</code></pre>
+<p class="tl">参考：J. Amanatides and A. Woo, "A Fast Voxel Traversal Algorithm for Ray Tracing", Eurographics 1987. 本文の安全版は、この論文のアルゴリズムに方向つき始点・直接式・同着の方針・クリップを加えたものです。</p>
+
+</main>
+
+<script>
+"use strict";
+// ---- experiments/lib.mjs をそのまま埋め込み（export を除去） ----
+// 共通ロジック: 安全版 DDA / 固定刻みレイマーチング / 総当たりの正解判定
+// このファイルは bench.mjs・figs.mjs から import され、build.mjs が
+// `export ` を取り除いて index.html のデモにそのまま埋め込む。
+// （ブラウザでも Node でも動くよう、依存は一切なし）
+
+function makeGrid(W, H) {
+  return { W, H, cells: new Uint8Array(W * H) };
+}
+function setWall(g, x, y, v = 1) {
+  if (x >= 0 && y >= 0 && x < g.W && y < g.H) g.cells[y * g.W + x] = v;
+}
+function isWall(g, x, y) {
+  return x >= 0 && y >= 0 && x < g.W && y < g.H && g.cells[y * g.W + x] === 1;
+}
+
+// 始点セルの決め方（方向つき floor）
+//   p がちょうど整数（セル境界上）で、負の方向へ進むなら「下側」のセルに属させる。
+//   こうしないと、境界の向こう側のセル（光線は面に触れるだけ）を最初に調べてしまう。
+function startIndex(p, d, n) {
+  let i = Math.floor(p);
+  if (d < 0 && i === p) i -= 1;
+  if (i < 0) i = 0; else if (i > n - 1) i = n - 1; // 進入点の丸め誤差対策
+  return i;
+}
+
+// 光線をグリッドの外枠 [0,W]x[0,H] で切り取る（スラブ法）。返り値 [t0, t1] または null
+function clipToBox(ox, oy, dx, dy, W, H, maxT) {
+  let t0 = 0, t1 = maxT;
+  if (dx === 0) {
+    if (!(ox >= 0 && ox < W)) return null;
+  } else {
+    let a = (0 - ox) / dx, b = (W - ox) / dx;
+    if (a > b) { const c = a; a = b; b = c; }
+    if (a > t0) t0 = a;
+    if (b < t1) t1 = b;
+  }
+  if (dy === 0) {
+    if (!(oy >= 0 && oy < H)) return null;
+  } else {
+    let a = (0 - oy) / dy, b = (H - oy) / dy;
+    if (a > b) { const c = a; a = b; b = c; }
+    if (a > t0) t0 = a;
+    if (b < t1) t1 = b;
+  }
+  if (!(t0 < t1)) return null;
+  return [t0, t1];
+}
+
+// 安全版 Amanatides–Woo DDA
+//   光線 p(t) = o + t*d (t >= 0)。d は正規化不要（t は d の長さ単位）。
+//   opts.corner : 格子点（角）を通過する同着時の方針
+//       'diagonal'   … 斜めに 1 歩（角で接するだけのセルは調べない＝「内部を通ったセル」だけ）
+//       'xfirst'     … x を先に動かす（4 近傍で 1 セル余分に調べる）
+//       'yfirst'     … y を先に動かす（教科書の `if (tMaxX < tMaxY)` と同じ挙動）
+//       'supercover' … 角で接する 2 セルの両方を調べてから斜めに進む（保守的）
+//   opts.tieEps : 同着判定の相対許容誤差（0 なら厳密に ===）
+//   opts.maxT   : 探索する t の上限
+//   opts.visit  : (ix, iy, tEnter) => void  訪問セルのコールバック
+function ddaTraverse(g, ox, oy, dx, dy, opts = {}) {
+  const corner = opts.corner ?? 'diagonal';
+  const tieEps = opts.tieEps ?? 0;
+  const maxT = opts.maxT ?? Infinity;
+  const visit = opts.visit;
+  if (!Number.isFinite(ox) || !Number.isFinite(oy) || !Number.isFinite(dx) || !Number.isFinite(dy))
+    throw new RangeError('non-finite input');
+  if (dx === 0 && dy === 0) throw new RangeError('zero direction');
+  dx += 0; dy += 0; // -0 を +0 に正規化（-0 + 0 === +0）
+
+  const clip = clipToBox(ox, oy, dx, dy, g.W, g.H, maxT);
+  if (!clip) return { hit: false, steps: 0 };
+  const t0 = clip[0], t1 = clip[1];
+
+  let ix = startIndex(ox + t0 * dx, dx, g.W);
+  let iy = startIndex(oy + t0 * dy, dy, g.H);
+  const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+  const stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+
+  // 次に越える境界の t を「セル番号から直接」求める（累積加算による誤差の蓄積を避ける）。
+  // d = 0 の軸は Infinity を直接代入し、0/0 や 0*Infinity による NaN を作らない。
+  let tMaxX = stepX > 0 ? (ix + 1 - ox) / dx : stepX < 0 ? (ix - ox) / dx : Infinity;
+  let tMaxY = stepY > 0 ? (iy + 1 - oy) / dy : stepY < 0 ? (iy - oy) / dy : Infinity;
+
+  let t = t0, nx = 0, ny = 0, steps = 0;
+  if (t0 > 0) { // 外から入ってきた場合の進入面
+    const ax = dx !== 0 ? Math.min((0 - ox) / dx, (g.W - ox) / dx) : -Infinity;
+    if (t0 === ax) nx = -stepX; else ny = -stepY;
+  }
+  const maxSteps = 2 * (g.W + g.H) + 4; // 浮動小数点の不測の事態に備えた上限
+
+  for (;;) {
+    if (visit) visit(ix, iy, t);
+    if (isWall(g, ix, iy)) return { hit: true, ix, iy, t, nx, ny, steps };
+    if (steps > maxSteps) throw new Error('step cap exceeded');
+
+    const tie = tMaxX === tMaxY ||
+      (tieEps > 0 && Math.abs(tMaxX - tMaxY) <= tieEps * Math.max(tMaxX, tMaxY));
+
+    if ((!tie && tMaxX < tMaxY) || (tie && corner === 'xfirst')) {
+      t = tMaxX;
+      if (t >= t1) return { hit: false, steps };
+      ix += stepX; nx = -stepX; ny = 0;
+      tMaxX = (ix + (stepX > 0 ? 1 : 0) - ox) / dx;
+    } else if (!tie || corner === 'yfirst') {
+      t = tMaxY;
+      if (t >= t1) return { hit: false, steps };
+      iy += stepY; nx = 0; ny = -stepY;
+      tMaxY = (iy + (stepY > 0 ? 1 : 0) - oy) / dy;
+    } else {
+      // 格子点をちょうど通過（同着）
+      t = Math.min(tMaxX, tMaxY);
+      if (t >= t1) return { hit: false, steps };
+      if (corner === 'supercover') {
+        if (visit) { visit(ix + stepX, iy, t); visit(ix, iy + stepY, t); }
+        if (isWall(g, ix + stepX, iy)) return { hit: true, ix: ix + stepX, iy, t, nx: -stepX, ny: 0, steps: steps + 1, corner: true };
+        if (isWall(g, ix, iy + stepY)) return { hit: true, ix, iy: iy + stepY, t, nx: 0, ny: -stepY, steps: steps + 1, corner: true };
+      }
+      ix += stepX; iy += stepY; nx = -stepX; ny = -stepY;
+      tMaxX = (ix + (stepX > 0 ? 1 : 0) - ox) / dx;
+      tMaxY = (iy + (stepY > 0 ? 1 : 0) - oy) / dy;
+    }
+    steps++;
+    if (ix < 0 || iy < 0 || ix >= g.W || iy >= g.H) return { hit: false, steps };
+  }
+}
+
+// 固定刻みレイマーチング: 長さ h ごとに点を置き、その点が入っているセルだけを調べる
+//   t = k*h で毎回計算（t += h の累積は誤差が溜まるので避ける）。返す t は長さ単位。
+function fixedStep(g, ox, oy, dx, dy, h, opts = {}) {
+  const maxT = opts.maxT ?? Infinity;
+  const visit = opts.visit;
+  const len = Math.hypot(dx, dy);
+  const ux = dx / len, uy = dy / len;
+  for (let k = 0; ; k++) {
+    const s = k * h;
+    if (s > maxT) return { hit: false, samples: k };
+    const x = ox + s * ux, y = oy + s * uy;
+    if (x < 0 || y < 0 || x >= g.W || y >= g.H) return { hit: false, samples: k };
+    const ix = Math.floor(x), iy = Math.floor(y);
+    if (visit) visit(x, y, ix, iy);
+    if (g.cells[iy * g.W + ix] === 1) return { hit: true, ix, iy, t: s, samples: k + 1 };
+  }
+}
+
+// 総当たりの正解判定（DDA とは独立な方法）
+//   全ての壁セルについて「開いた正方形 (x,x+1)×(y,y+1) と光線の交わりが正の長さを持つか」を
+//   スラブ法で調べ、進入 t が最小のものを返す。
+function bruteForceFirst(g, ox, oy, dx, dy) {
+  let best = Infinity, bx = -1, by = -1;
+  for (let y = 0; y < g.H; y++) {
+    for (let x = 0; x < g.W; x++) {
+      if (g.cells[y * g.W + x] !== 1) continue;
+      let tE = 0, tX = Infinity;
+      if (dx === 0) { if (!(ox > x && ox < x + 1)) continue; }
+      else {
+        let a = (x - ox) / dx, b = (x + 1 - ox) / dx;
+        if (a > b) { const c = a; a = b; b = c; }
+        if (a > tE) tE = a; if (b < tX) tX = b;
+      }
+      if (dy === 0) { if (!(oy > y && oy < y + 1)) continue; }
+      else {
+        let a = (y - oy) / dy, b = (y + 1 - oy) / dy;
+        if (a > b) { const c = a; a = b; b = c; }
+        if (a > tE) tE = a; if (b < tX) tX = b;
+      }
+      if (tE < tX && tE < best) { best = tE; bx = x; by = y; }
+    }
+  }
+  return best < Infinity ? { hit: true, ix: bx, iy: by, t: best } : { hit: false };
+}
+
+// 再現性のある乱数（mulberry32）
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---- デモ ----
+(function () {
+  var W = 19, H = 13, S = 40;
+  var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  var g = makeGrid(W, H);
+  var st = { ox: 2.82, oy: 7.3, tx: 9.12, ty: 1.0 };
+  var $ = function (id) { return document.getElementById(id); };
+
+  function naiveDDA(g, ox, oy, dx, dy) { // 5 章の「素朴な実装」
+    var ix = Math.floor(ox), iy = Math.floor(oy);
+    var sx = dx > 0 ? 1 : -1, sy = dy > 0 ? 1 : -1;
+    var tdx = Math.abs(1 / dx), tdy = Math.abs(1 / dy);
+    var tmx = sx > 0 ? (ix + 1 - ox) * tdx : (ox - ix) * tdx;
+    var tmy = sy > 0 ? (iy + 1 - oy) * tdy : (oy - iy) * tdy;
+    var nan = isNaN(tmx) || isNaN(tmy);
+    for (var k = 0; k < 400; k++) {
+      if (ix < 0 || iy < 0 || ix >= g.W || iy >= g.H) return { hit: false, nan: nan };
+      if (g.cells[iy * g.W + ix] === 1) return { hit: true, ix: ix, iy: iy, nan: nan };
+      if (tmx < tmy) { tmx += tdx; ix += sx; } else { tmy += tdy; iy += sy; }
+    }
+    return { hit: false, nan: nan };
+  }
+
+  function preset(name) {
+    g = makeGrid(W, H);
+    var i;
+    if (name === 'leak') {
+      for (i = 0; i < H; i++) setWall(g, i, i);
+      st = { ox: 2.82, oy: 7.3, tx: 9.12, ty: 1.0 };
+    } else if (name === 'corner') {
+      setWall(g, 4, 3); setWall(g, 3, 4); setWall(g, 9, 9);
+      st = { ox: 2.5, oy: 2.5, tx: 8.5, ty: 8.5 };
+    } else if (name === 'boundary') {
+      setWall(g, 10, 6); setWall(g, 4, 6);
+      st = { ox: 10, oy: 6.5, tx: 2, ty: 6.5 };
+    } else if (name === 'axis') {
+      setWall(g, 6, 9); setWall(g, 5, 4);
+      st = { ox: 6, oy: 0.5, tx: 6, ty: 12 };
+    } else {
+      var rnd = mulberry32((Date.now() & 0xffff) + 1);
+      for (i = 0; i < W * H; i++) if (rnd() < 0.12) g.cells[i] = 1;
+      st = { ox: 1.5, oy: 1.5, tx: 17.3, ty: 10.6 };
+      g.cells[1 * W + 1] = 0;
+    }
+    draw();
+  }
+
+  function draw() {
+    var h = parseFloat($('h').value);
+    $('hv').textContent = h.toFixed(2);
+    var corner = $('corner').value;
+    var dx = st.tx - st.ox, dy = st.ty - st.oy, len = Math.hypot(dx, dy);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    var visited = [], res = null, fx = null, samples = [], nv = null, err = '';
+    if (len > 0) {
+      var ux = dx / len, uy = dy / len;
+      try { res = ddaTraverse(g, st.ox, st.oy, ux, uy, { corner: corner, visit: function (x, y) { visited.push([x, y]); } }); }
+      catch (e) { err = String(e); }
+      fx = fixedStep(g, st.ox, st.oy, ux, uy, h, { visit: function (x, y, ix, iy) { samples.push([x, y, ix, iy]); } });
+      if (st.ox >= 0 && st.oy >= 0 && st.ox < W && st.oy < H) nv = naiveDDA(g, st.ox, st.oy, ux, uy);
+    }
+    var i, x, y;
+    ctx.fillStyle = '#cfe3fb';
+    for (i = 0; i < visited.length; i++) if (visited[i][0] >= 0 && visited[i][1] >= 0 && visited[i][0] < W && visited[i][1] < H) ctx.fillRect(visited[i][0] * S, visited[i][1] * S, S, S);
+    ctx.fillStyle = '#3b4252';
+    for (y = 0; y < H; y++) for (x = 0; x < W; x++) if (g.cells[y * W + x]) ctx.fillRect(x * S, y * S, S, S);
+    ctx.strokeStyle = '#c9ced6'; ctx.lineWidth = 1; ctx.beginPath();
+    for (x = 0; x <= W; x++) { ctx.moveTo(x * S + 0.5, 0); ctx.lineTo(x * S + 0.5, H * S); }
+    for (y = 0; y <= H; y++) { ctx.moveTo(0, y * S + 0.5); ctx.lineTo(W * S, y * S + 0.5); }
+    ctx.stroke();
+    if (len > 0) {
+      // 光線（グリッドの外枠まで）
+      var clip = clipToBox(st.ox, st.oy, dx / len, dy / len, W, H, Infinity);
+      var tEnd = clip ? clip[1] : 0;
+      ctx.strokeStyle = '#1f6feb'; ctx.lineWidth = 2; ctx.beginPath();
+      ctx.moveTo(st.ox * S, st.oy * S); ctx.lineTo((st.ox + tEnd * dx / len) * S, (st.oy + tEnd * dy / len) * S); ctx.stroke();
+      if ($('showSamples').checked) for (i = 0; i < samples.length; i++) {
+        ctx.fillStyle = g.cells[samples[i][3] * W + samples[i][2]] ? '#d64545' : '#1a7f37';
+        ctx.beginPath(); ctx.arc(samples[i][0] * S, samples[i][1] * S, 3, 0, 2 * Math.PI); ctx.fill();
+      }
+      if (res && res.hit) { ctx.strokeStyle = '#d64545'; ctx.lineWidth = 3; ctx.strokeRect(res.ix * S + 2, res.iy * S + 2, S - 4, S - 4); }
+      if (fx && fx.hit) { ctx.strokeStyle = '#e07b00'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.strokeRect(fx.ix * S + 6, fx.iy * S + 6, S - 12, S - 12); ctx.setLineDash([]); }
+    }
+    ctx.fillStyle = '#1f6feb'; ctx.beginPath(); ctx.arc(st.ox * S, st.oy * S, 5, 0, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = '#1f6feb'; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(st.tx * S - 5, st.ty * S - 5); ctx.lineTo(st.tx * S + 5, st.ty * S + 5);
+    ctx.moveTo(st.tx * S + 5, st.ty * S - 5); ctx.lineTo(st.tx * S - 5, st.ty * S + 5); ctx.stroke();
+
+    var f = function (v) { return (Math.round(v * 1000) / 1000).toString(); };
+    var out = '始点 (' + f(st.ox) + ', ' + f(st.oy) + ')  方向 (' + f(dx / (len || 1)) + ', ' + f(dy / (len || 1)) + ')\n';
+    if (!len) out += '始点と向きの点が同じです。方向が定まりません。';
+    else if (err) out += 'DDA: ' + err;
+    else {
+      out += 'DDA       : ' + (res.hit ? '(' + res.ix + ',' + res.iy + ')  距離 ' + f(res.t) + '  歩数 ' + res.steps : '壁に当たらずグリッド外へ') + '\n';
+      out += '固定刻み  : ' + (fx.hit ? '(' + fx.ix + ',' + fx.iy + ')  距離 ' + f(fx.t) : '壁に当たらずグリッド外へ') + '  標本点 ' + fx.samples + ' 個 (h=' + h.toFixed(2) + ')';
+      var same = res.hit === fx.hit && (!res.hit || (res.ix === fx.ix && res.iy === fx.iy));
+      out += same ? '  … DDA と同じ\n' : '  … DDA と異なる\n';
+      if (nv) out += '素朴な実装: ' + (nv.hit ? '(' + nv.ix + ',' + nv.iy + ')' : '当たりなし') + (nv.nan ? '  ※初期 tMax が NaN' : '') + '  （floor のみの始点・累積加算・y 先）';
+    }
+    $('demoOut').textContent = out;
+  }
+
+  function toGrid(ev) {
+    var r = cv.getBoundingClientRect();
+    var x = (ev.clientX - r.left) * (cv.width / r.width) / S;
+    var y = (ev.clientY - r.top) * (cv.height / r.height) / S;
+    if ($('snap').checked) { x = Math.round(x * 2) / 2; y = Math.round(y * 2) / 2; }
+    return [Math.min(Math.max(x, 0), W - 1e-9), Math.min(Math.max(y, 0), H - 1e-9)];
+  }
+  cv.addEventListener('pointerdown', function (ev) {
+    var p = toGrid(ev);
+    var mode = document.querySelector('input[name=mode]:checked').value;
+    if (mode === 'origin') { st.ox = p[0]; st.oy = p[1]; }
+    else if (mode === 'target') { st.tx = p[0]; st.ty = p[1]; }
+    else { var cx = Math.floor(p[0]), cy = Math.floor(p[1]); setWall(g, cx, cy, isWall(g, cx, cy) ? 0 : 1); }
+    draw();
+  });
+  $('preset').addEventListener('change', function () { preset(this.value); });
+  ['h', 'corner', 'showSamples'].forEach(function (id) { $(id).addEventListener('input', draw); $(id).addEventListener('change', draw); });
+  preset('leak');
+})();
+</script>
+</body>
+</html>

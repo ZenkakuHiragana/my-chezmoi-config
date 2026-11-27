@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Node.js のイベントループ：Promise.then が setTimeout(0) より先に動き、同期処理がすべてを止める理由</title>
+<style>
+:root {
+  --ink: #1f2328; --sub: #57606a; --line: #d0d7de; --bg: #ffffff; --soft: #f6f8fa;
+  --macro: #2f5f9e; --tick: #c56a12; --micro: #2e7d4f; --check: #7a4bb0; --timers: #b23a3a;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; color: var(--ink); background: var(--bg);
+  font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+  line-height: 1.85; font-size: 16.5px;
+}
+main { max-width: 860px; margin: 0 auto; padding: 28px 20px 80px; }
+h1 { font-size: 1.65rem; line-height: 1.45; margin: 0.2em 0 0.6em; }
+h2 { font-size: 1.32rem; line-height: 1.5; margin: 2.6em 0 0.7em; padding-bottom: 0.25em; border-bottom: 2px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 2em 0 0.5em; }
+h4.colh { margin: 0 0 0.5em; font-size: 1rem; }
+p { margin: 0.8em 0; }
+code { font-family: ui-monospace, "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, monospace; font-size: 0.9em; background: var(--soft); padding: 0.08em 0.35em; border-radius: 4px; overflow-wrap: anywhere; }
+pre { background: #0f1720; color: #e6edf3; padding: 14px 16px; border-radius: 8px; overflow-x: auto; line-height: 1.6; font-size: 14px; margin: 1em 0; }
+pre code { background: none; padding: 0; color: inherit; font-size: inherit; overflow-wrap: normal; }
+pre .c { color: #8b949e; }
+.out { background: var(--soft); color: var(--ink); border: 1px solid var(--line); white-space: pre-wrap; }
+.out code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.lead { font-size: 1.05rem; }
+.answer { border-left: 4px solid var(--macro); background: #f3f7fc; padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 1.2em 0; }
+.answer p { margin: 0.4em 0; }
+figure { margin: 1.6em 0; }
+figure svg { width: 100%; height: auto; display: block; }
+figcaption { font-size: 0.9rem; color: var(--sub); margin-top: 0.6em; line-height: 1.7; }
+.fig-narrow { max-width: 560px; margin-left: auto; margin-right: auto; }
+.tablewrap { overflow-x: auto; margin: 1em 0; }
+table { border-collapse: collapse; width: 100%; font-size: 0.93rem; line-height: 1.6; }
+th, td { border: 1px solid var(--line); padding: 6px 9px; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+td.num, th.num { text-align: right; white-space: nowrap; }
+.note { font-size: 0.92rem; color: var(--sub); }
+.k-macro { --k: var(--macro); } .k-tick { --k: var(--tick); } .k-micro { --k: var(--micro); } .k-check { --k: var(--check); } .k-timers { --k: var(--timers); }
+.steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.step { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #fff; }
+.step-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 0.9rem; }
+.step-no { display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--ink); color: #fff; font-size: 0.8rem; }
+.phase { font-size: 0.78rem; border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; color: var(--sub); }
+.ran { font-weight: 700; color: var(--k); }
+.step-out { margin: 4px 0 2px; display: flex; flex-wrap: wrap; gap: 4px; }
+.step-out code { background: #fffbe6; border: 1px solid #ecd98b; }
+.queues { display: grid; gap: 2px; margin-top: 4px; font-size: 0.82rem; }
+.queues > div { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.qn { display: inline-block; min-width: 7.2em; color: var(--sub); }
+.chip { border: 1px solid var(--k); color: var(--k); border-radius: 999px; padding: 0 8px; background: #fff; line-height: 1.6; }
+.q-empty { color: #a0a7b1; }
+.steps-grid { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 720px) {
+  body { font-size: 16px; }
+  main { padding: 18px 14px 60px; }
+  h1 { font-size: 1.38rem; }
+  h2 { font-size: 1.18rem; }
+  .twocol { grid-template-columns: 1fr; }
+  pre { font-size: 13px; }
+}
+.notes { margin-top: 3em; padding-top: 1em; border-top: 2px solid var(--line); font-size: 0.92rem; }
+.notes h2 { border: none; margin-top: 0.5em; font-size: 1.1rem; }
+.notes li { margin: 0.3em 0; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Node.js のイベントループ：<br>Promise.then が setTimeout(0) より先に動き、<br>同期処理がすべてを止める理由</h1>
+
+<p class="lead">次のコードを Node.js v26.7.0 で CommonJS のスクリプト（<code>order.cjs</code>）として実行すると、<code>setTimeout(…, 0)</code> を最初に書いたにもかかわらず、<code>then</code> のほうが先に表示されます。</p>
+
+<pre><code>const log = (s) =&gt; console.log(s);
+setTimeout(() =&gt; log('timeout'), 0);
+setImmediate(() =&gt; log('immediate'));
+Promise.resolve().then(() =&gt; log('then'));
+queueMicrotask(() =&gt; log('queueMicrotask'));
+process.nextTick(() =&gt; log('nextTick'));
+log('sync');</code></pre>
+<pre class="out"><code>sync → nextTick → then → queueMicrotask → timeout → immediate
+（timeout と immediate の 2 つは、実行のたびに順序が入れ替わることがあります）</code></pre>
+
+<div class="answer">
+<p>理由を一言でいうと、Node.js が「<strong>1 つのコールバックを最後まで実行する → その直後に nextTick キューとマイクロタスクキューを空にする → イベントループの次のフェーズへ進む</strong>」という手順を、1 本のスレッドでくり返しているからです。</p>
+<p><code>then</code> は「直後に空にする」段階で実行されますが、<code>setTimeout</code> はループの timers フェーズまで進み、しかもそこでタイマーの期限が来ていなければ見送られます。同じ理屈で、同期ループが実行中のあいだはこの手順の 1 段目が終わらないため、タイマーも I/O のコールバックも順番が回ってきません。</p>
+</div>
+
+<p>この資料では、この手順を「状態（キュー）」と「規則（いつ取り出すか）」に分けて組み立て、実行順の予測、<code>async/await</code> の読み方、CommonJS と ESM の違い、I/O コールバックの内外での違い、そしてブロッキングの避け方まで、同じ仕組みで説明します。示す出力と時間はすべて、Node.js v26.7.0 で実際に実行して得たものです（環境の詳細は末尾の注記にまとめました）。</p>
+
+<h2>1. 1 本の実行スレッドと 3 種類の待ち行列</h2>
+
+<p>1 つのイベントループに属する JavaScript のコードは、1 本のスレッドで順番に実行されます。ふだん書くコードが動くメインのイベントループでは、それがメインスレッドです（7 章で使う Worker スレッドは、自分のイベントループを持つ独立した実行スレッドです）。実行中の関数を途中で止めて、同じイベントループの別のコールバックを割り込ませる仕組みはありません。そのため「次に何を実行するか」は、いま実行中のコードが終わったときにだけ決まります。そのとき見るのが次の 3 種類の待ち行列です。</p>
+
+<div class="tablewrap"><table>
+<tr><th>待ち行列</th><th>積む API</th><th>管理しているもの</th></tr>
+<tr><td><span class="ran k-tick">nextTick キュー</span></td><td><code>process.nextTick()</code></td><td>Node.js 自身（<code>lib/internal/process/task_queues.js</code>）</td></tr>
+<tr><td><span class="ran k-micro">マイクロタスクキュー</span></td><td><code>Promise</code> の <code>then/catch/finally</code>、<code>await</code> の続き、<code>queueMicrotask()</code></td><td>JavaScript エンジンの V8</td></tr>
+<tr><td><span class="ran k-macro">イベントループの各フェーズ</span></td><td><code>setTimeout</code>/<code>setInterval</code>（timers）、<code>setImmediate</code>（check）、ファイルやネットワークの完了（poll など）</td><td>libuv</td></tr>
+</table></div>
+
+<p>イベントループのフェーズ順は、libuv の <code>uv_run()</code> にそのまま書かれています。Node.js v26.7.0 に同梱の libuv 1.52.1 では、ループに入る前に一度だけ timers を処理し、その後は pending → idle/prepare → poll → check → close → timers の 1 周をくり返します。</p>
+
+<figure class="fig-narrow">
+<svg viewBox="0 0 440 652" role="img" aria-label="Node.js イベントループのフェーズ順" xmlns="http://www.w3.org/2000/svg" font-family="inherit">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#57606a"/></marker></defs>
+<rect x="34" y="12" width="302" height="68" rx="8" fill="#fff" stroke="#2f5f9e" stroke-width="2"/>
+<rect x="34" y="12" width="8" height="68" rx="3" fill="#2f5f9e"/>
+<text x="52" y="34" font-size="16.5" font-weight="700" fill="#1f2328">メインのコード</text>
+<text x="52" y="54" font-size="13.5" fill="#57606a">CJS: スクリプト本体</text>
+<text x="52" y="73" font-size="13.5" fill="#57606a">ESM: モジュール本体の評価</text>
+<rect x="346" y="22" width="88" height="28" rx="14" fill="#fff4e5" stroke="#c56a12"/>
+<text x="390" y="41" font-size="14" text-anchor="middle" fill="#c56a12" font-weight="700">◆ 排出</text>
+<line x1="185" y1="80" x2="185" y2="98" stroke="#57606a" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="34" y="100" width="302" height="49" rx="8" fill="#fff" stroke="#b23a3a" stroke-width="2"/>
+<rect x="34" y="100" width="8" height="49" rx="3" fill="#b23a3a"/>
+<text x="52" y="122" font-size="16.5" font-weight="700" fill="#1f2328">timers（開始時に 1 回）</text>
+<text x="52" y="142" font-size="13.5" fill="#57606a">その時点で期限切れのタイマー</text>
+<rect x="346" y="110" width="88" height="28" rx="14" fill="#fff4e5" stroke="#c56a12"/>
+<text x="390" y="129" font-size="14" text-anchor="middle" fill="#c56a12" font-weight="700">◆ 排出</text>
+<line x1="185" y1="149" x2="185" y2="177" stroke="#57606a" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="34" y="179" width="302" height="68" rx="8" fill="#fff" stroke="#2f5f9e" stroke-width="2"/>
+<rect x="34" y="179" width="8" height="68" rx="3" fill="#2f5f9e"/>
+<text x="52" y="201" font-size="16.5" font-weight="700" fill="#1f2328">pending</text>
+<text x="52" y="221" font-size="13.5" fill="#57606a">前の周回から持ち越された</text>
+<text x="52" y="240" font-size="13.5" fill="#57606a">一部の I/O コールバック</text>
+<rect x="346" y="189" width="88" height="28" rx="14" fill="#fff4e5" stroke="#c56a12"/>
+<text x="390" y="208" font-size="14" text-anchor="middle" fill="#c56a12" font-weight="700">◆ 排出</text>
+<line x1="185" y1="247" x2="185" y2="261" stroke="#57606a" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="34" y="263" width="302" height="49" rx="8" fill="#fff" stroke="#8a8f98" stroke-width="2"/>
+<rect x="34" y="263" width="8" height="49" rx="3" fill="#8a8f98"/>
+<text x="52" y="285" font-size="16.5" font-weight="700" fill="#1f2328">idle / prepare</text>
+<text x="52" y="305" font-size="13.5" fill="#57606a">Node 内部の処理のみ</text>
+<text x="390" y="292" font-size="13" text-anchor="middle" fill="#8a8f98">JS なし</text>
+<line x1="185" y1="312" x2="185" y2="326" stroke="#57606a" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="34" y="328" width="302" height="87" rx="8" fill="#fff" stroke="#2f5f9e" stroke-width="2"/>
+<rect x="34" y="328" width="8" height="87" rx="3" fill="#2f5f9e"/>
+<text x="52" y="350" font-size="16.5" font-weight="700" fill="#1f2328">poll</text>
+<text x="52" y="370" font-size="13.5" fill="#57606a">完了した I/O のコールバック</text>
+<text x="52" y="389" font-size="13.5" fill="#57606a">無ければ待つ（上限は次のタイマー期限）</text>
+<text x="52" y="408" font-size="13.5" fill="#57606a">setImmediate があれば待たない</text>
+<rect x="346" y="338" width="88" height="28" rx="14" fill="#fff4e5" stroke="#c56a12"/>
+<text x="390" y="357" font-size="14" text-anchor="middle" fill="#c56a12" font-weight="700">◆ 排出</text>
+<line x1="185" y1="415" x2="185" y2="429" stroke="#57606a" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="34" y="431" width="302" height="49" rx="8" fill="#fff" stroke="#7a4bb0" stroke-width="2"/>
+<rect x="34" y="431" width="8" height="49" rx="3" fill="#7a4bb0"/>
+<text x="52" y="453" font-size="16.5" font-weight="700" fill="#1f2328">check</text>
+<text x="52" y="473" font-size="13.5" fill="#57606a">setImmediate のコールバック</text>
+<rect x="346" y="441" width="88" height="28" rx="14" fill="#fff4e5" stroke="#c56a12"/>
+<text x="390" y="460" font-size="14" text-anchor="middle" fill="#c56a12" font-weight="700">◆ 排出</text>
+<line x1="185" y1="480" x2="185" y2="494" stroke="#57606a" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="34" y="496" width="302" height="49" rx="8" fill="#fff" stroke="#2f5f9e" stroke-width="2"/>
+<rect x="34" y="496" width="8" height="49" rx="3" fill="#2f5f9e"/>
+<text x="52" y="518" font-size="16.5" font-weight="700" fill="#1f2328">close</text>
+<text x="52" y="538" font-size="13.5" fill="#57606a">close イベントなどのコールバック</text>
+<rect x="346" y="506" width="88" height="28" rx="14" fill="#fff4e5" stroke="#c56a12"/>
+<text x="390" y="525" font-size="14" text-anchor="middle" fill="#c56a12" font-weight="700">◆ 排出</text>
+<line x1="185" y1="545" x2="185" y2="559" stroke="#57606a" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="34" y="561" width="302" height="49" rx="8" fill="#fff" stroke="#b23a3a" stroke-width="2"/>
+<rect x="34" y="561" width="8" height="49" rx="3" fill="#b23a3a"/>
+<text x="52" y="583" font-size="16.5" font-weight="700" fill="#1f2328">timers</text>
+<text x="52" y="603" font-size="13.5" fill="#57606a">期限が来た setTimeout / setInterval</text>
+<rect x="346" y="571" width="88" height="28" rx="14" fill="#fff4e5" stroke="#c56a12"/>
+<text x="390" y="590" font-size="14" text-anchor="middle" fill="#c56a12" font-weight="700">◆ 排出</text>
+<path d="M 34 585.5 H 20 V 199 H 32" fill="none" stroke="#57606a" stroke-width="2" marker-end="url(#ah)"/>
+<rect x="8" y="169" width="428" height="451" rx="12" fill="none" stroke="#b6bcc6" stroke-dasharray="6 5"/>
+<text x="34" y="642" font-size="13.5" fill="#57606a">点線の 1 周を、待っている処理がある間くり返す</text>
+</svg>
+<figcaption>図 1　Node.js のイベントループ（libuv 1.52.1 の <code>uv_run()</code> のフェーズ順）。「◆ 排出」が付いたフェーズでは、JavaScript のコールバックを 1 つ実行するたびに、nextTick キューとマイクロタスクキューを空になるまで実行します。</figcaption>
+</figure>
+
+<p>図の「◆ 排出」が、この資料でいちばん大事な規則です。Node.js は、コールバックを 1 つ実行し終えるたびに、次のコールバックやフェーズへ進む前に次の処理を行います。</p>
+
+<ol>
+<li>nextTick キューが空なら、マイクロタスクキューだけを空になるまで実行します。</li>
+<li>nextTick キューにコールバックがあれば、それを（実行中に新しく積まれたものも含めて）すべて実行し、続いてマイクロタスクキューを空になるまで実行します。どちらかに新しいものが積まれていれば、両方が空になるまでくり返します。</li>
+</ol>
+
+<p>この規則は、Node.js の <code>processTicksAndRejections()</code> と、C++ 側でコールバックを呼び終えたときに走る <code>InternalCallbackScope::Close()</code> に実装されています。マイクロタスクの実行中に積まれたマイクロタスクも同じ排出の中で実行されるので、「空になるまで」は文字どおり空になるまでです。この点が、後で扱うブロッキングの話に効いてきます。</p>
+
+<p>タイマーやイミディエイトが複数たまっているときも、まとめて実行してから排出するのではなく、1 つ実行するたびに排出します。2 つの <code>setTimeout(…, 0)</code> の中でそれぞれ <code>then</code> を積むと、出力は次のようになりました。</p>
+
+<pre class="out"><code>t1 → n1（t1 の中の nextTick）→ p1（t1 の中の then）→ t2 → p2（t2 の中の then）</code></pre>
+
+<h2>2. なぜ then は setTimeout(0) より先なのか</h2>
+
+<p>冒頭のコードを、この規則どおりに 1 歩ずつ進めたのが図 2 の左列です。各カードは「1 つ実行し終えた直後」の状態で、黄色の枠が表示された文字列、その下が各待ち行列の中身です。</p>
+
+<figure>
+<div class="twocol">
+<div><h4 class="colh">CommonJS（.cjs）</h4><ol class="steps">
+<li class="step">
+  <div class="step-head"><span class="step-no">1</span><span class="phase">メイン</span><span class="ran k-macro">コールバック: メインスクリプト</span></div>
+  <div class="step-out"><code>sync</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="chip k-tick">nextTick</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="chip k-micro">then</span><span class="chip k-micro">queueMicrotask</span></div>
+    <div><span class="qn">check</span><span class="chip k-check">immediate</span></div><div><span class="qn">timers</span><span class="chip k-timers">timeout</span></div>
+  </div>
+</li>
+<li class="step">
+  <div class="step-head"><span class="step-no">2</span><span class="phase">メイン</span><span class="ran k-tick">nextTick: nextTick</span></div>
+  <div class="step-out"><code>nextTick</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="q-empty">空</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="chip k-micro">then</span><span class="chip k-micro">queueMicrotask</span></div>
+    <div><span class="qn">check</span><span class="chip k-check">immediate</span></div><div><span class="qn">timers</span><span class="chip k-timers">timeout</span></div>
+  </div>
+</li>
+<li class="step">
+  <div class="step-head"><span class="step-no">3</span><span class="phase">メイン</span><span class="ran k-micro">マイクロタスク: then</span></div>
+  <div class="step-out"><code>then</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="q-empty">空</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="chip k-micro">queueMicrotask</span></div>
+    <div><span class="qn">check</span><span class="chip k-check">immediate</span></div><div><span class="qn">timers</span><span class="chip k-timers">timeout</span></div>
+  </div>
+</li>
+<li class="step">
+  <div class="step-head"><span class="step-no">4</span><span class="phase">メイン</span><span class="ran k-micro">マイクロタスク: queueMicrotask</span></div>
+  <div class="step-out"><code>queueMicrotask</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="q-empty">空</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="q-empty">空</span></div>
+    <div><span class="qn">check</span><span class="chip k-check">immediate</span></div><div><span class="qn">timers</span><span class="chip k-timers">timeout</span></div>
+  </div>
+</li></ol></div>
+<div><h4 class="colh">ESM（.mjs）</h4><ol class="steps">
+<li class="step">
+  <div class="step-head"><span class="step-no">1</span><span class="phase">メイン</span><span class="ran k-micro">マイクロタスク: モジュール本体の評価</span></div>
+  <div class="step-out"><code>sync</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="chip k-tick">nextTick</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="chip k-micro">then</span><span class="chip k-micro">queueMicrotask</span></div>
+    <div><span class="qn">check</span><span class="chip k-check">immediate</span></div><div><span class="qn">timers</span><span class="chip k-timers">timeout</span></div>
+  </div>
+</li>
+<li class="step">
+  <div class="step-head"><span class="step-no">2</span><span class="phase">メイン</span><span class="ran k-micro">マイクロタスク: then</span></div>
+  <div class="step-out"><code>then</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="chip k-tick">nextTick</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="chip k-micro">queueMicrotask</span></div>
+    <div><span class="qn">check</span><span class="chip k-check">immediate</span></div><div><span class="qn">timers</span><span class="chip k-timers">timeout</span></div>
+  </div>
+</li>
+<li class="step">
+  <div class="step-head"><span class="step-no">3</span><span class="phase">メイン</span><span class="ran k-micro">マイクロタスク: queueMicrotask</span></div>
+  <div class="step-out"><code>queueMicrotask</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="chip k-tick">nextTick</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="q-empty">空</span></div>
+    <div><span class="qn">check</span><span class="chip k-check">immediate</span></div><div><span class="qn">timers</span><span class="chip k-timers">timeout</span></div>
+  </div>
+</li>
+<li class="step">
+  <div class="step-head"><span class="step-no">4</span><span class="phase">メイン</span><span class="ran k-tick">nextTick: nextTick</span></div>
+  <div class="step-out"><code>nextTick</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="q-empty">空</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="q-empty">空</span></div>
+    <div><span class="qn">check</span><span class="chip k-check">immediate</span></div><div><span class="qn">timers</span><span class="chip k-timers">timeout</span></div>
+  </div>
+</li></ol></div>
+</div>
+<figcaption>図 2　冒頭のコードを実行したときの待ち行列の推移。左が CommonJS、右が ESM（ESM については 5 章で説明します）。この図は、本文の規則を実装した小さな模型の出力で、表示順が実物の Node.js の出力と一致することを確かめてあります。<code>timeout</code> と <code>immediate</code> のどちらが先に出るかは非決定的なため、図はメイン部分の排出が終わるところまでを示しています。</figcaption>
+</figure>
+
+<p>CommonJS の側を見ると、<code>timeout</code> はメインスクリプトを実行した時点で timers の待ち行列に入っていますが、カード 4 枚ぶんの間、一度も取り出されていません。timers は「◆ 排出」が終わったあと、イベントループに入ってから初めて見に行く場所だからです。</p>
+
+<p>さらに、<code>setTimeout(fn, 0)</code> の 0 は 0 として扱われません。Node.js の <code>Timeout</code> のコンストラクタは、1 未満・<code>NaN</code>・上限超えの遅延を 1 に置き換えます（公式ドキュメントにも「1 より小さい場合は 1 になる」と書かれています）。つまり <code>setTimeout(fn, 0)</code> は「期限が来たあとで timers フェーズに来たときに実行する」という予約です。<code>then</code> の「いまのコールバックが終わった直後」とは、待つ場所も条件も違います。</p>
+
+<p>ここでいう期限は、libuv が整数ミリ秒で刻んでいる時計で判定されます。予約した時点の時計の値に 1 を足した時刻が期限になり、時計の値が切り捨てで進むため、実際の経過時間が 1 ミリ秒に満たなくても期限が来ることがあります。逆に、ほかに仕事が無くてループが poll で眠ると、起きるまで待たされます。I/O コールバックの中から <code>setTimeout(fn, 0)</code> を 300 回予約して実時間を測ったところ、最短は 0.016 ミリ秒、中央値は 15.0 ミリ秒でした（この Windows 環境での値）。「0 ミリ秒」も「1 ミリ秒」も、実際の待ち時間を表す数字ではありません。</p>
+
+<p>nextTick が then よりさらに先なのは、排出の規則が「nextTick キュー → マイクロタスクキュー」の順になっているからです。<code>then</code> と <code>queueMicrotask</code> は同じマイクロタスクキューに入るので、積んだ順に実行されます。</p>
+
+<h2>3. 重い同期ループが、タイマーも I/O も止めてしまう理由</h2>
+
+<p>図 1 の手順は、実行中のコードが終わらない限り先へ進みません。そのため同期ループがメインスレッドを使い続けると、期限が来たタイマーも、完了したファイル読み込みも、コールバックを実行する順番が回ってきません。</p>
+
+<p>ただし、止まっているのはコールバックの実行だけで、その裏の仕事まで止まるわけではありません。次の実験では、10 ミリ秒のタイマー、<code>fs.readFile</code>、スレッドプールで動く <code>crypto.pbkdf2</code> を開始した直後に、200 ミリ秒の同期ループを回しました。</p>
+
+<pre><code><span class="c">// mark() は開始からの経過時間を記録する関数</span>
+setTimeout(() =&gt; mark('timer10'), 10);
+fs.readFile(__filename, () =&gt; mark('readFile'));
+crypto.pbkdf2('pw', 'salt', 600000, 32, 'sha256', () =&gt; mark('pbkdf2'));
+const end = performance.now() + 200;
+while (performance.now() &lt; end);   <span class="c">// 200 ms 同期で占有する</span></code></pre>
+
+<figure>
+<svg viewBox="0 0 480 308" role="img" aria-label="同期ループ中にタイマーと I/O のコールバックが待たされる様子" xmlns="http://www.w3.org/2000/svg" font-family="inherit"><line x1="96" y1="30" x2="96" y2="262" stroke="#e3e6ea"/>
+<text x="96" y="282" font-size="13.5" text-anchor="middle" fill="#57606a">0</text>
+<line x1="160.8" y1="30" x2="160.8" y2="262" stroke="#e3e6ea"/>
+<text x="160.8" y="282" font-size="13.5" text-anchor="middle" fill="#57606a">50</text>
+<line x1="225.6" y1="30" x2="225.6" y2="262" stroke="#e3e6ea"/>
+<text x="225.6" y="282" font-size="13.5" text-anchor="middle" fill="#57606a">100</text>
+<line x1="290.4" y1="30" x2="290.4" y2="262" stroke="#e3e6ea"/>
+<text x="290.4" y="282" font-size="13.5" text-anchor="middle" fill="#57606a">150</text>
+<line x1="355.2" y1="30" x2="355.2" y2="262" stroke="#e3e6ea"/>
+<text x="355.2" y="282" font-size="13.5" text-anchor="middle" fill="#57606a">200</text>
+<line x1="420" y1="30" x2="420" y2="262" stroke="#e3e6ea"/>
+<text x="420" y="282" font-size="13.5" text-anchor="middle" fill="#57606a">250</text>
+<text x="420" y="300" font-size="13.5" text-anchor="end" fill="#57606a">開始からの経過時間（ms）</text>
+<text x="6" y="62" font-size="15" font-weight="700" fill="#1f2328">JS の実行</text>
+<text x="6" y="122" font-size="15" font-weight="700" fill="#1f2328">setTimeout</text>
+<text x="6" y="138" font-size="13" fill="#57606a">10ms</text>
+<text x="6" y="182" font-size="15" font-weight="700" fill="#1f2328">readFile</text>
+<text x="6" y="242" font-size="15" font-weight="700" fill="#1f2328">pbkdf2</text>
+<text x="6" y="258" font-size="13" fill="#57606a">スレッドプール</text>
+<rect x="96" y="45" width="259.3296" height="26" rx="4" fill="#b23a3a" opacity="0.85"/>
+<text x="225.6648" y="63" font-size="13" text-anchor="middle" fill="#fff" font-weight="700">同期ループ 200ms</text>
+<text x="361.3296" y="34" font-size="13.5" fill="#1f2328">解除後に</text>
+<text x="361.3296" y="50" font-size="13.5" fill="#1f2328">timer→</text>
+<text x="361.3296" y="66" font-size="13.5" fill="#1f2328">pbkdf2→</text>
+<text x="361.3296" y="82" font-size="13.5" fill="#1f2328">readFile</text>
+<circle cx="113.8848" cy="118" r="6" fill="#fff" stroke="#57606a" stroke-width="2"/>
+<text x="123.8848" y="107" font-size="14" fill="#57606a">ブロックなし: 13.8ms</text>
+<circle cx="355.4592" cy="118" r="6" fill="#2f5f9e"/>
+<text x="365.4592" y="122" font-size="14" font-weight="700" fill="#2f5f9e">200.2</text>
+<circle cx="97.296" cy="178" r="6" fill="#fff" stroke="#57606a" stroke-width="2"/>
+<text x="107.296" y="167" font-size="14" fill="#57606a">ブロックなし: 1.0ms</text>
+<circle cx="356.1072" cy="178" r="6" fill="#2f5f9e"/>
+<text x="366.1072" y="182" font-size="14" font-weight="700" fill="#2f5f9e">200.7</text>
+<rect x="96" y="227" width="134.2656" height="22" rx="4" fill="#2e7d4f" opacity="0.25" stroke="#2e7d4f"/>
+<text x="102" y="242" font-size="13.5" fill="#2e7d4f" font-weight="700">単独実行 104ms</text>
+<circle cx="355.5888" cy="238" r="6" fill="#2f5f9e"/>
+<text x="365.5888" y="242" font-size="14" font-weight="700" fill="#2f5f9e">200.3</text>
+<circle cx="98" cy="20" r="5" fill="#fff" stroke="#57606a" stroke-width="2"/><text x="108" y="25" font-size="13.5" fill="#57606a">ブロックなし</text>
+<circle cx="216" cy="20" r="5" fill="#2f5f9e"/><text x="226" y="25" font-size="13.5" fill="#57606a">200ms ブロック時</text></svg>
+<figcaption>図 3　200 ミリ秒の同期ループを回したときに、各コールバックが実行された時刻（3 回の実測の中央値）。白丸はブロックしない場合の時刻です。pbkdf2 の緑の帯（単独実行）は、同じ処理を単独で実行して測った所要時間で、ブロック中の進み具合を直接測ったものではありません。</figcaption>
+</figure>
+
+<p>pbkdf2 は単独で実行すると約 104 ミリ秒かかる処理です。もし同期ループのあいだ止まっていたなら、ループが終わってからさらに約 100 ミリ秒かかり、コールバックは 300 ミリ秒付近になるはずです。実際には 200.3 ミリ秒、つまりループが終わった直後に実行されました。計算そのものはスレッドプールの別スレッドで進んでいて、待たされていたのはメインスレッドでのコールバック実行だけだということが分かります。</p>
+
+<p>ループが終わったあとの実行順にも、図 1 の手順がそのまま表れています。3 回とも timer → pbkdf2 → readFile の順でした。メインスクリプトが終わると、<code>uv_run()</code> はループに入る前にまず timers を処理するため、期限切れのタイマーが I/O のコールバックより先に実行されます。readFile はブロックしなければ約 1.0 ミリ秒で終わる処理ですが、ここでは順番として最後になりました。</p>
+
+<h3>マイクロタスクでも同じように止まる</h3>
+
+<p>「1 回の処理を小さくして、続きを <code>Promise</code> や <code>process.nextTick</code> で予約すれば、間にタイマーが入れるのでは」と考えたくなります。しかし 1 章の規則では、排出は両方のキューが空になるまで続きます。マイクロタスクの中で次のマイクロタスクを積むと、排出がいつまでも終わらず、ループの次のフェーズへ進めません。</p>
+
+<p>100 ミリ秒分の仕事を、約 0.05 ミリ秒ずつの小さな処理に分けて再帰的に予約し、その間に <code>setTimeout(…, 0)</code> と <code>fs.readFile</code> のコールバックがいつ実行されるかを測りました。</p>
+
+<div class="tablewrap"><table>
+<tr><th>続きの予約方法</th><th class="num">分割数</th><th class="num">setTimeout 0 の実行時刻</th><th class="num">readFile の実行時刻</th></tr>
+<tr><td>（比較）分割せず同期ループ</td><td class="num">—</td><td class="num">100.2 ms</td><td class="num">100.8 ms</td></tr>
+<tr><td><code>queueMicrotask</code> で次を予約</td><td class="num">1,961</td><td class="num">100.2 ms</td><td class="num">100.7 ms</td></tr>
+<tr><td><code>process.nextTick</code> で次を予約</td><td class="num">1,933</td><td class="num">100.2 ms</td><td class="num">100.7 ms</td></tr>
+<tr><td><code>setImmediate</code> で次を予約</td><td class="num">1,864</td><td class="num">0.7 ms</td><td class="num">1.3 ms</td></tr>
+</table></div>
+
+<p><code>queueMicrotask</code> と <code>process.nextTick</code> で分けても、同期ループとまったく同じように 100 ミリ秒待たされました。<code>setImmediate</code> で分けた場合だけ、1 ミリ秒前後でタイマーと I/O が実行されています。<code>setImmediate</code> の続きは check フェーズで実行されるため、分割した 1 回ごとにループが 1 周し、その途中で timers や poll を通るからです。</p>
+
+<h2>4. async/await を含むコードの実行順</h2>
+
+<p><code>async/await</code> は新しい種類のキューを持ち込むわけではありません。実行順は次の 2 点で決まります。</p>
+
+<ul>
+<li><code>async</code> 関数は、呼び出された時点で最初の <code>await</code> まで同期的に実行されます。</li>
+<li><code>await</code> の後ろの続きは、待っている値が解決したときにマイクロタスクとして積まれます。待つ値がすでに解決済みでも（<code>await null</code> のように Promise でない値でも）、続きはいったんマイクロタスクキューを経由します。</li>
+</ul>
+
+<p>つまり <code>await</code> の続きは、<code>then</code> のコールバックと同じ待ち行列に、同じ規則で並びます。そのうえで、いくつのマイクロタスクを経由してから続きが実行されるかは、待つ値の種類で変わります。<code>then</code> を 1 段ずつ連鎖させたカウンタと並べて、何段目の後に続きが実行されたかを数えました（CommonJS と ESM で同じ結果でした）。</p>
+
+<div class="tablewrap"><table>
+<tr><th>await の対象</th><th class="num">続きが実行されるまでのマイクロタスク段数</th></tr>
+<tr><td><code>await 1</code>（Promise でない値）</td><td class="num">1</td></tr>
+<tr><td><code>await Promise.resolve()</code></td><td class="num">1</td></tr>
+<tr><td>値を <code>return</code> する async 関数を <code>await</code></td><td class="num">1</td></tr>
+<tr><td>thenable（<code>then</code> メソッドを持つ普通のオブジェクト）を <code>await</code></td><td class="num">2</td></tr>
+<tr><td><code>return await Promise.resolve(1)</code> する async 関数を <code>await</code></td><td class="num">2</td></tr>
+<tr><td><code>return Promise.resolve(1)</code> する async 関数を <code>await</code></td><td class="num">3</td></tr>
+</table></div>
+
+<p>最後の 2 行のように、async 関数から Promise をそのまま <code>return</code> すると、<code>return await</code> と書いた場合より 1 段遅れます。複数の async 処理の細かな前後関係に依存するコードは、こうした段数の差で順序が変わるため、順序が必要なら <code>await</code> で明示的につなぐほうが確実です。</p>
+
+<h3>予測してみる</h3>
+
+<p>ここまでの規則で、次のコードの出力順を予測できます。行頭の数字が実際の出力順です。CommonJS として 100 回実行して 100 回とも同じ順になり、ESM として 20 回実行しても同じ順でした。</p>
+
+<pre><code>const fs = require('node:fs');
+fs.readFile(__filename, () =&gt; {
+  console.log('1 I/O コールバック開始');
+  setTimeout(() =&gt; console.log('9 setTimeout 0'), 0);
+  setImmediate(() =&gt; {
+    console.log('7 setImmediate');
+    process.nextTick(() =&gt; console.log('8 immediate 内の nextTick'));
+  });
+  Promise.resolve().then(() =&gt; console.log('5 then'));
+  process.nextTick(() =&gt; console.log('4 nextTick'));
+  (async () =&gt; {
+    console.log('2 async 関数の先頭');
+    await null;
+    console.log('6 await の続き');
+  })();
+  console.log('3 I/O コールバック終了');
+});</code></pre>
+
+<figure>
+<ol class="steps steps-grid">
+<li class="step">
+  <div class="step-head"><span class="step-no">1</span><span class="phase">poll</span><span class="ran k-macro">コールバック: readFile のコールバック</span></div>
+  <div class="step-out"><code>1 I/O コールバック開始</code><code>2 async 関数の先頭</code><code>3 I/O コールバック終了</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="chip k-tick">nextTick</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="chip k-micro">then</span><span class="chip k-micro">await の続き</span></div>
+    <div><span class="qn">check</span><span class="chip k-check">setImmediate</span></div><div><span class="qn">timers</span><span class="chip k-timers">setTimeout 0</span></div>
+  </div>
+</li>
+<li class="step">
+  <div class="step-head"><span class="step-no">2</span><span class="phase">poll</span><span class="ran k-tick">nextTick: nextTick</span></div>
+  <div class="step-out"><code>4 nextTick</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="q-empty">空</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="chip k-micro">then</span><span class="chip k-micro">await の続き</span></div>
+    <div><span class="qn">check</span><span class="chip k-check">setImmediate</span></div><div><span class="qn">timers</span><span class="chip k-timers">setTimeout 0</span></div>
+  </div>
+</li>
+<li class="step">
+  <div class="step-head"><span class="step-no">3</span><span class="phase">poll</span><span class="ran k-micro">マイクロタスク: then</span></div>
+  <div class="step-out"><code>5 then</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="q-empty">空</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="chip k-micro">await の続き</span></div>
+    <div><span class="qn">check</span><span class="chip k-check">setImmediate</span></div><div><span class="qn">timers</span><span class="chip k-timers">setTimeout 0</span></div>
+  </div>
+</li>
+<li class="step">
+  <div class="step-head"><span class="step-no">4</span><span class="phase">poll</span><span class="ran k-micro">マイクロタスク: await の続き</span></div>
+  <div class="step-out"><code>6 await の続き</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="q-empty">空</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="q-empty">空</span></div>
+    <div><span class="qn">check</span><span class="chip k-check">setImmediate</span></div><div><span class="qn">timers</span><span class="chip k-timers">setTimeout 0</span></div>
+  </div>
+</li>
+<li class="step">
+  <div class="step-head"><span class="step-no">5</span><span class="phase">check</span><span class="ran k-macro">コールバック: setImmediate</span></div>
+  <div class="step-out"><code>7 setImmediate</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="chip k-tick">immediate 内の nextTick</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="q-empty">空</span></div>
+    <div><span class="qn">check</span><span class="q-empty">空</span></div><div><span class="qn">timers</span><span class="chip k-timers">setTimeout 0</span></div>
+  </div>
+</li>
+<li class="step">
+  <div class="step-head"><span class="step-no">6</span><span class="phase">check</span><span class="ran k-tick">nextTick: immediate 内の nextTick</span></div>
+  <div class="step-out"><code>8 immediate 内の nextTick</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="q-empty">空</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="q-empty">空</span></div>
+    <div><span class="qn">check</span><span class="q-empty">空</span></div><div><span class="qn">timers</span><span class="chip k-timers">setTimeout 0</span></div>
+  </div>
+</li>
+<li class="step">
+  <div class="step-head"><span class="step-no">7</span><span class="phase">timers</span><span class="ran k-macro">コールバック: setTimeout 0</span></div>
+  <div class="step-out"><code>9 setTimeout 0</code></div>
+  <div class="queues">
+    <div><span class="qn">nextTick</span><span class="q-empty">空</span></div>
+    <div><span class="qn">マイクロタスク</span><span class="q-empty">空</span></div>
+    <div><span class="qn">check</span><span class="q-empty">空</span></div><div><span class="qn">timers</span><span class="q-empty">空</span></div>
+  </div>
+</li></ol>
+<figcaption>図 4　上のコードの待ち行列の推移（本文の規則を実装した模型の出力。表示順は実物の出力と一致）。</figcaption>
+</figure>
+
+<p>読み方の要点は 3 つです。まず、async 関数の先頭（2）は呼び出した場所で同期的に実行され、<code>await null</code> の続き（6）は、先に積まれていた <code>then</code>（5）の後ろに並びます。次に、I/O コールバックの排出が終わると、ループは poll の次の check に進むので、<code>setImmediate</code>（7）が <code>setTimeout</code>（9）より先になります。最後に、イミディエイトの中で積んだ nextTick（8）は、そのイミディエイトが終わった直後の排出で実行されます。</p>
+
+<h2>5. CommonJS と ESM で順序が変わる場面</h2>
+
+<p>冒頭のコードを ESM（<code>order.mjs</code>）として実行すると、出力は次のように変わります。</p>
+
+<pre class="out"><code>CommonJS: sync → nextTick → then → queueMicrotask → …
+ESM     : sync → then → queueMicrotask → nextTick → …</code></pre>
+
+<p>図 2 の右列がこの違いを示しています。差が出るのは、トップレベルのコードが<strong>何の中で実行されているか</strong>が違うためです。</p>
+
+<p>CommonJS のメインスクリプトは、普通の関数呼び出しとして実行されます。終わった時点で 1 章の排出規則が働き、nextTick キューが先に空になります。一方 ESM のエントリーは、Node.js 内部の async 関数 <code>ModuleJob.run()</code> の中で、<code>await</code> の後に評価されます。<code>await</code> の続きはマイクロタスクなので、モジュールのトップレベルそのものがマイクロタスクとして実行されていることになります。V8 はマイクロタスクキューの処理を始めると、キューが空になるまで続けるので、トップレベルで積んだ <code>then</code> と <code>queueMicrotask</code> もその流れで実行されます。nextTick キューに順番が回るのは、その後です。Node.js の公式ドキュメント（<code>process</code> の「When to use queueMicrotask() vs. process.nextTick()」）も、ESM はすでにマイクロタスクキューの一部として処理されているため、と説明しています。</p>
+
+<p>この説明が正しければ、CommonJS でも「マイクロタスクの中で積んだ場合」は ESM と同じ順になるはずです。実際に確かめると、そのとおりでした。</p>
+
+<div class="tablewrap"><table>
+<tr><th>then と nextTick を積んだ場所</th><th>先に実行されたもの</th></tr>
+<tr><td>CommonJS のトップレベル</td><td>nextTick</td></tr>
+<tr><td>CommonJS の <code>then</code> コールバックの中</td><td>then</td></tr>
+<tr><td>ESM のトップレベル</td><td>then</td></tr>
+<tr><td>ESM のトップレベル <code>await</code> の後（<code>await null</code> の後も、<code>setTimeout</code> を待った後も）</td><td>then</td></tr>
+<tr><td>ESM でも、<code>setTimeout</code> や <code>fs.readFile</code> のコールバックの中</td><td>nextTick</td></tr>
+</table></div>
+
+<p>つまり、規則は「CommonJS か ESM か」ではなく、「マクロタスク（メインスクリプトや各フェーズのコールバック）の中で積んだのか、マイクロタスク（<code>then</code> のコールバック、<code>await</code> の続き、ESM のトップレベル）の中で積んだのか」です。前者では nextTick が先、後者ではマイクロタスクが先になります。</p>
+
+<p>実務で気をつけたいのは、拡張子が <code>.js</code> で <code>package.json</code> に <code>"type"</code> の指定が無い場合です。Node.js v26.7.0 は、<code>import</code> 文などの ESM 構文を含むファイルを ESM として再解析します（<code>MODULE_TYPELESS_PACKAGE_JSON</code> という警告が出ます）。同じ <code>then</code> と <code>nextTick</code> のコードでも、<code>import</code> 文が無いファイルでは nextTick が先、<code>import</code> 文を 1 行加えたファイルでは then が先になりました。</p>
+
+<p>なお、次章で扱う <code>setTimeout(0)</code> と <code>setImmediate</code> の順序については、CommonJS と ESM で傾向の差は見られませんでした（どちらも 100 回中 timeout 先が 7 回）。</p>
+
+<h2>6. I/O コールバックの内と外で順序が変わる場面</h2>
+
+<p><code>setTimeout(fn, 0)</code> と <code>setImmediate(fn)</code> の順序は、どこから予約したかで、決まる場合と決まらない場合に分かれます。</p>
+
+<div class="tablewrap"><table>
+<tr><th>予約した場所</th><th class="num">timeout が先</th><th class="num">immediate が先</th></tr>
+<tr><td>CommonJS のトップレベル（100 回）</td><td class="num">7</td><td class="num">93</td></tr>
+<tr><td>ESM のトップレベル（100 回）</td><td class="num">7</td><td class="num">93</td></tr>
+<tr><td>ESM の <code>await null</code> の後（100 回）</td><td class="num">6</td><td class="num">94</td></tr>
+<tr><td>CommonJS のトップレベルで、予約後に 2 ミリ秒同期で待つ（50 回）</td><td class="num">50</td><td class="num">0</td></tr>
+<tr><td><code>fs.readFile</code> のコールバックの中（200 回）</td><td class="num">0</td><td class="num">200</td></tr>
+<tr><td><code>setTimeout</code> のコールバックの中（200 回）</td><td class="num">0</td><td class="num">200</td></tr>
+<tr><td>ESM の、<code>setTimeout</code> や <code>fs/promises</code> の完了を待つトップレベル <code>await</code> の後（各 100 回）</td><td class="num">0</td><td class="num">100</td></tr>
+</table></div>
+
+<p>違いは、予約した直後にループのどこへ進むかで説明できます。</p>
+
+<p>メインスクリプトから予約した場合、次に来るのは図 1 の「ループ開始時の timers」です。その時点で、libuv の整数ミリ秒の時計が予約時から 1 以上進んでいればタイマーが先に実行され、過ぎていなければ見送られて、先に check の <code>setImmediate</code> が実行されます。メインスクリプトの残りの処理やプロセスの状態で経過時間が変わるため、結果は実行ごとに変わります。予約後にわざと 2 ミリ秒待たせると、50 回すべてタイマーが先になったことが、この判断条件の裏づけです。上の 7 回・93 回という比率は、この環境での観測値にすぎません。</p>
+
+<p>I/O コールバックの中から予約した場合は、いま poll フェーズにいるので、次に来るのは必ず check です。timers はその後なので、<code>setImmediate</code> が常に先になります。タイマーのコールバックの中から予約した場合も、次の周回は pending → poll → check と進み、<code>setImmediate</code> が予約されていると poll で待たない（図 1 の注記）ため、やはり check が先です。ESM のトップレベル <code>await</code> の後も、待っていたものがタイマーや I/O であれば、続きはそのコールバックの排出の中で実行されるので同じ結果になります。一方、<code>await null</code> のようにすぐ解決する値を待っただけなら、まだメインの評価の流れの中にいるので、トップレベルと同じく非決定的です。</p>
+
+<p>順序に意味を持たせたいときは、<code>setTimeout(0)</code> と <code>setImmediate</code> の競争に頼らず、I/O コールバックの中で <code>setImmediate</code> を使うか、Promise や <code>await</code> で依存関係を明示するのが確実です。</p>
+
+<h2>7. ブロッキングを避ける方法の選び方</h2>
+
+<p>3 章で見たとおり、問題はメインスレッドが長く使われ続けて、図 1 の手順が先へ進まないことです。避ける方法は、「途中で手順を先へ進ませる」か「重い計算を別のスレッドへ移す」かのどちらかになります。同じ計算（300 万要素の数値計算）を 5 つの方法で実行し、その間に 5 ミリ秒周期の <code>setInterval</code> がどれだけ実行されずに空いたかを測りました。分割する方法は、3 万要素ずつ 100 回に分けています。</p>
+
+<figure>
+<svg viewBox="0 0 480 374" role="img" aria-label="ブロッキング回避策ごとの総時間とタイマーの最大空白" xmlns="http://www.w3.org/2000/svg" font-family="inherit"><rect x="10" y="6" width="14" height="10" fill="#9aa3ae"/><text x="30" y="17" font-size="13.5" fill="#57606a">処理全体の時間</text>
+<rect x="160" y="6" width="14" height="10" fill="#b23a3a"/><text x="180" y="17" font-size="13.5" fill="#57606a">5ms 周期タイマーの最大の空白</text>
+<text x="10" y="46" font-size="15" font-weight="700" fill="#1f2328">一括で同期実行</text>
+<rect x="10" y="54" width="244.60800000000003" height="14" rx="2" fill="#9aa3ae"/>
+<text x="260.60800000000006" y="66" font-size="14" fill="#1f2328">157ms</text>
+<rect x="10" y="72" width="244.60800000000003" height="14" rx="2" fill="#b23a3a"/>
+<text x="260.60800000000006" y="84" font-size="14" font-weight="700" fill="#b23a3a">156.8ms</text>
+<text x="10" y="114" font-size="15" font-weight="700" fill="#1f2328">Promise で区切る</text>
+<rect x="10" y="122" width="245.856" height="14" rx="2" fill="#9aa3ae"/>
+<text x="261.856" y="134" font-size="14" fill="#1f2328">158ms</text>
+<rect x="10" y="140" width="245.856" height="14" rx="2" fill="#b23a3a"/>
+<text x="261.856" y="152" font-size="14" font-weight="700" fill="#b23a3a">157.6ms</text>
+<text x="10" y="182" font-size="15" font-weight="700" fill="#1f2328">setImmediate で区切る</text>
+<rect x="10" y="190" width="245.856" height="14" rx="2" fill="#9aa3ae"/>
+<text x="261.856" y="202" font-size="14" fill="#1f2328">158ms</text>
+<rect x="10" y="208" width="9.828" height="14" rx="2" fill="#b23a3a"/>
+<text x="25.828" y="220" font-size="14" font-weight="700" fill="#b23a3a">6.3ms</text>
+<text x="10" y="250" font-size="15" font-weight="700" fill="#1f2328">setTimeout(0) で区切る</text>
+<rect x="10" y="258" width="341.32800000000003" height="14" rx="2" fill="#9aa3ae"/>
+<text x="357.32800000000003" y="270" font-size="14" fill="#1f2328">219ms</text>
+<rect x="10" y="276" width="12.636" height="14" rx="2" fill="#b23a3a"/>
+<text x="28.636" y="288" font-size="14" font-weight="700" fill="#b23a3a">8.1ms</text>
+<text x="10" y="318" font-size="15" font-weight="700" fill="#1f2328">Worker スレッド</text>
+<rect x="10" y="326" width="289.224" height="14" rx="2" fill="#9aa3ae"/>
+<text x="305.224" y="338" font-size="14" fill="#1f2328">185ms</text>
+<rect x="10" y="344" width="8.268" height="14" rx="2" fill="#b23a3a"/>
+<text x="24.268" y="356" font-size="14" font-weight="700" fill="#b23a3a">5.3ms</text></svg>
+<figcaption>図 5　ブロッキング回避策ごとの、処理全体の時間と、5 ミリ秒周期のタイマーが実行されなかった最大の間隔（各 3 回の中央値）。どの方法でも計算結果は完全に一致しました。</figcaption>
+</figure>
+
+<div class="tablewrap"><table>
+<tr><th>方法</th><th class="num">総時間（ms）</th><th class="num">タイマーの最大の空白（ms）</th><th class="num">処理中のタイマー実行回数</th><th class="num">処理中に返った readFile の回数</th></tr>
+<tr><td>一括で同期実行</td><td class="num">157</td><td class="num">156.8</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><td>Promise で区切る</td><td class="num">158</td><td class="num">157.6</td><td class="num">0</td><td class="num">0</td></tr>
+<tr><td>setImmediate で区切る</td><td class="num">158</td><td class="num">6.3</td><td class="num">29</td><td class="num">24</td></tr>
+<tr><td>setTimeout(0) で区切る</td><td class="num">219</td><td class="num">8.1</td><td class="num">38</td><td class="num">111</td></tr>
+<tr><td>Worker スレッド</td><td class="num">185</td><td class="num">5.3</td><td class="num">37</td><td class="num">384</td></tr>
+</table></div>
+
+<p>結果は、1 章と 3 章の規則から予想できるとおりです。</p>
+
+<ul>
+<li><strong>Promise で区切る</strong>方法は、一括で実行したのと変わりませんでした。<code>await Promise.resolve()</code> の続きはマイクロタスクなので、排出が終わらないままループに戻らず、タイマーは 1 回も実行されていません。</li>
+<li><strong>setImmediate で区切る</strong>と、区切るたびにループが 1 周するので、タイマーの空白は 5 ミリ秒の周期に近い値まで縮みました。総時間はほとんど増えていません。<code>setImmediate</code> が予約されている間、Node.js は libuv の idle ハンドルを動かして poll で待たないようにしているためです。</li>
+<li><strong>setTimeout(0) で区切る</strong>方法もループを回しますが、区切るたびにタイマーの期限待ちが入るので、総時間が延びます。この測定では readFile が並行して回り続けていたため、1 回の区切りで増えた時間は平均 0.6〜0.7 ミリ秒ほどでした（100 回分割では setImmediate の 158 ミリ秒に対して 219 ミリ秒、300 回分割では 166〜168 ミリ秒に対して 383〜384 ミリ秒）。並行する readFile を止めて同じ 100 回分割を実行すると、区切るたびにループが poll で眠るため、setImmediate の 161〜162 ミリ秒に対して、setTimeout(0) は 1469〜1506 ミリ秒かかりました（この Windows 環境での値）。</li>
+<li><strong>Worker スレッド</strong>はメインスレッドを使わないので、メイン側のタイマーはほぼ周期どおりに実行され、readFile のコールバックも最も多く返りました。総時間は一括より約 30 ミリ秒長くなりました。何もしない Worker を起動して最初のメッセージが返るまでに、この環境では 25〜26 ミリ秒かかったので、差の大半はこの起動の費用です。</li>
+</ul>
+
+<p>setImmediate で区切る場合の書き方は、たとえば次のとおりです。</p>
+
+<pre><code>async function processChunked(items, fn, chunk = 1000) {
+  if (!Number.isInteger(chunk) || chunk &lt; 1) {
+    throw new RangeError('chunk must be a positive integer');
+  }
+  let acc = 0;
+  for (let start = 0; start &lt; items.length; start += chunk) {
+    const end = Math.min(start + chunk, items.length);
+    for (let i = start; i &lt; end; i++) acc += fn(items[i], i);
+    <span class="c">// 区切りごとにループを 1 周させる（Promise.resolve() では効果がない）</span>
+    if (end &lt; items.length) await new Promise((r) =&gt; setImmediate(r));
+  }
+  return acc;
+}</code></pre>
+
+<p><code>chunk</code> の検査は飾りではありません。0 を渡すと <code>start</code> が増えず、無限ループになるからです。この関数が元の同期版（同じループを区切らずに回すもの）と同じ結果を返すかを、空配列、要素数が区切りで割り切れない場合、区切りが 1 の場合や要素数より大きい場合、負数と小数、<code>NaN</code>、<code>-0</code>、<code>Infinity</code>、文字列の連結、型の混在、穴のある配列、10 万要素の配列で比べたところ、すべて <code>Object.is</code> で一致しました。</p>
+
+<p>ただし、分割すると意味が変わる条件が 3 つあります。</p>
+
+<ul>
+<li><strong>処理中に他のコードが割り込む</strong>：分割の目的そのものですが、そのぶん処理の途中で他のコールバックがデータを書き換えられます。1 が 10 個並んだ配列を 2 要素ずつ処理している途中で、別の <code>setImmediate</code> が配列を 100 で埋めると、同期版の 10 に対して分割版は 604 を返しました。処理対象は事前に複製するか、処理中は書き換えないことを保証する必要があります。</li>
+<li><strong>例外の伝わり方</strong>：同期版は呼び出した場所で例外を投げますが、分割版は Promise の reject になります。<code>try/catch</code> で囲むだけでは捕まえられず、<code>await</code> するか <code>catch</code> を付ける必要があります。</li>
+<li><strong>戻り値</strong>：結果は Promise で返るので、呼び出し側も非同期の書き方に変える必要があります。</li>
+</ul>
+
+<p>どの方法を選ぶかは、操作モデルのどこに問題があるかで判断できます。</p>
+
+<ul>
+<li>1 回の処理は短いが、マイクロタスクや nextTick を再帰的に積み続けている → 排出が終わらないことが原因なので、続きを <code>setImmediate</code> で予約してループに戻します。</li>
+<li>CPU を使う計算が長く、途中で区切れる → <code>setImmediate</code> で区切ります。区切りの大きさが、ほかのコールバックが待たされる時間の上限になります。<code>setTimeout(0)</code> でも動きますが、区切るたびに待ち時間が加わり、ループにほかの仕事が無いときほどその待ち時間が大きくなります。</li>
+<li>CPU を使う計算が長く、区切りにくい、または区切った分の待ち時間も許容できない → Worker スレッドへ移します。起動と受け渡しの費用はかかりますが、メインスレッドのループは止まりません。</li>
+</ul>
+
+<section class="notes">
+<h2>注記：実行環境・模型の範囲・参照した一次資料</h2>
+<ul>
+<li>実行環境：Node.js v26.7.0（libuv 1.52.1、V8 14.6.202.34-node.28）、Windows 11（x64、論理 CPU 16）。時間はすべて <code>performance.now()</code> で測りました。</li>
+<li>この環境では、ブロックしない <code>setTimeout(…, 10)</code> の実測が 11〜21 ミリ秒の範囲でばらつきました。図 3 の白丸の時刻もこのばらつきを含んでいます。ミリ秒単位の値や、<code>setTimeout(0)</code> と <code>setImmediate</code> の比率は、環境が変われば変わります。本文で一般的な性質として述べているのは、順序と、値の大小関係の向きだけです。</li>
+<li>図 2 と図 4 は、本文の規則（コールバックごとの排出、nextTick → マイクロタスクの順、ESM のトップレベルはマイクロタスクの中、フェーズ順）だけを実装した小さな模型の出力です。表示順が実物の出力と一致することを確かめていますが、pending・idle/prepare・close フェーズ、未処理の reject の検出、<code>process.exit()</code>、<code>beforeExit</code> などは扱っていません。</li>
+<li>図 1 のフェーズ順：<code>deps/uv/src/unix/core.c</code> の <code>uv_run()</code>（427〜492 行）、<code>deps/uv/src/win/core.c</code> の <code>uv_run()</code>（701〜761 行）。Node.js はこれを <code>src/api/embed_helpers.cc</code> の <code>SpinEventLoopInternal()</code> から <code>UV_RUN_DEFAULT</code> で呼びます。</li>
+<li>排出の規則：<code>lib/internal/process/task_queues.js</code> の <code>runNextTicks()</code> と <code>processTicksAndRejections()</code>、<code>src/api/callback.cc</code> の <code>InternalCallbackScope::Close()</code>（133〜208 行）。タイマーとイミディエイトの各コールバック間の排出：<code>lib/internal/timers.js</code> の <code>processTimers()</code>、<code>listOnTimeout()</code>、<code>processImmediate()</code>。</li>
+<li>setImmediate があると poll で待たない仕組み：<code>src/env.cc</code> の <code>Environment::ToggleImmediateRef()</code>（idle ハンドルの開始と停止）と、<code>deps/uv/src/unix/core.c</code> の <code>uv__backend_timeout()</code>（idle ハンドルがあれば待ち時間 0）。</li>
+<li>遅延 0 が 1 になる処理：<code>lib/internal/timers.js</code> の <code>Timeout</code> コンストラクタ（215〜242 行）、および公式ドキュメント <code>doc/api/timers.md</code> の <code>setTimeout()</code> の説明。</li>
+<li>Worker スレッド：公式ドキュメント <code>doc/api/worker_threads.md</code>（「The <code>Worker</code> class represents an independent JavaScript execution thread.」、および Worker のイベントループ使用率の説明）。</li>
+<li>タイマーの時計：<code>lib/internal/timers.js</code> の <code>insert()</code>（予約時刻 <code>_idleStart</code> の記録）と <code>listOnTimeout()</code>（<code>now - timer._idleStart &lt; msecs</code> の判定）、<code>src/env.cc</code> の <code>Environment::GetNowUint64()</code>。</li>
+<li>ESM のトップレベルの扱い：<code>lib/internal/modules/run_main.js</code> の <code>runEntryPointWithESMLoader()</code>、<code>lib/internal/modules/esm/module_job.js</code> の <code>ModuleJob.run()</code>（558〜575 行）、公式ドキュメント <code>doc/api/process.md</code> の「When to use queueMicrotask() vs. process.nextTick()」。</li>
+<li>ソースコードと文書はすべて Node.js の <code>v26.7.0</code> タグのものを参照しました。</li>
+</ul>
+</section>
+
+</main>
+</body>
+</html>

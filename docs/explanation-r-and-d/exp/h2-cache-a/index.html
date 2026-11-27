@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="CPUキャッシュラインから理解する行・列走査、AoSとSoA、ストライド。gcc -O2の実測と操作できるキャッシュモデル、再現用Cソースを収録。">
+<title>メモリの歩き方で、速度は変わる。｜CPU Cache Field Notes</title>
+<style>
+:root{--bg:#f6f4ec;--paper:#fffef9;--ink:#202e29;--muted:#626d65;--green:#185441;--light:#e3ebd9;--orange:#ba482d;--orange-light:#f7e7dc;--line:#d5d9cb;--mono:Consolas,"SFMono-Regular",monospace;--sans:"Yu Gothic UI","Hiragino Kaku Gothic ProN",Meiryo,sans-serif}*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:92px}body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.95}a{color:var(--green);text-underline-offset:4px}button,select{font:inherit}button{cursor:pointer}button:focus-visible,a:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--orange);outline-offset:4px}button:disabled{opacity:.45;cursor:default}::selection{background:#d5e6bb}.wrap{max-width:1180px;padding:0 40px;margin:auto}.masthead{padding-top:25px;padding-bottom:21px;display:flex;justify-content:space-between;gap:20px;border-bottom:1px solid var(--ink);font-size:12px;letter-spacing:.12em}.brand{font-weight:800}.masthead span:last-child{color:var(--muted)}.hero{padding:65px 0 48px;display:grid;grid-template-columns:1.55fr 1fr;gap:55px;align-items:center}.eyebrow{color:var(--green);font-size:12px;font-weight:800;letter-spacing:.15em}.hero h1{font-size:clamp(36px,4.5vw,60px);line-height:1.38;letter-spacing:-.045em;margin:20px 0 24px;font-weight:850}.hero h1 em{font-style:normal;color:var(--green)}.lead{font-size:16px;color:#526056;max-width:610px}.tags{display:flex;gap:8px;flex-wrap:wrap;margin:24px 0 0}.tag{border:1px solid var(--line);padding:3px 10px;font-size:11px;font-weight:650;border-radius:3px}.hero-art{background:var(--green);color:#f4f5e8;border-radius:3px;padding:28px 26px;transform:rotate(1deg);box-shadow:8px 8px 0 #dfe4d5}.art-title{display:flex;justify-content:space-between;font:11px var(--mono);letter-spacing:.1em;margin-bottom:26px}.art-line{display:grid;grid-template-columns:repeat(8,1fr);gap:4px}.art-line span{display:flex;align-items:center;justify-content:center;aspect-ratio:1;background:#dde8be;color:#244630;font:14px var(--mono)}.art-line span:nth-child(n+9){background:#83a989;color:#092a1b}.art-arrow{font-size:30px;text-align:center;margin:5px}.art-note{font-size:13px;line-height:1.8;margin:18px 0 0;color:#e5eddc}.art-note strong{color:white}.hero-stats{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);margin-bottom:40px}.hero-stat{padding:22px 22px 0 0}.hero-stat+.hero-stat{padding-left:25px;border-left:1px solid var(--line)}.hero-stat b{font:700 35px var(--mono);color:var(--green);display:block;letter-spacing:-.06em}.hero-stat span{font-size:12px}.hero-stat small{color:var(--muted);display:block;font-size:11px;margin-top:3px}.nav-shell{position:sticky;top:0;z-index:20;background:rgba(246,244,236,.97);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}nav{display:flex;gap:24px;overflow-x:auto;white-space:nowrap;padding:15px 0}nav a{font-size:12px;text-decoration:none;color:var(--muted);font-weight:700}nav a.active{color:var(--green);text-decoration:underline;text-decoration-thickness:2px}nav a span{font:11px var(--mono);margin-right:6px}.chapter{padding:65px 0;border-bottom:1px solid var(--line)}.chapter-head{display:flex;gap:20px;align-items:baseline;margin-bottom:27px}.chapter-num{font:14px var(--mono);color:var(--orange);font-weight:bold}.chapter h2{font-size:clamp(25px,3vw,34px);line-height:1.5;margin:0;letter-spacing:-.035em}.chapter h3{font-size:20px;line-height:1.6;margin:30px 0 12px}.chapter h4{margin:15px 0 8px}.intro{max-width:850px;margin-bottom:30px}.intro p{margin-top:0}.two-col{display:grid;grid-template-columns:1fr 1fr;gap:25px}.card{background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:25px;min-width:0}.card h3:first-child,.card h4:first-child{margin-top:0}.card p:last-child{margin-bottom:0}.label{font:11px var(--mono);color:var(--green);letter-spacing:.1em;font-weight:700}.note{font-size:13px;color:var(--muted);line-height:1.85}.callout{border-left:3px solid var(--green);background:var(--light);padding:17px 22px;margin:26px 0;font-size:15px}.callout.warn{border-color:var(--orange);background:var(--orange-light)}p code,li code,td code,summary code{font-family:var(--mono);font-size:.9em;background:#e9eadf;border-radius:3px;padding:2px 5px}pre{background:#203a30;color:#eff2de;padding:20px 23px;font:13px/1.9 var(--mono);overflow:auto;border-radius:3px;tab-size:4;margin:15px 0}pre code{font:inherit}.code-caption{display:flex;justify-content:space-between;font-size:12px;gap:14px;align-items:center;color:var(--muted)}.btn{border:1px solid var(--green);border-radius:3px;background:var(--green);color:white;padding:7px 15px;font-size:12px;font-weight:700;line-height:1.8}.btn.secondary{background:transparent;color:var(--green)}.btn.small{padding:4px 10px;font-size:11px}.button-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.line-strip{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:3px;margin:20px 0 9px}.line-strip span{background:#e0e9ce;border:1px solid #c2d0b6;text-align:center;font:12px/42px var(--mono);color:var(--green)}.line-strip span:first-child{background:var(--orange);border-color:var(--orange);color:white}.bracket{border:1px solid var(--green);border-top:0;text-align:center;font-size:12px;color:var(--green);padding:5px;margin-bottom:22px}.formula{background:#edf0e4;padding:16px 20px;font:14px/2 var(--mono);overflow-x:auto}.formula span{color:var(--muted);font:12px var(--sans)}.mini-list{padding-left:20px}.mini-list li{margin-bottom:8px}.hierarchy{display:flex;flex-wrap:wrap;gap:7px;align-items:center;font-size:12px;font-weight:700;margin:20px 0}.hierarchy span{background:#e6eadc;padding:7px 12px}.hierarchy i{font-style:normal;color:var(--green)}.sim{margin-top:30px;background:var(--paper);border:1px solid var(--line);border-radius:4px;overflow:hidden}.sim-top{padding:23px 25px 16px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:20px;justify-content:space-between;align-items:center}.sim-top h3{margin:0;font-size:18px}.segments{display:flex;gap:4px;flex-wrap:wrap}.segments button{background:transparent;border:1px solid var(--line);padding:6px 13px;border-radius:3px;color:var(--muted);font-size:12px}.segments button[aria-pressed="true"]{background:var(--green);color:white;border-color:var(--green)}.sim-body{display:grid;grid-template-columns:1.15fr 1fr;gap:28px;padding:26px}.matrix-label{display:flex;justify-content:space-between;align-items:center;font:11px var(--mono);color:var(--muted);margin-bottom:10px}.matrix{display:grid;grid-template-columns:repeat(16,1fr);gap:3px}.cell{aspect-ratio:1;background:#eceee4;border:1px solid #dfe3d5;min-width:0;border-radius:1px}.cell.resident{background:#d3dfc1;border-color:#b2c3a3}.cell.visited{box-shadow:inset 0 0 0 1px #83a58a}.cell.current{background:var(--green);border-color:var(--green)}.cell.current.miss{background:var(--orange);border-color:var(--orange)}.sim-legend{display:flex;gap:14px;font-size:11px;margin-top:9px;flex-wrap:wrap}.sim-legend span:before{content:"";display:inline-block;width:9px;height:9px;margin-right:5px;background:var(--green)}.sim-legend span:nth-child(2):before{background:var(--orange)}.sim-legend span:nth-child(3):before{background:#d3dfc1}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0 20px}.metrics b{display:block;font:700 25px var(--mono);color:var(--green)}.metrics span{font-size:10px;color:var(--muted)}.cache-slots{display:grid;gap:6px}.cache-slot{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--line);background:#f0f3e7;padding:7px 12px;font-size:11px;min-height:38px}.cache-slot b{font-family:var(--mono)}.status{min-height:56px;font-size:12px;background:#edf0e4;padding:10px 12px;margin:13px 0}.sim-bottom{border-top:1px solid var(--line);padding:17px 25px;display:flex;justify-content:space-between;gap:15px;flex-wrap:wrap;align-items:center}.sim-footnote{padding:0 25px 19px;margin:0}.progress{height:4px;background:#e1e7d8;margin:15px 0}.progress div{height:100%;background:var(--green);width:0;transition:width .08s linear}.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:3px;background:var(--paper);margin:20px 0}table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}caption{text-align:left;padding:15px 18px;font-size:13px;font-weight:700;background:#eaf0e1}th,td{text-align:left;padding:13px 17px;border-bottom:1px solid var(--line)}th{background:#eef0e7;font-size:11px;color:var(--muted)}tbody tr:last-child td{border-bottom:0}td.num{font-family:var(--mono);text-align:right}tr.best td{color:var(--green);font-weight:700;background:#f0f5e7}.table-note{font-size:12px;color:var(--muted);margin-top:-8px}.comparison-bars{display:grid;gap:15px;padding:12px 0}.bar-row{display:grid;grid-template-columns:83px 1fr 88px;gap:12px;align-items:center;font-size:12px}.bar-track{height:28px;background:#e9eddf;border-radius:2px;overflow:hidden}.bar-fill{height:100%;background:var(--green);min-width:4px}.bar-fill.slow{background:var(--orange)}.bar-value{text-align:right;font-family:var(--mono)}.layout-sketch{font:12px/1.9 var(--mono);margin:18px 0}.record{display:flex;gap:3px;margin-bottom:5px;align-items:stretch}.record span{background:#e4e8dc;padding:9px;min-width:0;flex:1;text-align:center}.record .x{background:var(--green);color:white}.record .faded{color:#788272}.big-number{font:700 38px var(--mono);color:var(--green);line-height:1.3}.stride-panel{display:grid;grid-template-columns:1fr 1.1fr;gap:30px;align-items:start}.stride-panel select{background:var(--paper);border:1px solid var(--green);border-radius:3px;padding:9px;width:100%;color:var(--ink);margin:8px 0 18px;font-size:14px}.stride-readout{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin:12px 0}.address-list{font:12px/2 var(--mono);overflow-wrap:anywhere;color:var(--green);background:#ecf0e1;padding:13px;min-height:99px}.stride-chart{display:flex;align-items:end;gap:8px;height:190px;border-bottom:1px solid var(--line);padding:10px 0 0;margin:5px 0 10px}.stride-column{height:100%;flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:5px;font:10px var(--mono);min-width:0}.stride-column button{border:0;background:#bdd0b0;width:100%;min-height:7px;padding:0;position:relative}.stride-column button[aria-pressed="true"]{background:var(--green)}.stride-column span{color:var(--muted)}.steps{counter-reset:step;display:grid;gap:12px;margin:25px 0}.step{counter-increment:step;display:grid;grid-template-columns:40px 1fr;gap:14px;border-bottom:1px solid var(--line);padding:12px 0 20px}.step:before{content:"0" counter(step);font:700 18px var(--mono);color:var(--orange);padding-top:5px}.step h4{margin:0 0 6px}.step p{margin:0;font-size:14px}.checklist{display:grid;grid-template-columns:1fr 1fr;gap:11px 25px;list-style:none;padding:0;font-size:14px}.checklist li{border-bottom:1px solid var(--line);padding:10px 0}.checklist li:before{content:"✓";color:var(--green);font-weight:800;margin-right:10px}details{border:1px solid var(--line);background:var(--paper);border-radius:3px;padding:15px 20px;margin:15px 0}summary{cursor:pointer;font-size:14px;font-weight:700}details[open] summary{margin-bottom:15px}.source-pre{max-height:560px}.env{display:grid;grid-template-columns:150px 1fr;gap:9px 20px;font-size:13px}.env dt{font-weight:700}.env dd{margin:0;color:var(--muted)}.references{font-size:13px;padding-left:20px}.references li{margin:10px 0}.outro{margin:45px 0 0;background:var(--green);color:#edf2de;padding:30px}.outro b{font-size:22px;display:block;line-height:1.6;margin-bottom:8px}.outro p{margin:0;font-size:14px}footer{padding:30px 0 45px;display:flex;justify-content:space-between;color:var(--muted);font-size:11px;gap:20px}.skip{position:absolute;left:20px;top:-80px;background:var(--paper);padding:10px;z-index:50}.skip:focus{top:10px}.nojs{padding:15px;background:var(--orange-light);font-size:13px}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:850px){.wrap{padding:0 24px}.hero{gap:26px;grid-template-columns:1.3fr 1fr}.hero-art{padding:20px 18px}.hero h1{font-size:42px}.hero-stats b{font-size:29px}.sim-body{gap:22px;padding:22px}.bar-row{grid-template-columns:70px 1fr 80px}.card{padding:20px}nav{gap:22px}.stride-panel{gap:20px}}
+@media(max-width:650px){body{font-size:15px}.wrap{padding:0 18px}.masthead{font-size:10px;letter-spacing:.06em}.masthead span:last-child{display:none}.hero{grid-template-columns:1fr;padding:35px 0;gap:27px}.hero h1{font-size:42px;margin-top:13px}.hero-art{transform:none;max-width:420px;width:100%;padding:22px;margin:auto}.art-line span{aspect-ratio:auto;height:28px}.art-title{margin-bottom:16px}.art-arrow{font-size:24px;margin:0}.art-note{margin-top:10px}.hero-stats{margin-bottom:27px}.hero-stat{padding:16px 8px 0 0}.hero-stat+.hero-stat{padding-left:12px}.hero-stat b{font-size:26px}.hero-stat span{font-size:10px;line-height:1.6;display:block}.hero-stat small{font-size:9px}.chapter{padding:42px 0}.chapter-head{gap:12px;margin-bottom:22px}.chapter-num{font-size:12px}.chapter h2{font-size:26px}.two-col,.sim-body,.stride-panel{grid-template-columns:1fr}.sim-top{padding:20px}.sim-body{padding:20px;gap:19px}.matrix{max-width:390px;margin:auto}.matrix-label{max-width:390px;margin:0 auto 10px}.metrics{margin-top:0}.sim-bottom{padding:16px 20px}.sim-footnote{padding:0 20px 18px}.line-strip{gap:2px}.line-strip span{font-size:9px;line-height:32px}.env{grid-template-columns:100px 1fr;gap:12px}.checklist{grid-template-columns:1fr}.card{padding:20px}.formula{font-size:12px}.chapter h3{font-size:18px}.bar-row{grid-template-columns:67px 1fr 78px;gap:8px;font-size:11px}.record span{font-size:10px;padding:7px}.button-row{gap:6px}.btn{padding:7px 11px}.outro{padding:23px}.outro b{font-size:20px}footer{flex-direction:column;gap:6px}pre{font-size:11px;padding:16px}th,td{padding:11px 13px}.sim-top{gap:12px}.sim-top h3{font-size:17px}.sim{display:flex;flex-direction:column}.sim-top{order:0}.sim-bottom{order:1;border-top:0;border-bottom:1px solid var(--line)}.sim-body{order:2}.sim-footnote{order:3}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}@media print{.nav-shell,.button-row,.segments,.skip,.stride-panel select{display:none}.wrap{max-width:none;padding:0}.chapter{break-inside:auto}.hero{padding:20px 0}.card,.sim{break-inside:avoid}body{font-size:11px;background:white}.hero h1{font-size:32px}pre{white-space:pre-wrap;color:black;background:#eee}.source-pre{max-height:none}.hero-art{transform:none}footer{padding-bottom:0}}
+</style>
+</head>
+<body>
+<a class="skip" href="#line">本文へスキップ</a>
+<div class="wrap">
+<header class="masthead"><span class="brand">COMPUTER SYSTEMS / FIELD NOTES</span><span>01 — CPU CACHE &amp; DATA LOCALITY</span></header>
+<div class="hero">
+<div><div class="eyebrow">C × GCC -O2 × MEMORY ACCESS</div><h1>計算は同じ。<br>でも、メモリは<br><em>同じだけ働かない。</em></h1><p class="lead">行と列を入れ替えるだけで、なぜ何倍も速くなる？<br>64バイトの「まとめ買い」から、走査順・データ配置・ストライドの正体をほどいていこう。</p><div class="tags"><span class="tag">実機で測定</span><span class="tag">操作できるモデル</span><span class="tag">再現用Cソース付き</span><span class="tag">約15分</span></div></div>
+<div class="hero-art" role="img" aria-label="64バイトのキャッシュラインに4バイトの整数16個が入る。CPUが一つを要求してもライン全体が運ばれる説明モデル。"><div class="art-title"><span>ONE CACHE LINE</span><span>64 BYTES</span></div><div class="art-line"><span>00</span><span>01</span><span>02</span><span>03</span><span>04</span><span>05</span><span>06</span><span>07</span><span>08</span><span>09</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span></div><div class="art-arrow">↓</div><div style="text-align:center;font:13px var(--mono)">CPU CACHE</div><p class="art-note">欲しかったのは、たった<strong>4 B</strong>。<br>でも運ぶ単位は、ひとまとまりの<strong>64 B</strong>。</p></div>
+</div>
+<div class="hero-stats"><div class="hero-stat"><b>7.85×</b><span>列走査 → 行走査の高速化</span><small>29.51 ms → 3.76 ms</small></div><div class="hero-stat"><b>12.40×</b><span>AoS → SoAの高速化</span><small>xだけの集計：11.69 ms → 0.94 ms</small></div><div class="hero-stat"><b>16.46×</b><span>stride 1024の、stride 1比の時間</span><small>同じ配列・同じ全要素を読む実験</small></div></div>
+<p class="note" style="margin:-20px 0 26px">上はRyzen 7 3800X / GCC 15.2.0 / -O2での中央値。普遍的な倍率ではないよ。<a href="#reproduce">測定条件・全データへ ↓</a></p>
+</div>
+<div class="nav-shell"><div class="wrap"><nav aria-label="目次"><a href="#line"><span>01</span>ラインの仕組み</a><a href="#order"><span>02</span>行と列</a><a href="#layout"><span>03</span>AoS / SoA</a><a href="#stride"><span>04</span>ストライド</a><a href="#fix"><span>05</span>見分けて直す</a><a href="#reproduce"><span>06</span>測定を再現</a></nav></div></div>
+<main class="wrap">
+<noscript><p class="nojs">JavaScriptが無効のため、操作モデルとダウンロードボタンは使えないよ。解説・実測表・再現用Cソースはそのまま読める。Cソースは末尾の折りたたみを開いてコピーしてね。</p></noscript>
+<section class="chapter" id="line">
+<div class="chapter-head"><span class="chapter-num">01 /</span><h2>CPUは、1要素ずつ買いに行かない。</h2></div>
+<div class="intro"><p>プログラムが <code>a[0]</code> を読むとき、CPUが扱うのはその4バイトだけじゃない。キャッシュに必要なデータがなければ、下の階層から<strong>キャッシュライン単位</strong>で取得する。近くの値も、いっしょに届くんだ。</p><p>ここでは <strong>1ライン = 64 B、<code>uint32_t</code> = 4 B</strong> を説明モデルにするね。現代のx86では一般的なライン幅だけど、CPU全般の固定ルールではない。境界にそろえた配列なら、1ラインに16要素が入る。</p></div>
+<div class="card"><span class="label">SPATIAL LOCALITY / 空間的局所性</span><div class="line-strip" aria-label="同じキャッシュラインに入るaの要素0から15"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span></div><div class="bracket">a[0] が必要 → a[0]〜a[15] を含む64 Bが届く</div><div class="two-col"><div><h4>次に a[1] を読むなら？</h4><p class="note">同じラインがまだあればヒット。運んできた隣の値を活用できる。連続走査なら、このまとまりを順に使い切りやすい。</p></div><div><h4>次に a[1024] を読むなら？</h4><p class="note">4096 B先の別ライン。未取得ならまた取得が必要。隣の15要素を使う前に元のラインが追い出されると、後で再取得になる。</p></div></div></div>
+<div class="two-col" style="margin-top:24px"><div><h3>アドレスをライン番号に変える</h3><div class="formula">address = base + index × 4<br>line_id = floor(address / 64)<br>offset  = address % 64</div><p class="note">例：baseが64 B境界なら、index 0〜15は同じline_id、index 16で次のラインへ。<code>malloc</code> が必ず64 B整列を保証するわけではないので、実データの先頭・末尾は境界をまたぐこともあるよ。</p></div><div><h3>「ミス = DRAM行き」ではない</h3><p>L1で見つからなくても、L2やL3に残っているかもしれない。<strong>どの階層のミスか</strong>を区別しよう。</p><p class="note">同じ値を間を空けずに使い直すのは<strong>時間的局所性</strong>。使い直すまでに触った別データが多いほど、容量やセット競合で追い出されやすくなる。</p><p class="note">プリフェッチは先のラインを予測して取得し、複数の要求を並行処理するCPUも待ちを隠せる。だからロード数だけでは所要時間を決められないんだ。</p></div></div>
+<div class="callout"><strong>まず持ちたい見方：</strong>「何回足した？」だけじゃなく、<strong>「運んだラインをどれだけ使えた？ 次に使うまで残っている？」</strong>を見る。</div>
+</section>
+<section class="chapter" id="order">
+<div class="chapter-head"><span class="chapter-num">02 /</span><h2>行と列。コード2行の差が、距離を変える。</h2></div>
+<div class="intro"><p>Cの真の2次元配列 <code>uint32_t a[R][C]</code> は<strong>行優先</strong>。<code>a[i][j]</code> のオフセットは <code>(i * C + j) * 4</code> バイトだよ。右隣は4 B先。でも下隣は <code>C * 4</code> B先にある。<code>uint32_t **</code> は別物で、行が連続とは限らない点にも注意。</p></div>
+<div class="two-col"><div class="card"><span class="label">ROW / 右へ進む</span><pre><code>for (size_t i = 0; i &lt; R; i++)
+    for (size_t j = 0; j &lt; C; j++)
+        sum += a[i][j];</code></pre><p class="note">内側のストライド：<strong>4 B</strong>。同じラインの隣の要素をすぐ使える。プリフェッチやSIMDにも向いた並び。</p></div><div class="card"><span class="label">COLUMN / 下へ進む</span><pre><code>for (size_t j = 0; j &lt; C; j++)
+    for (size_t i = 0; i &lt; R; i++)
+        sum += a[i][j];</code></pre><p class="note">内側のストライド：<strong>C × 4 B</strong>。4096列なら16 KiB飛ぶ。同じ行の隣へ戻る前に、多数の別ラインを経由する。</p></div></div>
+<div class="sim" id="simulator">
+<div class="sim-top"><h3>小さなキャッシュで、走査を追おう。</h3><div class="segments" role="group" aria-label="走査順"><button type="button" data-mode="row" aria-pressed="true">行方向</button><button type="button" data-mode="column" aria-pressed="false">列方向</button><button type="button" data-mode="tile" aria-pressed="false">4×4タイル</button></div></div>
+<div class="sim-body"><div><div class="matrix-label"><span>16 × 16 / uint32_t</span><span>1行 = 1ライン →</span></div><div id="matrix" class="matrix" role="img" aria-label="16行16列のアクセス状況。下の数値と状態テキストでも状況を確認できる。"></div><div class="sim-legend"><span>現在：ヒット</span><span>現在：ミス</span><span>キャッシュに滞在</span></div></div><div><span class="label">FULLY ASSOCIATIVE · LRU · 4 LINES</span><div class="metrics"><div><b id="access-count">0</b><span>アクセス / 256</span></div><div><b id="hit-count">0</b><span>ヒット</span></div><div><b id="miss-count">0</b><span>ミス（取得）</span></div></div><div id="cache-slots" class="cache-slots" aria-label="キャッシュの4ライン"></div><p id="sim-status" class="status" role="status" aria-live="polite">「1歩」で、最初のアドレスを読んでみよう。</p><div class="progress" aria-hidden="true"><div id="sim-progress"></div></div><p class="note" id="sim-expect">全走査：16ミス / 240ヒット。同じ行の16要素をすぐに使い切る。</p></div></div>
+<div class="sim-bottom"><div class="button-row"><button type="button" class="btn" id="sim-play">▶ 再生</button><button type="button" class="btn secondary" id="sim-step">1歩</button><button type="button" class="btn secondary" id="sim-next">16歩</button><button type="button" class="btn secondary" id="sim-end">全走査</button><button type="button" class="btn secondary" id="sim-reset">リセット</button></div><span class="note" id="sim-order-label">順序：i → j</span></div>
+<p class="note sim-footnote"><strong>これは実CPUの測定ではなく、教育用の単一階層モデル。</strong>先頭は64 B整列、容量256 B（4ライン）、全連想・LRU置換、初期は空。プリフェッチ・SIMD・TLB・並列要求・他階層は省略。ミス数を実時間や倍率に換算しないよ。タイル順は ii → jj → i → j。</p>
+</div>
+<h3>実機ではどうなった？</h3><p>4096 × 4096要素、64 MiBの同じ配列を、どの方法も全要素1回ずつ加算。合計はすべて <code>8581545984</code> と一致したよ。</p>
+<div class="table-wrap"><table><caption>主実験：gcc -O2 / 7回の中央値・最小–最大</caption><thead><tr><th scope="col">走査順</th><th scope="col">中央値</th><th scope="col">最小–最大</th><th scope="col">行方向比の時間</th><th scope="col">生成コード</th></tr></thead><tbody><tr class="best"><td>行方向</td><td class="num">3.759 ms</td><td class="num">3.681–3.889 ms</td><td class="num">1.00×</td><td>16 B SIMD</td></tr>
+<tr><td>列方向</td><td class="num">29.510 ms</td><td class="num">28.952–30.194 ms</td><td class="num">7.85×</td><td>16 B SIMD</td></tr>
+<tr><td>32×32タイル</td><td class="num">49.742 ms</td><td class="num">48.501–50.889 ms</td><td class="num">13.23×</td><td>スカラー</td></tr></tbody></table></div>
+<p class="table-note">32×32タイルは jj → ii → i → j（タイル内は行方向）。小さなモデルの4×4タイルとは順序・規模が違う。</p>
+<div class="callout warn"><strong>意外な結果：タイル化しても、速いとは限らない。</strong><br>この単純な総和では、行方向の連続走査がすでに効率的。32×32版は短い連続区間と大きなジャンプを繰り返し、今回はSIMD化もされなかった。速度差全体を「キャッシュミスの数」だけで説明するのは無理がある。</div>
+<details><summary>補助実験：SIMDを切ったら、何が変わる？</summary><p>同じCソースを <code>-O2 -fno-tree-loop-vectorize -fno-tree-slp-vectorize</code> で別ビルドして7回測定した。主実験とは区別して読んでね。</p><div class="table-wrap"><table><thead><tr><th scope="col">走査順</th><th scope="col">中央値</th><th scope="col">最小–最大</th><th scope="col">行方向比の時間</th></tr></thead><tbody><tr class="best"><td>行方向</td><td class="num">5.642 ms</td><td class="num">5.340–6.288 ms</td><td class="num">1.00×</td></tr>
+<tr><td>列方向</td><td class="num">193.195 ms</td><td class="num">179.499–194.108 ms</td><td class="num">34.24×</td></tr>
+<tr><td>32×32タイル</td><td class="num">50.157 ms</td><td class="num">48.793–54.151 ms</td><td class="num">8.89×</td></tr></tbody></table></div><p>ベクトル化を無効にしても行方向は列方向より<strong>34.24倍高速</strong>。この条件ならタイル版は列方向より<strong>3.85倍高速</strong>になった。ただし行方向よりは遅い。</p><p class="note">主実験の列方向は、生成アセンブリで隣接4列分をまとめた16 Bロードを確認。ソースの1要素ずつの走査が、そのまま機械命令になるわけじゃないよ。補助実験も、ほかの最適化や周波数の影響まで除いた「純粋なキャッシュ測定」ではない。</p></details>
+</section>
+<section class="chapter" id="layout">
+<div class="chapter-head"><span class="chapter-num">03 /</span><h2>欲しいフィールドだけ、隣同士に。</h2></div>
+<div class="intro"><p>走査順を変えなくても、<strong>データの置き方</strong>で同じ問題が起きる。例として、16個の32-bitフィールドを持つ粒子から <code>x</code> だけを集計してみよう。</p></div>
+<div class="two-col"><div class="card"><span class="label">AoS / ARRAY OF STRUCTURES</span><h3>1個の粒子を、ひとかたまりに。</h3><pre><code>typedef struct {
+    uint32_t x;
+    uint32_t unused[15];
+} Particle;
+Particle *p;  // sizeof(Particle) = 64
+sum += p[i].x;</code></pre><div class="layout-sketch" aria-label="AoSはxと他のフィールドが交互に並び、xの間隔は64バイト"><div class="record"><span class="x">x₀</span><span class="faded">ほか15個</span><span class="x">x₁</span><span class="faded">ほか15個</span></div><div class="note">← 1粒子64 B →　← 次の粒子64 B →</div></div><p class="note">x同士は<strong>64 B間隔</strong>。xだけ読むなら、取得ラインの大半は使わないデータ。整列モデルでの有用割合は4/64 = 6.25%。</p></div><div class="card"><span class="label">SoA / STRUCTURE OF ARRAYS</span><h3>同じフィールドを、ひと並びに。</h3><pre><code>// 各フィールドをP個ずつ並べる
+uint32_t *fields;  // 16 * P要素を確保
+uint32_t *x = fields;
+// 2番目のフィールドは fields + P
+sum += x[i];</code></pre><div class="layout-sketch" aria-label="SoAはxだけが連続し、ほかのフィールドは別の領域に並ぶ"><div class="record"><span class="x">x₀</span><span class="x">x₁</span><span class="x">x₂</span><span class="x">x₃</span><span class="x">…</span></div><div class="note">ほかのフィールドは、この列の後ろに別々に配置</div></div><p class="note">x同士は<strong>4 B間隔</strong>。ラインに16個のxを詰められる。xのワーキングセットも小さくなり、SIMDの連続ロードにも向く。</p></div></div>
+<div class="two-col" style="margin-top:25px"><div class="card"><h3>419万粒子のxを集計</h3><div class="comparison-bars"><div class="bar-row"><span>AoS</span><div class="bar-track"><div class="bar-fill slow" style="width:100%"></div></div><span class="bar-value">11.688 ms</span></div><div class="bar-row"><span>SoA</span><div class="bar-track"><div class="bar-fill" style="width:8.068%"></div></div><span class="bar-value">0.943 ms</span></div></div><p class="note">7回の最小–最大：AoS 11.362–12.361 ms、SoA 0.736–1.013 ms。時間は短いほど速い。</p></div><div><h3>同じ粒子数。でも、触る領域が違う。</h3><p>両配置とも<strong>全16フィールド分の256 MiB</strong>を確保・初期化。AoSではxが256 MiBに散在し、SoAではxの16 MiBに集中する。1回の集計はどちらも419万要素。</p><p class="note">SoAのx領域はキャッシュに残りやすい大きさ。結果には局所性だけでなく、ワーキングセットの差とSIMD化の差も含まれる。ライン利用率16倍から、速度も16倍と決めつけないでね。</p></div></div>
+<div class="callout"><strong>選ぶ基準は「いっしょに何を使うか」。</strong><br>全粒子のxだけ更新するならSoAが候補。1粒子の全フィールドを使い切るならAoSも自然。少数粒子をまとめたAoSoA（配列の小ブロックごとにSoA）で折り合いをつける選択肢もあるよ。</div>
+<p class="note">一般の構造体では、メンバー間・末尾にパディングが入ることもある。推測ではなく <code>sizeof</code> と <code>offsetof</code> を確認しよう。この実験では64 B・xのオフセット0を実行時出力で確認した。</p>
+</section>
+<section class="chapter" id="stride">
+<div class="chapter-head"><span class="chapter-num">04 /</span><h2>ストライドが広がると、何を失う？</h2></div>
+<div class="intro"><p><strong>ストライド = 続けて読むアドレス間の距離。</strong>添字が1ずつ進むなら4 B、16ずつ進むなら64 B。「同じ回数読む」だけでなく、同じ配列の同じ全要素を訪れるように、オフセットを変えて走査したよ。</p></div>
+<pre><code>for (size_t offset = 0; offset &lt; stride; offset++)
+    for (size_t i = offset; i &lt; N; i += stride)
+        sum += a[i];
+// stride=4: 0,4,8,… → 1,5,9,… → 2,6,10,… → 3,7,11,…</code></pre>
+<p class="note">全条件でN = 16,777,216、配列は64 MiB、各要素をちょうど1回加算。strideを広げても確保領域・全訪問数は変わらない。ただし制御用の演算回数や最適化まで同一とは限らない。内側の走査が終わってオフセットを進めるときだけ、アドレスは先頭側へ戻る。</p>
+<div class="card" style="margin-top:25px"><div class="stride-panel"><div><label for="stride-select"><strong>ストライドを変えてみよう</strong></label><select id="stride-select"><option value="1">1要素 / 4 B</option><option value="2">2要素 / 8 B</option><option value="4">4要素 / 16 B</option><option value="8">8要素 / 32 B</option><option value="16" selected>16要素 / 64 B</option><option value="32">32要素 / 128 B</option><option value="64">64要素 / 256 B</option><option value="256">256要素 / 1 KiB</option><option value="1024">1024要素 / 4 KiB</option></select><div class="stride-readout"><div><span class="label">MEDIAN / 実測</span><div class="big-number" id="stride-ms">47.32</div><span class="note">ms / 全要素の集計</span></div><div><span class="label">VS STRIDE 1</span><div class="big-number" id="stride-ratio">8.40×</div><span class="note">所要時間の比</span></div></div><p class="note" id="stride-comment">毎回、別の64 Bラインへ。残りの要素は別のオフセットの走査まで使わない。</p></div><div><div class="label">OBSERVED TIME / 棒が高いほど遅い</div><div id="stride-chart" class="stride-chart" role="group" aria-label="ストライド別の実測時間。棒を押すと選択できる。"></div><p class="note">横軸：要素単位のストライド。縦軸：実測中央値、共通スケール。</p><div class="label">FIRST 8 ACCESSES / 最初の8アクセス</div><div id="stride-addresses" class="address-list">index: 0, 16, 32, 48, 64, 80, 96, 112<br>line: 0, 1, 2, 3, 4, 5, 6, 7</div></div></div></div>
+<details><summary>ストライド全9条件の実測表を見る</summary><div class="table-wrap"><table><thead><tr><th scope="col">stride（要素）</th><th scope="col">間隔（B）</th><th scope="col">中央値（ms）</th><th scope="col">最小–最大（ms）</th><th scope="col">stride 1比</th></tr></thead><tbody><tr><td class="num">1</td><td class="num">4</td><td class="num">5.630</td><td class="num">5.468–7.939</td><td class="num">1.00×</td></tr>
+<tr><td class="num">2</td><td class="num">8</td><td class="num">8.757</td><td class="num">7.871–11.437</td><td class="num">1.56×</td></tr>
+<tr><td class="num">4</td><td class="num">16</td><td class="num">14.795</td><td class="num">13.457–17.283</td><td class="num">2.63×</td></tr>
+<tr><td class="num">8</td><td class="num">32</td><td class="num">22.740</td><td class="num">20.289–28.488</td><td class="num">4.04×</td></tr>
+<tr><td class="num">16</td><td class="num">64</td><td class="num">47.321</td><td class="num">45.337–53.547</td><td class="num">8.40×</td></tr>
+<tr><td class="num">32</td><td class="num">128</td><td class="num">73.172</td><td class="num">66.321–81.795</td><td class="num">13.00×</td></tr>
+<tr><td class="num">64</td><td class="num">256</td><td class="num">71.365</td><td class="num">68.541–81.852</td><td class="num">12.67×</td></tr>
+<tr><td class="num">256</td><td class="num">1024</td><td class="num">78.608</td><td class="num">74.418–93.241</td><td class="num">13.96×</td></tr>
+<tr><td class="num">1024</td><td class="num">4096</td><td class="num">92.697</td><td class="num">82.654–118.806</td><td class="num">16.46×</td></tr></tbody></table></div></details>
+<div class="two-col"><div><h3>16要素を超えたら、もう同じ？</h3><p>利用率の単純モデルでは「1ロードにつき別ライン」になっても、実測値はそこで一定にならない。ストライド32が64より遅いなど、単調に増えない部分もある。</p><p class="note">これは単一の滑らかな法則じゃないよ。プリフェッチの働き、キャッシュのセット競合、ページ数やTLB、測定時の周波数・負荷も関係する。最大・最小の幅も一緒に見よう。</p></div><div><h3>4 KiB間隔には、別の注意点も。</h3><p>4 KiBページを仮定すると、stride 1024は内側のループで毎回別ページへ進む。TLB（仮想→物理アドレス変換のキャッシュ）の負担も増え得る。</p><p class="note">2のべき乗の間隔で、キャッシュの特定セットにアクセスが偏る場合もある。ただし実CPUのインデックスや連想度に依存するので、「4 KiBなら必ず衝突」とは言えない。今回、ハードウェアカウンタによる原因の分離はしていない。</p></div></div>
+</section>
+<section class="chapter" id="fix">
+<div class="chapter-head"><span class="chapter-num">05 /</span><h2>遅いパターンを見つけたら、こう直す。</h2></div>
+<div class="steps"><div class="step"><div><h4>内側のループを、バイト単位で追う。</h4><p><code>a[i * width + j]</code> なら、内側で変わるのはi？ j？ 隣のロードまでの距離を書き出そう。幅4096ならiの+1は16 KiBのジャンプ。インデックスの見た目より、実アドレスが大事。</p></div></div><div class="step"><div><h4>順序を変えてよければ、まずループ交換。</h4><p>Cの行優先配列ならjを内側にするのが出発点。実測では列 → 行で7.85倍高速。ただしデータ依存がある更新は交換できないことがあるし、浮動小数点の総和は順序を変えると丸め結果も変わり得るよ。</p></div></div><div class="step"><div><h4>片方を直すと、もう片方が飛ぶ？ そこでタイル。</h4><p>転置や行列積のように複数配列を扱うなら、小領域に区切って必要なラインを近い時間に使う。タイル内で同時に使う全配列の領域を見積もり、キャッシュ容量ぎりぎりにはしない。16・32・64などを測って選ぶ。</p></div></div><div class="step"><div><h4>フィールドを選んで使うなら、配置から見直す。</h4><p>巨大な構造体の1項目だけを舐めるループは、SoAやAoSoAの候補。並べ替え・変換のコスト、ほかの処理への影響も含めた全体時間で判断。カーネルだけ速くても、変換で損したら意味がない。</p></div></div><div class="step"><div><h4>改善前後で、同じ仕事を測る。</h4><p>小・中・大の入力を試して、チェックサム・訪問数を照合。中央値とばらつき、生成コードを比べよう。さらに原因を詰めるなら、キャッシュミスやDTLBミスをハードウェアカウンタで調べる。</p></div></div></div>
+<details><summary>Cの改善例：転置をタイル化する（この例の速度は未測定）</summary><p>単純な <code>dst[j * R + i] = src[i * C + j]</code> では、片方が連続でももう片方は飛び飛び。小さなブロック内で両方のラインを再利用するのが狙い。任意サイズの端も処理する例だよ。</p><pre><code>// srcとdstは重ならない別領域。各R*C要素を確保済み。
+void transpose(size_t R, size_t C,
+               const uint32_t *src, uint32_t *dst) {
+    const size_t B = 32;  // 最適値は要実測
+    for (size_t ii = 0; ii &lt; R; ii += B)
+        for (size_t jj = 0; jj &lt; C; jj += B) {
+            size_t ie = R - ii &lt; B ? R : ii + B;
+            size_t je = C - jj &lt; B ? C : jj + B;
+            for (size_t i = ii; i &lt; ie; i++)
+                for (size_t j = jj; j &lt; je; j++)
+                    dst[j * R + i] = src[i * C + j];
+        }
+}</code></pre><p class="note">32×32、4 B要素なら、src + dstの論理データ量は8 KiB。ただし実際のラインの占有や競合、ほかの使用領域も考慮してね。単純総和をタイル化した主実験とは違う処理なので、その測定値をこの転置に流用しないこと。</p></details>
+<h3>コードレビューで拾いたいサイン</h3><ul class="checklist"><li>内側で「行幅×要素サイズ」ずつ飛ぶ</li><li>大きな構造体の1フィールドだけを読む</li><li>同じラインの隣を、ずっと後で読む</li><li>配列サイズが増えた瞬間、急に遅くなる</li><li>2のべき乗の幅だけ、不自然に遅い</li><li>最適化後にSIMD化が外れている</li></ul>
+<div class="callout warn"><strong>書き込みと並列処理は、さらに別のコストがある。</strong><br>通常のキャッシュ可能ストアでは、書くためのライン取得（write allocate / RFO）や書き戻しが起こり得る。別スレッドが同じライン内の別要素を更新すると、偽共有でラインが行き来することも。今回の読み取り中心・単一スレッドの結果を、そのまま当てはめないでね。</div>
+</section>
+<section class="chapter" id="reproduce">
+<div class="chapter-head"><span class="chapter-num">06 /</span><h2>数字の出どころと、再現のしかた。</h2></div>
+<div class="intro"><p>このページの数字は、下のCプログラムを実際にコンパイル・実行した結果。外部ライブラリも、ブラウザ内C実行も使っていないよ。HTMLにはソースとCSVをそのまま埋め込んであるから、このファイルだけで持ち運べる。</p></div>
+<div class="card"><dl class="env"><dt>CPU</dt><dd>AMD Ryzen 7 3800X / 8コア・16論理プロセッサ</dd><dt>OS</dt><dd>Windows / MSYS2 MINGW64_NT-10.0-26300</dd><dt>コンパイラ</dt><dd>MinGW-w64 GCC 15.2.0 / x86_64-win32-seh-rev1</dd><dt>コンパイル</dt><dd><code>gcc -O2 -std=c11 -Wall -Wextra bench.c -o bench.exe</code><br>-march=nativeなし、LTOなし、スレッド並列化なし</dd><dt>キャッシュ情報</dt><dd>OS報告値：L2合計4 MiB、L3合計32 MiB。L3全体が単一の均等なキャッシュとして使えるという意味ではない。ライン幅は実機照会しておらず、図は64 Bモデル。</dd><dt>タイマー</dt><dd>Windows：QueryPerformanceCounter。POSIX側：CLOCK_MONOTONIC。</dd><dt>測定単位</dt><dd>1サンプルにつきカーネル1回。各方式を1回ウォームアップ後、各7回測定。比較内の実行順を巡回させ、中央値と最小–最大を掲載。</dd><dt>配置・初期化</dt><dd>malloc、実行時初期化。確保・初期化・出力は測定区間外。CPU固定、キャッシュの明示フラッシュはしていない。</dd><dt>正しさ</dt><dd>符号なし64-bit総和を全試行で検証。matrix / stride：8581545984、layout：2145386496。配列全体にvolatileは付けない。</dd></dl></div>
+<h3>1. 保存して、同じフラグでビルドする</h3><div class="button-row"><button type="button" class="btn" id="download-source">↓ bench.c を保存</button><button type="button" class="btn secondary" id="download-data">↓ 主実験のCSV</button><button type="button" class="btn secondary" id="download-scalar">↓ 補助実験のCSV</button></div>
+<pre><code># Windows / MinGW-w64
+ gcc -O2 -std=c11 -Wall -Wextra bench.c -o bench.exe
+ ./bench.exe &gt; results.csv
+
+# LinuxなどのPOSIX環境
+ gcc -O2 -std=c11 -D_POSIX_C_SOURCE=200809L bench.c -o bench
+ ./bench &gt; results.csv
+
+# 最適化の診断（測定用の主ビルドとは別）
+ gcc -O2 -std=c11 -S -fopt-info-vec-optimized=vec.txt bench.c -o bench.s
+
+# 補助実験：自動ベクトル化を無効化
+ gcc -O2 -fno-tree-loop-vectorize -fno-tree-slp-vectorize \
+     -std=c11 bench.c -o bench-scalar.exe
+ ./bench-scalar.exe &gt; results-scalar.csv</code></pre>
+<p class="note">最大の配列確保量は合計512 MiB。十分な空きメモリが必要。gccとシェルが使える環境で実行してね。Linuxでの実行はこの作業では検証していない。</p>
+<h3>2. 最適化除去と、測定の偏りを点検する</h3><p>各カーネルにはGCCの <code>noinline, noclone</code> 属性を付け、呼び出し前にコンパイラのメモリバリアを挿入。返り値を検証してvolatileな結果変数に保存する。生成アセンブリでも、測定区間のカーネル呼び出しとロードループが残っていることを確認したよ。</p>
+<p class="note">このバリアはCPUのフェンスでも、キャッシュフラッシュでもない。主ビルドではrow・column・SoAが16 Bのベクトル命令、tile32・AoS・可変strideはスカラーのロードループ。GCCのバージョンやターゲットが違えば変わる。特に <code>-O2</code> でも自動ベクトル化は起こるので、「O2だからSIMDなし」とは考えないこと。</p>
+<div class="callout warn"><strong>この測定が証明すること／しないこと</strong><br>この条件でアクセスパターンを変えると大きな時間差が出る、という観測。各階層のミス数・DRAM転送量・TLBミス数は測っていないため、原因別の寄与率までは断定できない。バックグラウンド負荷・CPU移動・周波数の変化も残る。中央値の比は「比の中央値」ではなく、掲載した各中央値どうしの比だよ。</div>
+<details><summary>再現用Cソース全文（単独でコンパイル可能）</summary><div class="code-caption"><span>bench.c / 主実験・補助実験で共通</span><button type="button" class="btn secondary small" id="copy-source">コピー</button></div><pre class="source-pre"><code id="source-code">/* Cache/locality benchmark. Build: gcc -O2 -std=c11 -Wall -Wextra bench.c -o bench */
+#if !defined(_WIN32) &amp;&amp; !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;stdint.h&gt;
+#include &lt;inttypes.h&gt;
+#include &lt;stddef.h&gt;
+#ifdef _WIN32
+#include &lt;windows.h&gt;
+#else
+#include &lt;time.h&gt;
+#endif
+
+#define D 4096u
+#define N ((size_t)D * D)
+#define P ((size_t)1 &lt;&lt; 22)
+#define TRIALS 7
+#define ATTR __attribute__((noinline, noclone))
+static volatile uint64_t sink;
+static double now(void) {
+#ifdef _WIN32
+    LARGE_INTEGER t, f;
+    QueryPerformanceFrequency(&amp;f); QueryPerformanceCounter(&amp;t);
+    return (double)t.QuadPart / (double)f.QuadPart;
+#else
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &amp;t);
+    return t.tv_sec + t.tv_nsec * 1e-9;
+#endif
+}
+static void *alloc(size_t bytes) {
+    void *p = malloc(bytes);
+    if (!p) { fprintf(stderr, &quot;allocation failed: %zu bytes\n&quot;, bytes); exit(1); }
+    return p;
+}
+static uint32_t value(size_t i) { return (uint32_t)((i * 17u + 13u) &amp; 1023u); }
+ATTR uint64_t row(const uint32_t *a) {
+    uint64_t s=0;
+    for (size_t i=0;i&lt;D;i++) for (size_t j=0;j&lt;D;j++) s+=a[i*D+j];
+    return s;
+}
+ATTR uint64_t col(const uint32_t *a) {
+    uint64_t s=0;
+    for (size_t j=0;j&lt;D;j++) for (size_t i=0;i&lt;D;i++) s+=a[i*D+j];
+    return s;
+}
+ATTR uint64_t tiled(const uint32_t *a) {
+    uint64_t s=0;
+    /* Column-ordered 32x32 tiles; row-contiguous within each tile. */
+    for (size_t jj=0;jj&lt;D;jj+=32) for (size_t ii=0;ii&lt;D;ii+=32)
+        for (size_t i=ii;i&lt;ii+32;i++) for (size_t j=jj;j&lt;jj+32;j++) s+=a[i*D+j];
+    return s;
+}
+ATTR uint64_t stride_sum(const uint32_t *a, size_t stride) {
+    uint64_t s=0;
+    /* All N elements exactly once, for every stride. No modulo in inner loop. */
+    for (size_t offset=0;offset&lt;stride;offset++)
+        for (size_t i=offset;i&lt;N;i+=stride) s+=a[i];
+    return s;
+}
+typedef struct { uint32_t x; uint32_t unused[15]; } Particle;
+ATTR uint64_t aos(const Particle *a) {
+    uint64_t s=0; for (size_t i=0;i&lt;P;i++) s+=a[i].x; return s;
+}
+ATTR uint64_t soa(const uint32_t *x) {
+    uint64_t s=0; for (size_t i=0;i&lt;P;i++) s+=x[i]; return s;
+}
+static void check(uint64_t got, uint64_t expected) {
+    sink=got;
+    if (got!=expected) { fprintf(stderr,&quot;checksum mismatch: %&quot; PRIu64 &quot; != %&quot; PRIu64 &quot;\n&quot;,got,expected); exit(2); }
+}
+int main(void) {
+    printf(&quot;# GCC %s; D=%u; N=%zu; P=%zu; sizeof(Particle)=%zu; offsetof(x)=%zu; trials=%d\n&quot;, __VERSION__,D,N,P,sizeof(Particle),offsetof(Particle,x),TRIALS);
+    printf(&quot;# No CPU affinity; default scheduler; warmup each kernel; rotating order; wall-clock.\n&quot;);
+    printf(&quot;group,case,trial,visits,ms,checksum\n&quot;);
+    uint32_t *a=alloc(N*sizeof *a); uint64_t expected=0;
+    for(size_t i=0;i&lt;N;i++) { a[i]=value(i); expected+=a[i]; }
+    uint64_t (*fns[])(const uint32_t *)={row,col,tiled};
+    const char *names[]={&quot;row&quot;,&quot;column&quot;,&quot;tile32&quot;};
+    for(int k=0;k&lt;3;k++) check(fns[k](a),expected);
+    for(int t=0;t&lt;TRIALS;t++) for(int q=0;q&lt;3;q++) {
+        int k=(q+t)%3;
+        __asm__ __volatile__(&quot;&quot; ::: &quot;memory&quot;);
+        double start=now(); uint64_t s=fns[k](a); double ms=(now()-start)*1000;
+        check(s,expected); printf(&quot;matrix,%s,%d,%zu,%.6f,%&quot; PRIu64 &quot;\n&quot;,names[k],t+1,N,ms,s);
+    }
+    size_t steps[]={1,2,4,8,16,32,64,256,1024};
+    int count=(int)(sizeof steps/sizeof steps[0]);
+    for(int k=0;k&lt;count;k++) check(stride_sum(a,steps[k]),expected);
+    for(int t=0;t&lt;TRIALS;t++) for(int q=0;q&lt;count;q++) {
+        int k=(q+t)%count;
+        __asm__ __volatile__(&quot;&quot; ::: &quot;memory&quot;);
+        double start=now(); uint64_t s=stride_sum(a,steps[k]); double ms=(now()-start)*1000;
+        check(s,expected); printf(&quot;stride,%zu,%d,%zu,%.6f,%&quot; PRIu64 &quot;\n&quot;,steps[k],t+1,N,ms,s);
+    }
+    free(a);
+    Particle *ap=alloc(P*sizeof *ap);
+    /* SoA has all 16 fields too: field k starts at sp + k*P. */
+    uint32_t *sp=alloc(P*16*sizeof *sp); expected=0;
+    for(size_t i=0;i&lt;P;i++) {
+        uint32_t v=value(i); expected+=v;
+        ap[i].x=v; sp[i]=v;
+        for(size_t k=1;k&lt;16;k++) { ap[i].unused[k-1]=(uint32_t)k; sp[k*P+i]=(uint32_t)k; }
+    }
+    check(aos(ap),expected); check(soa(sp),expected);
+    for(int t=0;t&lt;TRIALS;t++) for(int q=0;q&lt;2;q++) {
+        int k=(q+t)%2;
+        __asm__ __volatile__(&quot;&quot; ::: &quot;memory&quot;);
+        double start=now(); uint64_t s=k?soa(sp):aos(ap); double ms=(now()-start)*1000;
+        check(s,expected); printf(&quot;layout,%s,%d,%zu,%.6f,%&quot; PRIu64 &quot;\n&quot;,k?&quot;SoA&quot;:&quot;AoS&quot;,t+1,P,ms,s);
+    }
+    free(ap); free(sp);
+    return sink==UINT64_MAX;
+}
+</code></pre></details>
+<details><summary>主実験の生データCSV（7回 × 全14条件）</summary><pre class="source-pre"><code id="raw-data"># GCC 15.2.0; D=4096; N=16777216; P=4194304; sizeof(Particle)=64; offsetof(x)=0; trials=7
+# No CPU affinity; default scheduler; warmup each kernel; rotating order; wall-clock.
+group,case,trial,visits,ms,checksum
+matrix,row,1,16777216,3.695200,8581545984
+matrix,column,1,16777216,28.952200,8581545984
+matrix,tile32,1,16777216,48.707300,8581545984
+matrix,column,2,16777216,29.150600,8581545984
+matrix,tile32,2,16777216,50.888500,8581545984
+matrix,row,2,16777216,3.723000,8581545984
+matrix,tile32,3,16777216,49.741600,8581545984
+matrix,row,3,16777216,3.798700,8581545984
+matrix,column,3,16777216,28.955600,8581545984
+matrix,row,4,16777216,3.815400,8581545984
+matrix,column,4,16777216,30.193900,8581545984
+matrix,tile32,4,16777216,50.017000,8581545984
+matrix,column,5,16777216,29.772900,8581545984
+matrix,tile32,5,16777216,49.290200,8581545984
+matrix,row,5,16777216,3.758500,8581545984
+matrix,tile32,6,16777216,48.500700,8581545984
+matrix,row,6,16777216,3.888500,8581545984
+matrix,column,6,16777216,29.509900,8581545984
+matrix,row,7,16777216,3.681400,8581545984
+matrix,column,7,16777216,29.811000,8581545984
+matrix,tile32,7,16777216,50.052300,8581545984
+stride,1,1,16777216,6.761300,8581545984
+stride,2,1,16777216,9.243000,8581545984
+stride,4,1,16777216,14.794900,8581545984
+stride,8,1,16777216,20.288700,8581545984
+stride,16,1,16777216,46.356000,8581545984
+stride,32,1,16777216,78.445100,8581545984
+stride,64,1,16777216,81.852000,8581545984
+stride,256,1,16777216,93.240700,8581545984
+stride,1024,1,16777216,118.805900,8581545984
+stride,2,2,16777216,8.756600,8581545984
+stride,4,2,16777216,15.528700,8581545984
+stride,8,2,16777216,24.882900,8581545984
+stride,16,2,16777216,47.321000,8581545984
+stride,32,2,16777216,67.184700,8581545984
+stride,64,2,16777216,69.580900,8581545984
+stride,256,2,16777216,75.126200,8581545984
+stride,1024,2,16777216,93.907100,8581545984
+stride,1,2,16777216,5.547100,8581545984
+stride,4,3,16777216,15.359400,8581545984
+stride,8,3,16777216,22.740400,8581545984
+stride,16,3,16777216,45.337300,8581545984
+stride,32,3,16777216,73.172300,8581545984
+stride,64,3,16777216,74.335100,8581545984
+stride,256,3,16777216,92.438500,8581545984
+stride,1024,3,16777216,92.696800,8581545984
+stride,1,3,16777216,5.630400,8581545984
+stride,2,3,16777216,8.306700,8581545984
+stride,8,4,16777216,22.326400,8581545984
+stride,16,4,16777216,53.546900,8581545984
+stride,32,4,16777216,75.249500,8581545984
+stride,64,4,16777216,71.364700,8581545984
+stride,256,4,16777216,78.260000,8581545984
+stride,1024,4,16777216,82.654400,8581545984
+stride,1,4,16777216,5.559600,8581545984
+stride,2,4,16777216,8.578900,8581545984
+stride,4,4,16777216,13.456500,8581545984
+stride,16,5,16777216,47.074600,8581545984
+stride,32,5,16777216,66.321200,8581545984
+stride,64,5,16777216,68.541100,8581545984
+stride,256,5,16777216,74.418100,8581545984
+stride,1024,5,16777216,90.281100,8581545984
+stride,1,5,16777216,7.749400,8581545984
+stride,2,5,16777216,9.180200,8581545984
+stride,4,5,16777216,14.290400,8581545984
+stride,8,5,16777216,28.487700,8581545984
+stride,32,6,16777216,81.795200,8581545984
+stride,64,6,16777216,74.577100,8581545984
+stride,256,6,16777216,90.306500,8581545984
+stride,1024,6,16777216,97.008300,8581545984
+stride,1,6,16777216,7.939500,8581545984
+stride,2,6,16777216,11.436700,8581545984
+stride,4,6,16777216,17.283200,8581545984
+stride,8,6,16777216,26.329400,8581545984
+stride,16,6,16777216,49.678200,8581545984
+stride,64,7,16777216,70.418400,8581545984
+stride,256,7,16777216,78.608400,8581545984
+stride,1024,7,16777216,86.342600,8581545984
+stride,1,7,16777216,5.468500,8581545984
+stride,2,7,16777216,7.871100,8581545984
+stride,4,7,16777216,13.791600,8581545984
+stride,8,7,16777216,21.852400,8581545984
+stride,16,7,16777216,47.790500,8581545984
+stride,32,7,16777216,70.759600,8581545984
+layout,AoS,1,4194304,11.362200,2145386496
+layout,SoA,1,4194304,0.942900,2145386496
+layout,SoA,2,4194304,0.736200,2145386496
+layout,AoS,2,4194304,11.631800,2145386496
+layout,AoS,3,4194304,11.443100,2145386496
+layout,SoA,3,4194304,0.951800,2145386496
+layout,SoA,4,4194304,0.773000,2145386496
+layout,AoS,4,4194304,11.849900,2145386496
+layout,AoS,5,4194304,12.127000,2145386496
+layout,SoA,5,4194304,0.952300,2145386496
+layout,SoA,6,4194304,0.849300,2145386496
+layout,AoS,6,4194304,12.360800,2145386496
+layout,AoS,7,4194304,11.687600,2145386496
+layout,SoA,7,4194304,1.013000,2145386496
+</code></pre></details>
+<details><summary>補助実験の生データCSV（ベクトル化無効）</summary><pre class="source-pre"><code id="raw-scalar"># GCC 15.2.0; D=4096; N=16777216; P=4194304; sizeof(Particle)=64; offsetof(x)=0; trials=7
+# No CPU affinity; default scheduler; warmup each kernel; rotating order; wall-clock.
+group,case,trial,visits,ms,checksum
+matrix,row,1,16777216,5.339600,8581545984
+matrix,column,1,16777216,179.499000,8581545984
+matrix,tile32,1,16777216,54.151100,8581545984
+matrix,column,2,16777216,180.672600,8581545984
+matrix,tile32,2,16777216,50.679000,8581545984
+matrix,row,2,16777216,6.288500,8581545984
+matrix,tile32,3,16777216,50.156700,8581545984
+matrix,row,3,16777216,5.905800,8581545984
+matrix,column,3,16777216,193.942600,8581545984
+matrix,row,4,16777216,5.639400,8581545984
+matrix,column,4,16777216,193.599100,8581545984
+matrix,tile32,4,16777216,50.628400,8581545984
+matrix,column,5,16777216,193.194700,8581545984
+matrix,tile32,5,16777216,48.792800,8581545984
+matrix,row,5,16777216,5.647400,8581545984
+matrix,tile32,6,16777216,49.817300,8581545984
+matrix,row,6,16777216,5.463700,8581545984
+matrix,column,6,16777216,194.108500,8581545984
+matrix,row,7,16777216,5.641600,8581545984
+matrix,column,7,16777216,188.093400,8581545984
+matrix,tile32,7,16777216,49.483500,8581545984
+stride,1,1,16777216,5.599900,8581545984
+stride,2,1,16777216,8.112200,8581545984
+stride,4,1,16777216,12.576000,8581545984
+stride,8,1,16777216,20.348100,8581545984
+stride,16,1,16777216,45.630100,8581545984
+stride,32,1,16777216,60.885200,8581545984
+stride,64,1,16777216,62.260200,8581545984
+stride,256,1,16777216,67.547600,8581545984
+stride,1024,1,16777216,79.684600,8581545984
+stride,2,2,16777216,8.083100,8581545984
+stride,4,2,16777216,12.509200,8581545984
+stride,8,2,16777216,20.093900,8581545984
+stride,16,2,16777216,45.974800,8581545984
+stride,32,2,16777216,64.880500,8581545984
+stride,64,2,16777216,63.328600,8581545984
+stride,256,2,16777216,68.784500,8581545984
+stride,1024,2,16777216,79.457500,8581545984
+stride,1,2,16777216,5.674000,8581545984
+stride,4,3,16777216,14.279600,8581545984
+stride,8,3,16777216,21.732200,8581545984
+stride,16,3,16777216,43.776800,8581545984
+stride,32,3,16777216,61.468100,8581545984
+stride,64,3,16777216,64.006000,8581545984
+stride,256,3,16777216,69.921000,8581545984
+stride,1024,3,16777216,82.726900,8581545984
+stride,1,3,16777216,6.075500,8581545984
+stride,2,3,16777216,8.134000,8581545984
+stride,8,4,16777216,20.310700,8581545984
+stride,16,4,16777216,46.998800,8581545984
+stride,32,4,16777216,61.027100,8581545984
+stride,64,4,16777216,64.100600,8581545984
+stride,256,4,16777216,69.246800,8581545984
+stride,1024,4,16777216,82.599300,8581545984
+stride,1,4,16777216,5.728600,8581545984
+stride,2,4,16777216,8.362000,8581545984
+stride,4,4,16777216,12.474100,8581545984
+stride,16,5,16777216,45.152800,8581545984
+stride,32,5,16777216,60.195000,8581545984
+stride,64,5,16777216,61.678700,8581545984
+stride,256,5,16777216,67.864100,8581545984
+stride,1024,5,16777216,79.305800,8581545984
+stride,1,5,16777216,4.997300,8581545984
+stride,2,5,16777216,7.817400,8581545984
+stride,4,5,16777216,14.621700,8581545984
+stride,8,5,16777216,21.852600,8581545984
+stride,32,6,16777216,62.578800,8581545984
+stride,64,6,16777216,64.756800,8581545984
+stride,256,6,16777216,70.642800,8581545984
+stride,1024,6,16777216,79.659400,8581545984
+stride,1,6,16777216,5.683700,8581545984
+stride,2,6,16777216,8.010000,8581545984
+stride,4,6,16777216,12.125400,8581545984
+stride,8,6,16777216,20.172200,8581545984
+stride,16,6,16777216,42.967100,8581545984
+stride,64,7,16777216,75.597400,8581545984
+stride,256,7,16777216,86.317100,8581545984
+stride,1024,7,16777216,79.722100,8581545984
+stride,1,7,16777216,5.618900,8581545984
+stride,2,7,16777216,7.846300,8581545984
+stride,4,7,16777216,12.570300,8581545984
+stride,8,7,16777216,19.661800,8581545984
+stride,16,7,16777216,44.981900,8581545984
+stride,32,7,16777216,61.415200,8581545984
+layout,AoS,1,4194304,11.167200,2145386496
+layout,SoA,1,4194304,1.374800,2145386496
+layout,SoA,2,4194304,1.363500,2145386496
+layout,AoS,2,4194304,11.281200,2145386496
+layout,AoS,3,4194304,11.409900,2145386496
+layout,SoA,3,4194304,1.392000,2145386496
+layout,SoA,4,4194304,1.405500,2145386496
+layout,AoS,4,4194304,11.518100,2145386496
+layout,AoS,5,4194304,11.173100,2145386496
+layout,SoA,5,4194304,1.393100,2145386496
+layout,SoA,6,4194304,1.380600,2145386496
+layout,AoS,6,4194304,11.517000,2145386496
+layout,AoS,7,4194304,11.231300,2145386496
+layout,SoA,7,4194304,1.439800,2145386496
+</code></pre></details>
+<h3>一次資料と、次に読むもの</h3><ol class="references"><li><a href="https://www.intel.com/content/www/us/en/developer/articles/technical/loop-optimizations-where-blocks-are-required.html" target="_blank" rel="noopener noreferrer">Intel — Loop Optimizations Where Blocks are Required</a><br><span class="note">キャッシュライン、空間・時間的局所性、ループブロッキングの背景。記事の機種・コンパイラ条件と、このページの実験は別だよ。</span></li><li><a href="https://www.intel.com/content/www/us/en/docs/advisor/cookbook/2024-1/optimize-memory-access-patterns.html" target="_blank" rel="noopener noreferrer">Intel Advisor — Optimize Memory Access Patterns using Loop Interchange and Cache Blocking</a><br><span class="note">ループ交換とブロッキングを、測定しながら改善する例。</span></li><li><a href="https://gcc.gnu.org/onlinedocs/gcc/Optimize-Options.html" target="_blank" rel="noopener noreferrer">GCC — Options That Control Optimization</a><br><span class="note">-O2、ベクトル化、コストモデルの定義。既定の有効化状況はGCCの版とターゲットにも依存する。</span></li></ol>
+<div class="outro"><b>数えるのは演算だけじゃない。<br>運ぶ量と、使い切るまでの距離も数えよう。</b><p>近くを続けて読む。必要なフィールドをまとめる。再利用を近づける。<br>そして最後は、きみのデータとコンパイラで測って確かめる。それが一番確かな近道。</p></div>
+</section>
+</main>
+<div class="wrap"><footer><span>CPU CACHE FIELD NOTES / SINGLE-FILE EDITION</span><span>実測 ≠ 教育モデル。速度差には、必ず条件がある。</span></footer></div>
+<script>
+'use strict';
+const strideData = [{"stride": 1, "median": 5.6304, "min": 5.4685, "max": 7.9395, "samples": [6.7613, 5.5471, 5.6304, 5.5596, 7.7494, 7.9395, 5.4685]}, {"stride": 2, "median": 8.7566, "min": 7.8711, "max": 11.4367, "samples": [9.243, 8.7566, 8.3067, 8.5789, 9.1802, 11.4367, 7.8711]}, {"stride": 4, "median": 14.7949, "min": 13.4565, "max": 17.2832, "samples": [14.7949, 15.5287, 15.3594, 13.4565, 14.2904, 17.2832, 13.7916]}, {"stride": 8, "median": 22.7404, "min": 20.2887, "max": 28.4877, "samples": [20.2887, 24.8829, 22.7404, 22.3264, 28.4877, 26.3294, 21.8524]}, {"stride": 16, "median": 47.321, "min": 45.3373, "max": 53.5469, "samples": [46.356, 47.321, 45.3373, 53.5469, 47.0746, 49.6782, 47.7905]}, {"stride": 32, "median": 73.1723, "min": 66.3212, "max": 81.7952, "samples": [78.4451, 67.1847, 73.1723, 75.2495, 66.3212, 81.7952, 70.7596]}, {"stride": 64, "median": 71.3647, "min": 68.5411, "max": 81.852, "samples": [81.852, 69.5809, 74.3351, 71.3647, 68.5411, 74.5771, 70.4184]}, {"stride": 256, "median": 78.6084, "min": 74.4181, "max": 93.2407, "samples": [93.2407, 75.1262, 92.4385, 78.26, 74.4181, 90.3065, 78.6084]}, {"stride": 1024, "median": 92.6968, "min": 82.6544, "max": 118.8059, "samples": [118.8059, 93.9071, 92.6968, 82.6544, 90.2811, 97.0083, 86.3426]}];
+const $ = id => document.getElementById(id);
+// 教育用キャッシュモデル：完全連想、4ライン、LRU、64 Bライン、cold start。
+let mode = 'row', order = [], pos = 0, hits = 0, misses = 0, cache = [], visited = new Set(), last = null, timer = null;
+const gridCells = [];
+for(let i=0;i<256;i++){const el=document.createElement('span');el.className='cell';el.setAttribute('aria-hidden','true');$('matrix').appendChild(el);gridCells.push(el)}
+function makeOrder(m){
+ const seq=[];
+ if(m==='row') for(let i=0;i<16;i++) for(let j=0;j<16;j++) seq.push(i*16+j);
+ if(m==='column') for(let j=0;j<16;j++) for(let i=0;i<16;i++) seq.push(i*16+j);
+ if(m==='tile') for(let ii=0;ii<16;ii+=4) for(let jj=0;jj<16;jj+=4) for(let i=ii;i<ii+4;i++) for(let j=jj;j<jj+4;j++) seq.push(i*16+j);
+ return seq;
+}
+const expectedText={row:'全走査：16ミス / 240ヒット。同じ行の16要素をすぐに使い切る。',column:'全走査：256ミス / 0ヒット。16行を回る間に、前のラインが4枠から追い出される。',tile:'全走査：16ミス / 240ヒット。4行を4枠に保ちながら、各行の残りの列まで使う。'};
+function stop(){if(timer!==null) clearInterval(timer);timer=null;$('sim-play').textContent='▶ 再生'}
+function draw(){
+ for(let k=0;k<256;k++){let c='cell';if(cache.includes(Math.floor(k/16)))c+=' resident';if(visited.has(k))c+=' visited';if(last&&last.index===k)c+=' current'+(last.hit?'':' miss');gridCells[k].className=c}
+ $('access-count').textContent=pos;$('hit-count').textContent=hits;$('miss-count').textContent=misses;
+ $('sim-progress').style.width=(pos/256*100)+'%';
+ $('cache-slots').replaceChildren();
+ for(let i=0;i<4;i++){const el=document.createElement('div');el.className='cache-slot';const label=document.createElement('b');label.textContent=i<cache.length?'LINE '+String(cache[i]).padStart(2,'0')+' / 行 '+cache[i]:'EMPTY';const age=document.createElement('span');age.textContent=i<cache.length?(i===cache.length-1?'最新の使用':'古い順 '+(i+1)):'—';el.append(label,age);$('cache-slots').append(el)}
+ if(last){$('sim-status').textContent=`[${Math.floor(last.index/16)}][${last.index%16}] → byte ${last.index*4} → LINE ${Math.floor(last.index/16)} → ${last.hit?'HIT':'MISS'}${last.evicted!==null?' / LINE '+last.evicted+' を追い出し':''}${pos===256?'。走査完了！':''}`}
+ else $('sim-status').textContent='「1歩」で、最初のアドレスを読んでみよう。';
+ for(const id of ['sim-step','sim-next','sim-end']) $(id).disabled=pos===256;
+ $('sim-play').textContent=timer!==null?'Ⅱ 一時停止':pos===256?'↻ もう一度再生':'▶ 再生';
+}
+function reset(m=mode){stop();mode=m;order=makeOrder(mode);pos=hits=misses=0;cache=[];visited=new Set();last=null;document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));$('sim-expect').textContent=expectedText[mode];$('sim-order-label').textContent='順序：'+({row:'i → j',column:'j → i',tile:'ii → jj → i → j'}[mode]);draw()}
+function advance(n=1){for(let k=0;k<n&&pos<256;k++){const index=order[pos++],line=Math.floor(index/16),at=cache.indexOf(line);let evicted=null;if(at>=0){hits++;cache.splice(at,1)}else{misses++;if(cache.length===4)evicted=cache.shift()}cache.push(line);visited.add(index);last={index,hit:at>=0,evicted}}if(pos===256)stop();draw()}
+$('sim-step').addEventListener('click',()=>{stop();advance()});$('sim-next').addEventListener('click',()=>{stop();advance(16)});$('sim-end').addEventListener('click',()=>{stop();advance(256)});$('sim-reset').addEventListener('click',()=>reset());
+$('sim-play').addEventListener('click',()=>{if(timer!==null){stop();draw();return}if(pos===256)reset();timer=setInterval(()=>advance(),90);draw()});
+document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>reset(b.dataset.mode)));
+reset();
+// グラフはモデルによる予測でなく、Cプログラムで得た実測中央値。
+const maxStrideMs=Math.max(...strideData.map(d=>d.median));
+for(const d of strideData){const col=document.createElement('div');col.className='stride-column';const b=document.createElement('button');b.type='button';b.dataset.stride=d.stride;b.style.height=(d.median/maxStrideMs*147)+'px';b.title=`stride ${d.stride}: ${d.median.toFixed(3)} ms`;b.setAttribute('aria-label',`stride ${d.stride}、${d.median.toFixed(3)}ミリ秒`);b.setAttribute('aria-pressed','false');b.addEventListener('click',()=>{$('stride-select').value=String(d.stride);updateStride()});const label=document.createElement('span');label.textContent=d.stride;col.append(b,label);$('stride-chart').append(col)}
+function updateStride(){const s=Number($('stride-select').value),d=strideData.find(d=>d.stride===s);$('stride-ms').textContent=d.median.toFixed(2);$('stride-ratio').textContent=(d.median/strideData[0].median).toFixed(2)+'×';let comment='';if(s===1)comment='連続する16要素で同じラインを使い切る。読みやすい並びが、先読みの助けにもなる。';else if(s<16)comment=`内側の1巡では、1ライン当たり${16/s}要素を使う。残りは別オフセットの走査へ持ち越す。`;else if(s===16)comment='毎回、別の64 Bラインへ。残りの要素は別のオフセットの走査まで使わない。';else if(s<1024)comment='ラインを飛び越えて進む。利用率だけでなく、先読みやセット競合などの条件も変わる。';else comment='4 KiBずつ進む。4 KiBページなら毎回別ページなので、TLBへの負担も候補になる。';$('stride-comment').textContent=comment;const idx=Array.from({length:8},(_,i)=>i*s),lines=idx.map(i=>Math.floor(i*4/64));$('stride-addresses').replaceChildren(document.createTextNode('index: '+idx.join(', ')),document.createElement('br'),document.createTextNode('line: '+lines.join(', ')),document.createElement('br'),document.createTextNode('※ 先頭64 B整列を仮定したアドレス例'));document.querySelectorAll('[data-stride]').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.stride)===s)))}
+$('stride-select').addEventListener('change',updateStride);updateStride();
+function download(text,name,type){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+$('download-source').addEventListener('click',()=>download($('source-code').textContent,'bench.c','text/plain;charset=utf-8'));
+$('download-data').addEventListener('click',()=>download($('raw-data').textContent,'results.csv','text/csv;charset=utf-8'));
+$('download-scalar').addEventListener('click',()=>download($('raw-scalar').textContent,'results-scalar.csv','text/csv;charset=utf-8'));
+$('copy-source').addEventListener('click',async()=>{const b=$('copy-source');try{await navigator.clipboard.writeText($('source-code').textContent);b.textContent='コピーしたよ ✓'}catch(e){b.textContent='下のソースを選択したよ';const r=document.createRange();r.selectNodeContents($('source-code'));const s=window.getSelection();s.removeAllRanges();s.addRange(r)}setTimeout(()=>b.textContent='コピー',2500)});
+if('IntersectionObserver' in window){const observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting)document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('active',a.getAttribute('href')==='#'+entry.target.id))},{rootMargin:'-15% 0px -65% 0px',threshold:0});document.querySelectorAll('main > section').forEach(s=>observer.observe(s))}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();draw()}});
+</script>
+</body>
+</html>

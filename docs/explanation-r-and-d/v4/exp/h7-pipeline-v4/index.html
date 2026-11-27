@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waveform Cleaner の 7 つの設定は、どの処理を通り、波形のどこを変えるのか</title>
+<style>
+:root{--ink:#1f2937;--sub:#4b5563;--line:#d1d5db;--soft:#f3f4f6;--ema:#1d4ed8;--sma:#047857;--sg:#7c3aed;--pre:#c2410c;--res:#be185d;--bad:#b91c1c;--out:#374151}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic UI","Meiryo",system-ui,sans-serif;color:var(--ink);background:#fff;line-height:1.75;font-size:16px}
+main{max-width:1240px;margin:0 auto;padding:28px 20px 72px}
+h1{font-size:1.75rem;line-height:1.4;margin:0 0 .5em}
+h2{font-size:1.4rem;line-height:1.4;margin:2.6em 0 .6em;padding-top:.4em;border-top:2px solid var(--ink)}
+h3{font-size:1.12rem;margin:2em 0 .5em}
+p,li{max-width:46em}
+p{margin:.6em 0}
+.lead{font-size:1.04rem}
+.meta{color:var(--sub);font-size:.88rem}
+code{font-family:Consolas,"SFMono-Regular",Menlo,"Courier New",monospace;font-size:.9em;background:var(--soft);padding:.05em .32em;border-radius:3px;overflow-wrap:anywhere}
+pre{background:var(--soft);padding:12px 14px;border-radius:6px;overflow-x:auto;font-size:.86rem;line-height:1.55;max-width:100%}
+pre code{background:none;padding:0;overflow-wrap:normal}
+math{font-family:"Cambria Math","STIX Two Math","Latin Modern Math",serif;font-size:1.08em}
+math[display="block"]{display:block;margin:.7em 0;overflow-x:auto;max-width:100%;padding:2px 0}
+figure{margin:1.2em 0}
+figcaption{color:var(--sub);font-size:.9rem;margin-top:.4em}
+.scroll{overflow-x:auto;max-width:100%}
+.fig-svg{width:100%;height:auto;display:block}
+table{border-collapse:collapse;font-size:.9rem;margin:.8em 0;min-width:100%}
+th,td{border-bottom:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--soft);font-weight:700}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bad{color:var(--bad);font-weight:700}
+.note{background:var(--soft);border-radius:6px;padding:10px 14px;max-width:46em}
+.t-ema{color:var(--ema);font-weight:700}.t-sma{color:var(--sma);font-weight:700}.t-sg{color:var(--sg);font-weight:700}.t-pre{color:var(--pre);font-weight:700}.t-res{color:var(--res);font-weight:700}
+ul.takeaways li{margin:.35em 0}
+
+/* 実演 */
+.presets{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:.8em 0 1em}
+.presets span{font-size:.9rem;color:var(--sub);margin-right:4px}
+.presets button{font:inherit;font-size:.86rem;padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);cursor:pointer}
+.presets button:hover,.presets button:focus-visible{border-color:var(--ink)}
+.demo{display:grid;grid-template-columns:290px minmax(0,1fr);gap:20px;align-items:start}
+.dialog{border:1px solid #9ca3af;border-radius:8px;background:#f9fafb;padding:10px 14px 12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.dialog .dlg-title{font-weight:700;font-size:.95rem;border-bottom:1px solid var(--line);padding-bottom:6px;margin-bottom:4px}
+.dialog fieldset{border:0;border-bottom:1px solid #e5e7eb;margin:0;padding:8px 0 10px}
+.dialog fieldset:last-child{border-bottom:0}
+.dialog legend{font-weight:700;font-size:.84rem;color:#374151;padding:0}
+.ctl{margin:.45em 0 .2em}
+.ctl .lab{display:flex;justify-content:space-between;gap:8px;font-size:.92rem}
+.ctl .arg{font-size:.78rem;color:var(--sub)}
+.ctl select{font:inherit;font-size:.92rem;width:100%;padding:3px 4px;margin-top:2px}
+.ctl input[type=range]{width:100%;margin:4px 0 0}
+.ctl .radios label{display:block;font-size:.92rem;line-height:1.6}
+.ctl.disabled .lab,.ctl.disabled .arg{color:#6b7280}
+.ctl .why{font-size:.78rem;color:var(--sub)}
+.tabs{display:flex;gap:0;margin-top:4px;border:1px solid #9ca3af;border-radius:6px;overflow:hidden}
+.tabs button{flex:1;font:inherit;font-size:.84rem;padding:5px 2px;border:0;border-right:1px solid #9ca3af;background:#fff;color:var(--ink);cursor:pointer}
+.tabs button:last-child{border-right:0}
+.tabs button[aria-selected="true"]{background:#374151;color:#fff;font-weight:700}
+.result{min-width:0}
+.path{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.stage{border:2px solid var(--out);border-radius:6px;padding:6px 8px;background:#fff;position:relative;min-width:0}
+.stage .sn{font-weight:700;font-size:.88rem}
+.stage .fn{font-size:.8rem}
+.stage .br{font-size:.82rem;line-height:1.45;margin-top:2px}
+.stage.skip{border-style:dashed;border-color:#9ca3af;background:#f9fafb}
+.stage.skip .sn,.stage.skip .br{color:#4b5563}
+.stage:not(:last-child)::after{content:"→";position:absolute;right:-9px;top:40%;font-weight:700;color:#374151;background:#fff;line-height:1}
+.chartbox{border:1px solid var(--line);border-radius:6px;padding:6px 6px 2px;background:#fff}
+.metricsview{display:none;padding:10px 12px}
+.metricsview .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+.metricsview .card{border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.metricsview .k{font-family:Consolas,Menlo,monospace;font-size:.86rem}
+.metricsview .v{font-size:1.35rem;font-variant-numeric:tabular-nums;font-weight:700}
+.metricsview .d{font-size:.82rem;color:var(--sub)}
+.notes{margin:10px 0 0;padding:10px 14px 10px 30px;background:var(--soft);border-radius:6px}
+.notes li{margin:.25em 0;max-width:none;font-size:.93rem}
+.stats{font-size:.86rem;color:var(--sub);margin:6px 2px 0}
+@media (max-width:1100px){
+  .demo{grid-template-columns:1fr}
+  .dialog form{display:grid;grid-template-columns:1fr 1fr;column-gap:22px}
+}
+@media (max-width:700px){
+  .dialog form{display:block}
+  .path{grid-template-columns:1fr 1fr}
+  .stage:not(:last-child)::after{display:none}
+  h1{font-size:1.4rem}
+  main{padding:20px 12px 60px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Waveform Cleaner の 7 つの設定は、どの処理を通り、波形のどこを変えるのか</h1>
+<p class="lead">信号平滑化ダイアログの 7 項目を下の操作盤で切り替えると、実装 <code>sensor_smoother.mjs</code> のコードそのものが基準波形（64 点）を処理し直し、通った処理経路と出力波形・ピーク位置・端部・スパイクの変化をその場で表示します。数理の説明と UI ↔ コードの対応表はその後に続きます。</p>
+<p class="meta">実測環境：Node.js v26.7.0 と Chromium 系ブラウザ。対象：<code>sensor_smoother.mjs</code>（293 行）と UI 仕様書 <code>dialog-spec.md</code>。ページ内の数値はすべてこの実装を実行した結果です。</p>
+</header>
+
+<section id="demo">
+<h2>ダイアログを操作して、通る経路と出力の変化を見る</h2>
+<p>基準波形は <code>makeBenchmarkSignal()</code> が作る 64 点で、i=28 に山（clean の頂点 5.025）、ベースライン約 2.0、細かいリップル、i=14 に +5.5 と i=46 に −4.2 のスパイクを含みます。灰色の破線が雑音とスパイクを含まない基準波形 clean で、出力がこれにどれだけ近いかで良し悪しを見ます。</p>
+
+<div class="presets" role="group" aria-label="よくある組み合わせ">
+<span>よくある組み合わせ：</span>
+<button type="button" data-preset="default">既定（EMA）</button>
+<button type="button" data-preset="ema-zero">EMA × ゼロ埋め</button>
+<button type="button" data-preset="ema-zero-zp">EMA × ゼロ埋め × 零位相</button>
+<button type="button" data-preset="ema-zp">EMA × 零位相</button>
+<button type="button" data-preset="sg-none">SG5 × スパイク未処理</button>
+<button type="button" data-preset="c3-sma">3σ クリップ × SMA</button>
+<button type="button" data-preset="m3-sma">3 点中央値 × SMA</button>
+<button type="button" data-preset="sma-zp">SMA × 零位相</button>
+</div>
+
+<div class="demo" data-interactive>
+  <div class="dialog" aria-label="信号平滑化（Smoothing）設定ダイアログ">
+    <div class="dlg-title">信号平滑化（Smoothing）</div>
+    <form id="dlg" onsubmit="return false">
+      <fieldset>
+        <legend>前処理（Pre-filter）</legend>
+        <div class="ctl"><label class="lab" for="spikeFilter">スパイク除去 <span class="arg">spikeFilter</span></label>
+          <select id="spikeFilter"><option value="none">なし</option><option value="median3">3 点中央値</option><option value="clamp3sigma">3σ クリップ</option></select></div>
+      </fieldset>
+      <fieldset>
+        <legend>平滑化（Smoothing）</legend>
+        <div class="ctl"><div class="lab">平滑化アルゴリズム <span class="arg">method</span></div>
+          <div class="radios" role="radiogroup" aria-label="平滑化アルゴリズム">
+            <label><input type="radio" name="method" value="ema" checked> 指数移動平均（EMA）</label>
+            <label><input type="radio" name="method" value="sma"> 単純移動平均（SMA）</label>
+            <label><input type="radio" name="method" value="savgol5"> 5 点 2 次 Savitzky-Golay（SG5）</label>
+          </div></div>
+        <div class="ctl" id="ctl-alpha"><label class="lab" for="alpha">追従係数 α <span><output id="alphaOut">0.25</output></span></label>
+          <input id="alpha" type="range" min="0.05" max="1" step="0.05" value="0.25">
+          <div class="why" id="alphaWhy">EMA のときだけ有効（<code>alpha</code>）</div></div>
+        <div class="ctl" id="ctl-window"><label class="lab" for="window">窓幅 W <span><output id="windowOut">5</output></span></label>
+          <input id="window" type="range" min="3" max="15" step="2" value="5">
+          <div class="why" id="windowWhy">SMA のときだけ有効（<code>window</code>）</div></div>
+      </fieldset>
+      <fieldset>
+        <legend>境界・位相（Boundary &amp; Phase）</legend>
+        <div class="ctl"><label class="lab" for="edgeMode">端部外挿モード <span class="arg">edgeMode</span></label>
+          <select id="edgeMode"><option value="reflect">折り返し（reflect）</option><option value="clamp">端値固定（clamp）</option><option value="zero">ゼロ埋め（zero）</option></select></div>
+        <div class="ctl"><label class="lab"><span><input id="zeroPhase" type="checkbox"> 零位相（前後 2 パス）</span> <span class="arg">zeroPhase</span></label></div>
+      </fieldset>
+      <fieldset>
+        <legend>表示（Output）</legend>
+        <div class="ctl"><div class="lab">出力ビュー <span class="arg">outputView</span></div>
+          <div class="tabs" role="tablist" aria-label="出力ビュー">
+            <button type="button" role="tab" data-view="smoothed" aria-selected="true">平滑化波形</button>
+            <button type="button" role="tab" data-view="residual" aria-selected="false">残差</button>
+            <button type="button" role="tab" data-view="metrics" aria-selected="false">診断指標</button>
+          </div></div>
+      </fieldset>
+    </form>
+  </div>
+
+  <div class="result">
+    <div class="path" id="path" aria-live="polite"></div>
+    <div class="chartbox">
+      <div class="scroll" id="waveview"><svg id="chart" viewBox="0 0 960 450" role="img" aria-label="基準波形と出力波形" class="fig-svg" style="min-width:600px"></svg></div>
+      <div class="metricsview" id="metricsview"></div>
+    </div>
+    <div class="scroll" style="margin-top:8px"><svg id="insets" viewBox="0 0 960 268" role="img" aria-label="左端・スパイク・右端の拡大" class="fig-svg" style="min-width:600px"></svg></div>
+    <p class="stats" id="stats"></p>
+    <ul class="notes" id="notes" aria-live="polite"></ul>
+  </div>
+</div>
+
+<h3>この実演から持ち帰ること</h3>
+<ul class="takeaways">
+<li><span class="t-pre">スパイクを消せるのは前処理だけ</span>です。3 点中央値は 1 点スパイクを隣の値に置き換えて消しますが、3σ クリップはスパイクを閾値 6.651 に張り付けるだけなので、前処理後の i=14 は clean より 4.25 高いままです。前処理なしでは、平滑化がスパイクを周囲へ広げます。</li>
+<li><span class="t-ema">EMA</span> は過去だけを使う因果フィルタで、α が小さいほど山頂が右へ遅れます。既定の α=0.25 では i=28 → i=30、α=0.1 では i=31 です。α を 0.4 以上にすると遅れは 1 標本未満になり、出力は raw のリップルに追従して、raw 自体の山頂 i=27 付近に頂点を持ちます。</li>
+<li>EMA に対する <code>edgeMode</code> は、平滑化の段では配列外の値ではなく<strong>初期状態</strong>を変えます。<code>zero</code> だと左端が 0.548 から立ち上がります。<code>reflect</code> と <code>clamp</code> は初期状態がどちらも同じなので、前処理が 3 点中央値でなければ出力も同じです。3 点中央値では両端の前処理値が変わるため、出力は 64 点すべてで最大 0.153 ずれます。</li>
+<li><code>zeroPhase</code> の意味は手法で変わります。EMA では逆方向パスが遅れを打ち消し、高周波の減衰が 2 乗になります。SMA と SG5 はもともと遅れがないので、同じ対称核をもう一度掛けて平滑化を強めるだけです。EMA × ゼロ埋め × 零位相では右端も落ちます（右端の差 −1.739）。</li>
+<li><code>outputView</code> は計算を変えません。また診断指標の <code>peakShift</code> は出力全体の最大位置で測るため、スパイクが山より高く残る設定ではスパイク位置 i=14 を拾います。SG5 で前処理なしの場合や、EMA で α が大きい場合がこれに当たります。</li>
+</ul>
+</section>
+
+<section id="math">
+<h2>3 つの平滑化アルゴリズムの数理</h2>
+<p>ここからは記号 <math><msub><mi>x</mi><mi>i</mi></msub></math> を平滑化への入力（前処理後の値）、<math><msub><mi>y</mi><mi>i</mi></msub></math> を出力とします。3 手法の違いは、次の図の「単位インパルスを入れたときの応答」、つまり各出力が入力のどの範囲にどんな重みで依存するかに集約されます。</p>
+
+<figure>
+<div class="scroll"><svg id="fig-impulse" viewBox="0 0 960 600" role="img" aria-label="3 つの平滑化の核：単位インパルスへの応答（1 パスと 2 パス）" class="fig-svg" style="min-width:600px"><text x="340.0" y="24.0" text-anchor="middle" font-size="15" font-weight="700" fill="#1f2937">1 パス（zeroPhase=false）</text><text x="750.0" y="24.0" text-anchor="middle" font-size="15" font-weight="700" fill="#1f2937">2 パス（zeroPhase=true）</text><text x="12.0" y="116.0" font-size="15" font-weight="700" fill="#1d4ed8">EMA α=0.25</text><line x1="150.0" y1="154.5" x2="530.0" y2="154.5" stroke="#9ca3af" stroke-width="1"/><text x="171.1" y="196.0" text-anchor="middle" font-size="13" fill="#4b5563">−8</text><text x="255.6" y="196.0" text-anchor="middle" font-size="13" fill="#4b5563">−4</text><text x="340.0" y="196.0" text-anchor="middle" font-size="13" fill="#4b5563">0</text><text x="424.4" y="196.0" text-anchor="middle" font-size="13" fill="#4b5563">+4</text><text x="508.9" y="196.0" text-anchor="middle" font-size="13" fill="#4b5563">+8</text><circle cx="171.1" cy="154.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="192.2" cy="154.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="213.3" cy="154.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="234.4" cy="154.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="255.6" cy="154.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="276.7" cy="154.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="297.8" cy="154.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="318.9" cy="154.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><line x1="340.0" y1="154.5" x2="340.0" y2="109.7" stroke="#1d4ed8" stroke-width="2.5"/><circle cx="340.0" cy="109.7" r="4" fill="#1d4ed8" stroke="#1d4ed8" stroke-width="2"/><line x1="361.1" y1="154.5" x2="361.1" y2="120.9" stroke="#1d4ed8" stroke-width="2.5"/><circle cx="361.1" cy="120.9" r="4" fill="#1d4ed8" stroke="#1d4ed8" stroke-width="2"/><line x1="382.2" y1="154.5" x2="382.2" y2="129.3" stroke="#1d4ed8" stroke-width="2.5"/><circle cx="382.2" cy="129.3" r="4" fill="#1d4ed8" stroke="#1d4ed8" stroke-width="2"/><line x1="403.3" y1="154.5" x2="403.3" y2="135.6" stroke="#1d4ed8" stroke-width="2.5"/><circle cx="403.3" cy="135.6" r="4" fill="#1d4ed8" stroke="#1d4ed8" stroke-width="2"/><line x1="424.4" y1="154.5" x2="424.4" y2="140.3" stroke="#1d4ed8" stroke-width="2.5"/><circle cx="424.4" cy="140.3" r="4" fill="#1d4ed8" stroke="#1d4ed8" stroke-width="2"/><line x1="445.6" y1="154.5" x2="445.6" y2="143.9" stroke="#1d4ed8" stroke-width="2.5"/><circle cx="445.6" cy="143.9" r="4" fill="#1d4ed8" stroke="#1d4ed8" stroke-width="2"/><line x1="466.7" y1="154.5" x2="466.7" y2="146.5" stroke="#1d4ed8" stroke-width="2.5"/><circle cx="466.7" cy="146.5" r="4" fill="#1d4ed8" stroke="#1d4ed8" stroke-width="2"/><line x1="487.8" y1="154.5" x2="487.8" y2="148.5" stroke="#1d4ed8" stroke-width="2.5"/><circle cx="487.8" cy="148.5" r="4" fill="#1d4ed8" stroke="#1d4ed8" stroke-width="2"/><line x1="508.9" y1="154.5" x2="508.9" y2="150.0" stroke="#1d4ed8" stroke-width="2.5"/><circle cx="508.9" cy="150.0" r="4" fill="#1d4ed8" stroke="#1d4ed8" stroke-width="2"/><line x1="560.0" y1="154.5" x2="940.0" y2="154.5" stroke="#9ca3af" stroke-width="1"/><text x="581.1" y="196.0" text-anchor="middle" font-size="13" fill="#4b5563">−8</text><text x="665.6" y="196.0" text-anchor="middle" font-size="13" fill="#4b5563">−4</text><text x="750.0" y="196.0" text-anchor="middle" font-size="13" fill="#4b5563">0</text><text x="834.4" y="196.0" text-anchor="middle" font-size="13" fill="#4b5563">+4</text><text x="918.9" y="196.0" text-anchor="middle" font-size="13" fill="#4b5563">+8</text><line x1="581.1" y1="154.5" x2="581.1" y2="151.9" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="581.1" cy="151.9" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="602.2" y1="154.5" x2="602.2" y2="151.1" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="602.2" cy="151.1" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="623.3" y1="154.5" x2="623.3" y2="150.0" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="623.3" cy="150.0" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="644.4" y1="154.5" x2="644.4" y2="148.4" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="644.4" cy="148.4" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="665.6" y1="154.5" x2="665.6" y2="146.4" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="665.6" cy="146.4" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="686.7" y1="154.5" x2="686.7" y2="143.7" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="686.7" cy="143.7" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="707.8" y1="154.5" x2="707.8" y2="140.1" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="707.8" cy="140.1" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="728.9" y1="154.5" x2="728.9" y2="135.3" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="728.9" cy="135.3" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="750.0" y1="154.5" x2="750.0" y2="128.9" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="750.0" cy="128.9" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="771.1" y1="154.5" x2="771.1" y2="135.3" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="771.1" cy="135.3" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="792.2" y1="154.5" x2="792.2" y2="140.1" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="792.2" cy="140.1" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="813.3" y1="154.5" x2="813.3" y2="143.7" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="813.3" cy="143.7" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="834.4" y1="154.5" x2="834.4" y2="146.4" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="834.4" cy="146.4" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="855.6" y1="154.5" x2="855.6" y2="148.4" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="855.6" cy="148.4" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="876.7" y1="154.5" x2="876.7" y2="150.0" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="876.7" cy="150.0" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="897.8" y1="154.5" x2="897.8" y2="151.1" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="897.8" cy="151.1" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><line x1="918.9" y1="154.5" x2="918.9" y2="151.9" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="918.9" cy="151.9" r="4" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><text x="12.0" y="296.0" font-size="15" font-weight="700" fill="#047857">SMA W=5</text><line x1="150.0" y1="334.5" x2="530.0" y2="334.5" stroke="#9ca3af" stroke-width="1"/><text x="171.1" y="376.0" text-anchor="middle" font-size="13" fill="#4b5563">−8</text><text x="255.6" y="376.0" text-anchor="middle" font-size="13" fill="#4b5563">−4</text><text x="340.0" y="376.0" text-anchor="middle" font-size="13" fill="#4b5563">0</text><text x="424.4" y="376.0" text-anchor="middle" font-size="13" fill="#4b5563">+4</text><text x="508.9" y="376.0" text-anchor="middle" font-size="13" fill="#4b5563">+8</text><circle cx="171.1" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="192.2" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="213.3" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="234.4" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="255.6" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="276.7" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><line x1="297.8" y1="334.5" x2="297.8" y2="298.7" stroke="#047857" stroke-width="2.5"/><circle cx="297.8" cy="298.7" r="4" fill="#047857" stroke="#047857" stroke-width="2"/><line x1="318.9" y1="334.5" x2="318.9" y2="298.7" stroke="#047857" stroke-width="2.5"/><circle cx="318.9" cy="298.7" r="4" fill="#047857" stroke="#047857" stroke-width="2"/><line x1="340.0" y1="334.5" x2="340.0" y2="298.7" stroke="#047857" stroke-width="2.5"/><circle cx="340.0" cy="298.7" r="4" fill="#047857" stroke="#047857" stroke-width="2"/><line x1="361.1" y1="334.5" x2="361.1" y2="298.7" stroke="#047857" stroke-width="2.5"/><circle cx="361.1" cy="298.7" r="4" fill="#047857" stroke="#047857" stroke-width="2"/><line x1="382.2" y1="334.5" x2="382.2" y2="298.7" stroke="#047857" stroke-width="2.5"/><circle cx="382.2" cy="298.7" r="4" fill="#047857" stroke="#047857" stroke-width="2"/><circle cx="403.3" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="424.4" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="445.6" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="466.7" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="487.8" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="508.9" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><line x1="560.0" y1="334.5" x2="940.0" y2="334.5" stroke="#9ca3af" stroke-width="1"/><text x="581.1" y="376.0" text-anchor="middle" font-size="13" fill="#4b5563">−8</text><text x="665.6" y="376.0" text-anchor="middle" font-size="13" fill="#4b5563">−4</text><text x="750.0" y="376.0" text-anchor="middle" font-size="13" fill="#4b5563">0</text><text x="834.4" y="376.0" text-anchor="middle" font-size="13" fill="#4b5563">+4</text><text x="918.9" y="376.0" text-anchor="middle" font-size="13" fill="#4b5563">+8</text><circle cx="581.1" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="602.2" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="623.3" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="644.4" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><line x1="665.6" y1="334.5" x2="665.6" y2="327.3" stroke="#047857" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="665.6" cy="327.3" r="4" fill="#ffffff" stroke="#047857" stroke-width="2"/><line x1="686.7" y1="334.5" x2="686.7" y2="320.2" stroke="#047857" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="686.7" cy="320.2" r="4" fill="#ffffff" stroke="#047857" stroke-width="2"/><line x1="707.8" y1="334.5" x2="707.8" y2="313.0" stroke="#047857" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="707.8" cy="313.0" r="4" fill="#ffffff" stroke="#047857" stroke-width="2"/><line x1="728.9" y1="334.5" x2="728.9" y2="305.9" stroke="#047857" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="728.9" cy="305.9" r="4" fill="#ffffff" stroke="#047857" stroke-width="2"/><line x1="750.0" y1="334.5" x2="750.0" y2="298.7" stroke="#047857" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="750.0" cy="298.7" r="4" fill="#ffffff" stroke="#047857" stroke-width="2"/><line x1="771.1" y1="334.5" x2="771.1" y2="305.9" stroke="#047857" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="771.1" cy="305.9" r="4" fill="#ffffff" stroke="#047857" stroke-width="2"/><line x1="792.2" y1="334.5" x2="792.2" y2="313.0" stroke="#047857" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="792.2" cy="313.0" r="4" fill="#ffffff" stroke="#047857" stroke-width="2"/><line x1="813.3" y1="334.5" x2="813.3" y2="320.2" stroke="#047857" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="813.3" cy="320.2" r="4" fill="#ffffff" stroke="#047857" stroke-width="2"/><line x1="834.4" y1="334.5" x2="834.4" y2="327.3" stroke="#047857" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="834.4" cy="327.3" r="4" fill="#ffffff" stroke="#047857" stroke-width="2"/><circle cx="855.6" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="876.7" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="897.8" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="918.9" cy="334.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><text x="12.0" y="476.0" font-size="15" font-weight="700" fill="#7c3aed">SG5（5 点 2 次）</text><line x1="150.0" y1="514.5" x2="530.0" y2="514.5" stroke="#9ca3af" stroke-width="1"/><text x="171.1" y="556.0" text-anchor="middle" font-size="13" fill="#4b5563">−8</text><text x="255.6" y="556.0" text-anchor="middle" font-size="13" fill="#4b5563">−4</text><text x="340.0" y="556.0" text-anchor="middle" font-size="13" fill="#4b5563">0</text><text x="424.4" y="556.0" text-anchor="middle" font-size="13" fill="#4b5563">+4</text><text x="508.9" y="556.0" text-anchor="middle" font-size="13" fill="#4b5563">+8</text><circle cx="171.1" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="192.2" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="213.3" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="234.4" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="255.6" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="276.7" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><line x1="297.8" y1="514.5" x2="297.8" y2="529.9" stroke="#7c3aed" stroke-width="2.5"/><circle cx="297.8" cy="529.9" r="4" fill="#7c3aed" stroke="#7c3aed" stroke-width="2"/><line x1="318.9" y1="514.5" x2="318.9" y2="453.1" stroke="#7c3aed" stroke-width="2.5"/><circle cx="318.9" cy="453.1" r="4" fill="#7c3aed" stroke="#7c3aed" stroke-width="2"/><line x1="340.0" y1="514.5" x2="340.0" y2="427.5" stroke="#7c3aed" stroke-width="2.5"/><circle cx="340.0" cy="427.5" r="4" fill="#7c3aed" stroke="#7c3aed" stroke-width="2"/><line x1="361.1" y1="514.5" x2="361.1" y2="453.1" stroke="#7c3aed" stroke-width="2.5"/><circle cx="361.1" cy="453.1" r="4" fill="#7c3aed" stroke="#7c3aed" stroke-width="2"/><line x1="382.2" y1="514.5" x2="382.2" y2="529.9" stroke="#7c3aed" stroke-width="2.5"/><circle cx="382.2" cy="529.9" r="4" fill="#7c3aed" stroke="#7c3aed" stroke-width="2"/><circle cx="403.3" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="424.4" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="445.6" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="466.7" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="487.8" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="508.9" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><line x1="560.0" y1="514.5" x2="940.0" y2="514.5" stroke="#9ca3af" stroke-width="1"/><text x="581.1" y="556.0" text-anchor="middle" font-size="13" fill="#4b5563">−8</text><text x="665.6" y="556.0" text-anchor="middle" font-size="13" fill="#4b5563">−4</text><text x="750.0" y="556.0" text-anchor="middle" font-size="13" fill="#4b5563">0</text><text x="834.4" y="556.0" text-anchor="middle" font-size="13" fill="#4b5563">+4</text><text x="918.9" y="556.0" text-anchor="middle" font-size="13" fill="#4b5563">+8</text><circle cx="581.1" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="602.2" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="623.3" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="644.4" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><line x1="665.6" y1="514.5" x2="665.6" y2="513.2" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="665.6" cy="513.2" r="4" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/><line x1="686.7" y1="514.5" x2="686.7" y2="525.0" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="686.7" cy="525.0" r="4" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/><line x1="707.8" y1="514.5" x2="707.8" y2="508.4" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="707.8" cy="508.4" r="4" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/><line x1="728.9" y1="514.5" x2="728.9" y2="465.4" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="728.9" cy="465.4" r="4" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/><line x1="750.0" y1="514.5" x2="750.0" y2="427.5" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="750.0" cy="427.5" r="4" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/><line x1="771.1" y1="514.5" x2="771.1" y2="465.4" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="771.1" cy="465.4" r="4" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/><line x1="792.2" y1="514.5" x2="792.2" y2="508.4" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="792.2" cy="508.4" r="4" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/><line x1="813.3" y1="514.5" x2="813.3" y2="525.0" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="813.3" cy="525.0" r="4" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/><line x1="834.4" y1="514.5" x2="834.4" y2="513.2" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="5 3"/><circle cx="834.4" cy="513.2" r="4" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/><circle cx="855.6" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="876.7" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="897.8" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><circle cx="918.9" cy="514.5" r="2" fill="#9ca3af" stroke="none" stroke-width="1.5"/><text x="545.0" y="592.0" text-anchor="middle" font-size="13" fill="#4b5563">横軸：中心からのずれ k（標本）</text><text x="340.0" y="100.7" text-anchor="middle" font-size="13" fill="#1d4ed8">0.25</text><text x="390.2" y="134.3" text-anchor="start" font-size="13" fill="#1d4ed8">以後 ×0.75 ずつ</text><text x="154.0" y="68.0" font-size="13" fill="#4b5563">右側だけに尾：重心 +3（遅れ）</text><text x="750.0" y="119.9" text-anchor="middle" font-size="13" fill="#1d4ed8">0.143</text><text x="564.0" y="68.0" font-size="13" fill="#4b5563">左右対称：重心 0</text><text x="340.0" y="289.7" text-anchor="middle" font-size="13" fill="#047857">各 1/5</text><text x="154.0" y="248.0" font-size="13" fill="#4b5563">左右対称の矩形（5 点）</text><text x="750.0" y="289.7" text-anchor="middle" font-size="13" fill="#047857">5/25</text><text x="834.4" y="318.3" text-anchor="middle" font-size="13" fill="#047857">1/25</text><text x="564.0" y="248.0" font-size="13" fill="#4b5563">三角窓（9 点）</text><text x="340.0" y="418.5" text-anchor="middle" font-size="13" fill="#7c3aed">17/35</text><text x="369.1" y="458.1" text-anchor="start" font-size="13" fill="#7c3aed">12/35</text><text x="390.2" y="534.9" text-anchor="start" font-size="13" fill="#7c3aed">−3/35</text><text x="154.0" y="428.0" font-size="13" fill="#4b5563">両端 2 点が負</text><text x="750.0" y="418.5" text-anchor="middle" font-size="13" fill="#7c3aed">595/1225</text><text x="821.3" y="530.0" text-anchor="start" font-size="13" fill="#7c3aed">−72/1225</text><text x="834.4" y="504.2" text-anchor="middle" font-size="13" fill="#7c3aed">+9/1225</text><text x="564.0" y="428.0" font-size="13" fill="#4b5563">9 点、±3 が負</text></svg></div>
+<figcaption>単位インパルスへの応答（核の重み）。実装の <code>runPipeline</code> に入力して得た値です。</figcaption>
+</figure>
+
+<h3><span class="t-ema">指数移動平均 EMA</span>：漸化式と位相遅延</h3>
+<p><code>smoothEMAOnce</code> は次の漸化式を左から右へ 1 回だけ回します。</p>
+<math display="block"><mrow><msub><mi>y</mi><mi>i</mi></msub><mo>=</mo><mi>α</mi><msub><mi>x</mi><mi>i</mi></msub><mo>+</mo><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>α</mi><mo>)</mo></mrow><msub><mi>y</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn></mrow></msub></mrow></math>
+<p>初期状態は <code>reflect</code>・<code>clamp</code> なら <math><mrow><msub><mi>y</mi><mrow><mo>−</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>x</mi><mn>0</mn></msub></mrow></math>、<code>zero</code> なら <math><mrow><msub><mi>y</mi><mrow><mo>−</mo><mn>1</mn></mrow></msub><mo>=</mo><mn>0</mn></mrow></math> です。平滑化の段で端部外挿モードが効くのはこの初期状態だけです。前処理で 3 点中央値を選んだ場合は、その端処理にも別に効きます。漸化式を展開すると、出力は過去の入力に指数的に減る重みを掛けた和になります。</p>
+<math display="block"><mrow><msub><mi>h</mi><mi>k</mi></msub><mo>=</mo><mi>α</mi><msup><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>α</mi><mo>)</mo></mrow><mi>k</mi></msup></mrow></math>
+<p>重みは <math><mrow><mi>k</mi><mo>≥</mo><mn>0</mn></mrow></math>（現在と過去）にしかなく、図の 1 段目左のように右側だけに尾を引きます。この重みの重心が遅れの大きさです。</p>
+<math display="block"><mrow><mfrac><mrow><munder><mo>∑</mo><mi>k</mi></munder><mi>k</mi><msub><mi>h</mi><mi>k</mi></msub></mrow><mrow><munder><mo>∑</mo><mi>k</mi></munder><msub><mi>h</mi><mi>k</mi></msub></mrow></mfrac><mo>=</mo><mfrac><mrow><mn>1</mn><mo>−</mo><mi>α</mi></mrow><mi>α</mi></mfrac></mrow></math>
+<p>ただし、山の<strong>頂点</strong>はこの重心ほどは動きません。EMA は山を低く広げながら右へ裾を引かせるため、頂点のずれは重心のずれより小さくなります。周波数で見ると、伝達関数は</p>
+<math display="block"><mrow><mi>H</mi><mo>(</mo><mi>ω</mi><mo>)</mo><mo>=</mo><mfrac><mi>α</mi><mrow><mn>1</mn><mo>−</mo><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>α</mi><mo>)</mo></mrow><msup><mi>e</mi><mrow><mo>−</mo><mi>i</mi><mi>ω</mi></mrow></msup></mrow></mfrac></mrow></math>
+<p>で、位相遅延（位相角 ÷ <math><mi>ω</mi></math>）は α=0.25 のとき低周波で約 2.97 標本、<math><mrow><mi>ω</mi><mo>=</mo><mn>0.5</mn></mrow></math> で 1.62 標本、<math><mrow><mi>ω</mi><mo>=</mo><mn>1.9</mn></mrow></math> で 0.27 標本と、周波数ごとに異なります。</p>
+<div class="scroll"><table>
+<thead><tr><th>α</th><th>重心の理論値 (1−α)/α</th><th>純ガウス山：重心のずれ</th><th>純ガウス山：頂点のずれ</th><th>基準波形：山頂（i=20〜40）のずれ</th><th>基準波形：<code>peakIndexOut</code></th></tr></thead>
+<tbody>
+<tr><td>0.05</td><td class="num">19.00</td><td class="num">+18.74</td><td class="num">+6</td><td class="num">+5</td><td class="num">33</td></tr>
+<tr><td>0.1</td><td class="num">9.00</td><td class="num">+9.00</td><td class="num">+4</td><td class="num">+3</td><td class="num">31</td></tr>
+<tr><td>0.25</td><td class="num">3.00</td><td class="num">+3.00</td><td class="num">+2</td><td class="num">+2</td><td class="num">30</td></tr>
+<tr><td>0.4</td><td class="num">1.50</td><td class="num">+1.50</td><td class="num">+1</td><td class="num">0</td><td class="num">28</td></tr>
+<tr><td>0.5</td><td class="num">1.00</td><td class="num">+1.00</td><td class="num">+1</td><td class="num">0</td><td class="num">14（スパイク）</td></tr>
+<tr><td>1</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0</td><td class="num">−1</td><td class="num">14（スパイク）</td></tr>
+</tbody></table></div>
+<p>純ガウス山は基準波形と同じ幅（標準偏差 5 標本）の山だけを長い配列に置いて EMA を通した結果です。α=0.4 以上では基準波形の山頂のずれが 0〜−1 になります。raw 自体の山頂が i=27 にあり、α が大きいと出力が raw に近づくためです。α=0.5 と 1 の行では、出力全体の最大が山ではなく i=14 のスパイクになっています。これは後で説明する「ピーク指標がスパイクを拾う」現象です。</p>
+
+<h3><span class="t-sma">単純移動平均 SMA</span>：左右対称の矩形核</h3>
+<p><code>smoothSMAOnce</code> は幅 <math><mi>W</mi></math>（奇数）の窓を中心に置いた平均です。</p>
+<math display="block"><mrow><msub><mi>y</mi><mi>i</mi></msub><mo>=</mo><mfrac><mn>1</mn><mi>W</mi></mfrac><munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mo>−</mo><mi>h</mi></mrow><mi>h</mi></munderover><msub><mi>x</mi><mrow><mi>i</mi><mo>+</mo><mi>k</mi></mrow></msub></mrow></math>
+<p>ここで <math><mrow><mi>h</mi><mo>=</mo><mfrac><mrow><mi>W</mi><mo>−</mo><mn>1</mn></mrow><mn>2</mn></mfrac></mrow></math> は窓の片側の幅です。</p>
+<p>重みが左右対称なので伝達関数は実数になり、位相遅延は 0 です。</p>
+<math display="block"><mrow><mi>H</mi><mo>(</mo><mi>ω</mi><mo>)</mo><mo>=</mo><mfrac><mrow><mi>sin</mi><mo>(</mo><mi>W</mi><mi>ω</mi><mo>/</mo><mn>2</mn><mo>)</mo></mrow><mrow><mi>W</mi><mi>sin</mi><mo>(</mo><mi>ω</mi><mo>/</mo><mn>2</mn><mo>)</mo></mrow></mfrac></mrow></math>
+<p>代わりに、窓を広げるほど山が削れます。基準波形での山頂値（clean は 5.025）は W=3 で 4.992、W=5 で 4.907、W=9 で 4.677、W=15 で 4.199 です。</p>
+
+<h3><span class="t-sg">5 点 2 次 Savitzky-Golay（SG5）</span>：負の重みを持つ対称核</h3>
+<p><code>smoothSavGol5Once</code> は 5 点に 2 次式を最小二乗で当てはめ、その中心値を出力します。結果は固定の重み <code>SAVGOL5_WEIGHTS</code> による畳み込みになります。</p>
+<math display="block"><mrow><msub><mi>y</mi><mi>i</mi></msub><mo>=</mo><mfrac><mrow><mo>−</mo><mn>3</mn><msub><mi>x</mi><mrow><mi>i</mi><mo>−</mo><mn>2</mn></mrow></msub><mo>+</mo><mn>12</mn><msub><mi>x</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><mn>17</mn><msub><mi>x</mi><mi>i</mi></msub><mo>+</mo><mn>12</mn><msub><mi>x</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>−</mo><mn>3</mn><msub><mi>x</mi><mrow><mi>i</mi><mo>+</mo><mn>2</mn></mrow></msub></mrow><mn>35</mn></mfrac></mrow></math>
+<p>重み <math><msub><mi>w</mi><mi>k</mi></msub></math> は総和が 1 で、2 次のモーメントが 0 になるように負の値 −3/35 を両端に持ちます。</p>
+<math display="block"><mrow><munder><mo>∑</mo><mi>k</mi></munder><msub><mi>w</mi><mi>k</mi></msub><mo>=</mo><mn>1</mn><mo>,</mo><munder><mo>∑</mo><mi>k</mi></munder><msup><mi>k</mi><mn>2</mn></msup><msub><mi>w</mi><mi>k</mi></msub><mo>=</mo><mfrac><mrow><mo>−</mo><mn>12</mn><mo>+</mo><mn>12</mn><mo>+</mo><mn>12</mn><mo>−</mo><mn>12</mn></mrow><mn>35</mn></mfrac><mo>=</mo><mn>0</mn></mrow></math>
+<p>このため 2 次式（対称性により 3 次式も）を内部の点でそのまま通し、山の頂点を SMA ほど削りません（基準波形の山頂は 5.076）。その代償が負の重みです。伝達関数</p>
+<math display="block"><mrow><mi>H</mi><mo>(</mo><mi>ω</mi><mo>)</mo><mo>=</mo><mfrac><mrow><mn>17</mn><mo>+</mo><mn>24</mn><mi>cos</mi><mi>ω</mi><mo>−</mo><mn>6</mn><mi>cos</mi><mn>2</mn><mi>ω</mi></mrow><mn>35</mn></mfrac></mrow></math>
+<p>は <math><mrow><mi>H</mi><mo>(</mo><mi>π</mi><mo>)</mo><mo>=</mo><mo>−</mo><mn>13</mn><mo>/</mo><mn>35</mn></mrow></math> となり、最も細かい振動を符号を反転させたまま約 37% 通します。</p>
+
+<h3>零位相 2 パス：EMA では 2 乗減衰、対称核では自己畳み込み</h3>
+<p><code>zeroPhase=true</code> のとき、<code>runPipeline</code> は順方向の結果を反転し、同じ <code>runSinglePass</code> をもう一度通してから反転し直します。</p>
+<pre><code>const rev = forward.slice().reverse();
+const back = runSinglePass(rev, cfg);   // 同じ手法・同じ edgeMode
+smoothed = back.reverse();</code></pre>
+<p>反転した配列に核 <math><mi>h</mi></math> を掛けることは、元の向きで左右反転した核 <math><mrow><msub><mover><mi>h</mi><mo>˘</mo></mover><mi>k</mi></msub><mo>=</mo><msub><mi>h</mi><mrow><mo>−</mo><mi>k</mi></mrow></msub></mrow></math> を掛けることと同じです。端から離れた点では、2 パス全体の核 <math><mi>g</mi></math> と伝達関数 <math><mi>G</mi></math> は次のようになります。</p>
+<math display="block"><mrow><mi>g</mi><mo>=</mo><mi>h</mi><mo>∗</mo><mover><mi>h</mi><mo>˘</mo></mover><mo>,</mo><mi>G</mi><mo>(</mo><mi>ω</mi><mo>)</mo><mo>=</mo><mi>H</mi><mo>(</mo><mi>ω</mi><mo>)</mo><mover><mrow><mi>H</mi><mo>(</mo><mi>ω</mi><mo>)</mo></mrow><mo>‾</mo></mover><mo>=</mo><msup><mrow><mo>|</mo><mi>H</mi><mo>(</mo><mi>ω</mi><mo>)</mo><mo>|</mo></mrow><mn>2</mn></msup></mrow></math>
+<p><span class="t-ema">EMA</span> では位相が打ち消されて実数になり、振幅は 2 乗されます。核は左右対称な両側指数になり、図の 1 段目右の中心値 0.143 は次の式と一致します。</p>
+<math display="block"><mrow><msub><mi>g</mi><mi>k</mi></msub><mo>=</mo><mfrac><mi>α</mi><mrow><mn>2</mn><mo>−</mo><mi>α</mi></mrow></mfrac><msup><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>α</mi><mo>)</mo></mrow><mrow><mo>|</mo><mi>k</mi><mo>|</mo></mrow></msup></mrow></math>
+<p><span class="t-sma">SMA</span> と <span class="t-sg">SG5</span> の核はもともと <math><mrow><mover><mi>h</mi><mo>˘</mo></mover><mo>=</mo><mi>h</mi></mrow></math> なので、2 パスは同じ核を 2 回掛ける自己畳み込み <math><mrow><mi>g</mi><mo>=</mo><mi>h</mi><mo>∗</mo><mi>h</mi></mrow></math> です。遅れはもともと 0 なので改善するものはなく、平滑化が強まります。SMA は次の三角窓（<math><mrow><mn>2</mn><mi>W</mi><mo>−</mo><mn>1</mn></mrow></math> 点）になります。</p>
+<math display="block"><mrow><msub><mi>g</mi><mi>k</mi></msub><mo>=</mo><mfrac><mrow><mi>W</mi><mo>−</mo><mo>|</mo><mi>k</mi><mo>|</mo></mrow><msup><mi>W</mi><mn>2</mn></msup></mfrac><mo>,</mo><mo>|</mo><mi>k</mi><mo>|</mo><mo>≤</mo><mi>W</mi><mo>−</mo><mn>1</mn></mrow></math>
+<p>SG5 は 9 点の核 [9, −72, 42, 336, 595, 336, 42, −72, 9]/1225 になり、負の重みの位置が ±2 から ±3 へ移ります。山頂値は SMA W=5 で 4.907 → 4.801、SG5 で 5.076 → 5.040 に変わります。</p>
+
+<figure>
+<div class="scroll"><svg id="fig-freq" viewBox="0 0 960 330" role="img" aria-label="3 手法の周波数応答と、リップル周波数 1.9・3.1 rad/標本 での値" class="fig-svg" style="min-width:600px"><text x="44.0" y="22.0" font-size="14" font-weight="700" fill="#1d4ed8">EMA α=0.25：振幅 |H(ω)|</text><line x1="44.0" y1="57.3" x2="324.0" y2="57.3" stroke="#e5e7eb" stroke-width="1"/><line x1="44.0" y1="130.7" x2="324.0" y2="130.7" stroke="#e5e7eb" stroke-width="1"/><line x1="44.0" y1="204.0" x2="324.0" y2="204.0" stroke="#9ca3af" stroke-width="1"/><line x1="213.3" y1="50.0" x2="213.3" y2="270.0" stroke="#9ca3af" stroke-width="1" stroke-dasharray="3 3"/><line x1="320.3" y1="50.0" x2="320.3" y2="270.0" stroke="#9ca3af" stroke-width="1" stroke-dasharray="3 3"/><polyline points="44.0,57.3 45.4,57.5 46.8,58.2 48.2,59.2 49.6,60.7 51.0,62.5 52.4,64.6 53.8,66.9 55.2,69.5 56.6,72.3 58.0,75.1 59.4,78.1 60.8,81.1 62.2,84.2 63.6,87.2 65.0,90.3 66.4,93.3 67.8,96.2 69.2,99.0 70.6,101.8 72.0,104.5 73.4,107.2 74.8,109.7 76.2,112.1 77.6,114.5 79.0,116.8 80.4,119.0 81.8,121.1 83.2,123.1 84.6,125.0 86.0,126.9 87.4,128.7 88.8,130.4 90.2,132.0 91.6,133.6 93.0,135.1 94.4,136.6 95.8,138.0 97.2,139.4 98.6,140.7 100.0,141.9 101.4,143.1 102.8,144.3 104.2,145.4 105.6,146.5 107.0,147.5 108.4,148.6 109.8,149.5 111.2,150.5 112.6,151.4 114.0,152.2 115.4,153.1 116.8,153.9 118.2,154.7 119.6,155.5 121.0,156.2 122.4,156.9 123.8,157.6 125.2,158.3 126.6,158.9 128.0,159.6 129.4,160.2 130.8,160.8 132.2,161.3 133.6,161.9 135.0,162.4 136.4,163.0 137.8,163.5 139.2,164.0 140.6,164.5 142.0,164.9 143.4,165.4 144.8,165.9 146.2,166.3 147.6,166.7 149.0,167.1 150.4,167.5 151.8,167.9 153.2,168.3 154.6,168.7 156.0,169.0 157.4,169.4 158.8,169.7 160.2,170.1 161.6,170.4 163.0,170.7 164.4,171.0 165.8,171.3 167.2,171.6 168.6,171.9 170.0,172.2 171.4,172.5 172.8,172.7 174.2,173.0 175.6,173.2 177.0,173.5 178.4,173.7 179.8,174.0 181.2,174.2 182.6,174.4 184.0,174.7 185.4,174.9 186.8,175.1 188.2,175.3 189.6,175.5 191.0,175.7 192.4,175.9 193.8,176.1 195.2,176.3 196.6,176.5 198.0,176.6 199.4,176.8 200.8,177.0 202.2,177.2 203.6,177.3 205.0,177.5 206.4,177.6 207.8,177.8 209.2,177.9 210.6,178.1 212.0,178.2 213.4,178.4 214.8,178.5 216.2,178.7 217.6,178.8 219.0,178.9 220.4,179.0 221.8,179.2 223.2,179.3 224.6,179.4 226.0,179.5 227.4,179.6 228.8,179.7 230.2,179.9 231.6,180.0 233.0,180.1 234.4,180.2 235.8,180.3 237.2,180.4 238.6,180.5 240.0,180.5 241.4,180.6 242.8,180.7 244.2,180.8 245.6,180.9 247.0,181.0 248.4,181.1 249.8,181.1 251.2,181.2 252.6,181.3 254.0,181.4 255.4,181.4 256.8,181.5 258.2,181.6 259.6,181.6 261.0,181.7 262.4,181.8 263.8,181.8 265.2,181.9 266.6,181.9 268.0,182.0 269.4,182.0 270.8,182.1 272.2,182.2 273.6,182.2 275.0,182.2 276.4,182.3 277.8,182.3 279.2,182.4 280.6,182.4 282.0,182.5 283.4,182.5 284.8,182.5 286.2,182.6 287.6,182.6 289.0,182.6 290.4,182.7 291.8,182.7 293.2,182.7 294.6,182.8 296.0,182.8 297.4,182.8 298.8,182.8 300.2,182.9 301.6,182.9 303.0,182.9 304.4,182.9 305.8,182.9 307.2,183.0 308.6,183.0 310.0,183.0 311.4,183.0 312.8,183.0 314.2,183.0 315.6,183.0 317.0,183.0 318.4,183.0 319.8,183.0 321.2,183.0 322.6,183.0 324.0,183.0" fill="none" stroke="#1d4ed8" stroke-width="2.5" stroke-linejoin="round"/><polyline points="44.0,57.3 45.4,57.8 46.8,59.0 48.2,61.1 49.6,64.0 51.0,67.4 52.4,71.5 53.8,75.9 55.2,80.7 56.6,85.7 58.0,90.8 59.4,95.9 60.8,101.1 62.2,106.1 63.6,111.1 65.0,115.8 66.4,120.4 67.8,124.7 69.2,128.9 70.6,132.8 72.0,136.6 73.4,140.1 74.8,143.4 76.2,146.5 77.6,149.4 79.0,152.1 80.4,154.7 81.8,157.1 83.2,159.3 84.6,161.5 86.0,163.4 87.4,165.3 88.8,167.0 90.2,168.7 91.6,170.2 93.0,171.7 94.4,173.0 95.8,174.3 97.2,175.5 98.6,176.7 100.0,177.7 101.4,178.7 102.8,179.7 104.2,180.6 105.6,181.5 107.0,182.3 108.4,183.0 109.8,183.8 111.2,184.5 112.6,185.1 114.0,185.7 115.4,186.3 116.8,186.9 118.2,187.4 119.6,187.9 121.0,188.4 122.4,188.9 123.8,189.3 125.2,189.7 126.6,190.2 128.0,190.5 129.4,190.9 130.8,191.3 132.2,191.6 133.6,191.9 135.0,192.2 136.4,192.5 137.8,192.8 139.2,193.1 140.6,193.3 142.0,193.6 143.4,193.8 144.8,194.1 146.2,194.3 147.6,194.5 149.0,194.7 150.4,194.9 151.8,195.1 153.2,195.3 154.6,195.5 156.0,195.7 157.4,195.8 158.8,196.0 160.2,196.1 161.6,196.3 163.0,196.4 164.4,196.6 165.8,196.7 167.2,196.8 168.6,197.0 170.0,197.1 171.4,197.2 172.8,197.3 174.2,197.4 175.6,197.6 177.0,197.7 178.4,197.8 179.8,197.9 181.2,198.0 182.6,198.0 184.0,198.1 185.4,198.2 186.8,198.3 188.2,198.4 189.6,198.5 191.0,198.5 192.4,198.6 193.8,198.7 195.2,198.8 196.6,198.8 198.0,198.9 199.4,199.0 200.8,199.0 202.2,199.1 203.6,199.1 205.0,199.2 206.4,199.3 207.8,199.3 209.2,199.4 210.6,199.4 212.0,199.5 213.4,199.5 214.8,199.6 216.2,199.6 217.6,199.7 219.0,199.7 220.4,199.8 221.8,199.8 223.2,199.8 224.6,199.9 226.0,199.9 227.4,200.0 228.8,200.0 230.2,200.0 231.6,200.1 233.0,200.1 234.4,200.1 235.8,200.2 237.2,200.2 238.6,200.2 240.0,200.2 241.4,200.3 242.8,200.3 244.2,200.3 245.6,200.4 247.0,200.4 248.4,200.4 249.8,200.4 251.2,200.5 252.6,200.5 254.0,200.5 255.4,200.5 256.8,200.5 258.2,200.6 259.6,200.6 261.0,200.6 262.4,200.6 263.8,200.6 265.2,200.7 266.6,200.7 268.0,200.7 269.4,200.7 270.8,200.7 272.2,200.7 273.6,200.8 275.0,200.8 276.4,200.8 277.8,200.8 279.2,200.8 280.6,200.8 282.0,200.8 283.4,200.8 284.8,200.9 286.2,200.9 287.6,200.9 289.0,200.9 290.4,200.9 291.8,200.9 293.2,200.9 294.6,200.9 296.0,200.9 297.4,200.9 298.8,200.9 300.2,201.0 301.6,201.0 303.0,201.0 304.4,201.0 305.8,201.0 307.2,201.0 308.6,201.0 310.0,201.0 311.4,201.0 312.8,201.0 314.2,201.0 315.6,201.0 317.0,201.0 318.4,201.0 319.8,201.0 321.2,201.0 322.6,201.0 324.0,201.0" fill="none" stroke="#1d4ed8" stroke-width="2.5" stroke-dasharray="6 4" stroke-linejoin="round"/><circle cx="213.3" cy="178.4" r="3.5" fill="#1d4ed8" stroke="none" stroke-width="1.5"/><circle cx="213.3" cy="199.5" r="3.5" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><circle cx="320.3" cy="183.0" r="3.5" fill="#1d4ed8" stroke="none" stroke-width="1.5"/><circle cx="320.3" cy="201.0" r="3.5" fill="#ffffff" stroke="#1d4ed8" stroke-width="2"/><text x="360.0" y="22.0" font-size="14" font-weight="700" fill="#047857">SMA W=5：H(ω)（実数）</text><line x1="360.0" y1="57.3" x2="640.0" y2="57.3" stroke="#e5e7eb" stroke-width="1"/><line x1="360.0" y1="130.7" x2="640.0" y2="130.7" stroke="#e5e7eb" stroke-width="1"/><line x1="360.0" y1="204.0" x2="640.0" y2="204.0" stroke="#9ca3af" stroke-width="1"/><line x1="529.3" y1="50.0" x2="529.3" y2="270.0" stroke="#9ca3af" stroke-width="1" stroke-dasharray="3 3"/><line x1="636.3" y1="50.0" x2="636.3" y2="270.0" stroke="#9ca3af" stroke-width="1" stroke-dasharray="3 3"/><polyline points="360.0,57.3 361.4,57.4 362.8,57.5 364.2,57.7 365.6,57.9 367.0,58.2 368.4,58.6 369.8,59.1 371.2,59.6 372.6,60.2 374.0,60.9 375.4,61.7 376.8,62.5 378.2,63.4 379.6,64.3 381.0,65.3 382.4,66.4 383.8,67.6 385.2,68.8 386.6,70.1 388.0,71.4 389.4,72.8 390.8,74.3 392.2,75.8 393.6,77.4 395.0,79.0 396.4,80.7 397.8,82.4 399.2,84.2 400.6,86.0 402.0,87.9 403.4,89.8 404.8,91.8 406.2,93.8 407.6,95.9 409.0,98.0 410.4,100.2 411.8,102.3 413.2,104.5 414.6,106.8 416.0,109.1 417.4,111.4 418.8,113.7 420.2,116.1 421.6,118.5 423.0,120.9 424.4,123.3 425.8,125.8 427.2,128.2 428.6,130.7 430.0,133.2 431.4,135.7 432.8,138.2 434.2,140.7 435.6,143.2 437.0,145.7 438.4,148.3 439.8,150.8 441.2,153.3 442.6,155.8 444.0,158.3 445.4,160.8 446.8,163.3 448.2,165.8 449.6,168.2 451.0,170.6 452.4,173.1 453.8,175.5 455.2,177.8 456.6,180.2 458.0,182.5 459.4,184.8 460.8,187.1 462.2,189.3 463.6,191.5 465.0,193.7 466.4,195.8 467.8,197.9 469.2,200.0 470.6,202.0 472.0,204.0 473.4,205.9 474.8,207.8 476.2,209.7 477.6,211.5 479.0,213.2 480.4,215.0 481.8,216.6 483.2,218.2 484.6,219.8 486.0,221.3 487.4,222.7 488.8,224.1 490.2,225.5 491.6,226.8 493.0,228.0 494.4,229.2 495.8,230.3 497.2,231.4 498.6,232.4 500.0,233.3 501.4,234.2 502.8,235.1 504.2,235.8 505.6,236.6 507.0,237.2 508.4,237.8 509.8,238.4 511.2,238.8 512.6,239.3 514.0,239.6 515.4,240.0 516.8,240.2 518.2,240.4 519.6,240.5 521.0,240.6 522.4,240.7 523.8,240.6 525.2,240.6 526.6,240.4 528.0,240.3 529.4,240.0 530.8,239.7 532.2,239.4 533.6,239.0 535.0,238.6 536.4,238.1 537.8,237.6 539.2,237.0 540.6,236.4 542.0,235.8 543.4,235.1 544.8,234.4 546.2,233.6 547.6,232.8 549.0,232.0 550.4,231.1 551.8,230.2 553.2,229.2 554.6,228.3 556.0,227.3 557.4,226.3 558.8,225.2 560.2,224.1 561.6,223.1 563.0,221.9 564.4,220.8 565.8,219.7 567.2,218.5 568.6,217.3 570.0,216.2 571.4,215.0 572.8,213.7 574.2,212.5 575.6,211.3 577.0,210.1 578.4,208.9 579.8,207.7 581.2,206.4 582.6,205.2 584.0,204.0 585.4,202.8 586.8,201.6 588.2,200.4 589.6,199.2 591.0,198.1 592.4,196.9 593.8,195.8 595.2,194.6 596.6,193.5 598.0,192.5 599.4,191.4 600.8,190.4 602.2,189.3 603.6,188.3 605.0,187.4 606.4,186.4 607.8,185.5 609.2,184.7 610.6,183.8 612.0,183.0 613.4,182.2 614.8,181.5 616.2,180.8 617.6,180.1 619.0,179.4 620.4,178.8 621.8,178.3 623.2,177.7 624.6,177.3 626.0,176.8 627.4,176.4 628.8,176.0 630.2,175.7 631.6,175.4 633.0,175.2 634.4,175.0 635.8,174.9 637.2,174.8 638.6,174.7 640.0,174.7" fill="none" stroke="#047857" stroke-width="2.5" stroke-linejoin="round"/><polyline points="360.0,57.3 361.4,57.4 362.8,57.6 364.2,58.0 365.6,58.5 367.0,59.1 368.4,59.9 369.8,60.8 371.2,61.9 372.6,63.1 374.0,64.4 375.4,65.9 376.8,67.5 378.2,69.2 379.6,71.0 381.0,72.9 382.4,75.0 383.8,77.1 385.2,79.4 386.6,81.7 388.0,84.1 389.4,86.6 390.8,89.2 392.2,91.9 393.6,94.6 395.0,97.4 396.4,100.3 397.8,103.2 399.2,106.1 400.6,109.1 402.0,112.1 403.4,115.1 404.8,118.2 406.2,121.3 407.6,124.3 409.0,127.4 410.4,130.5 411.8,133.5 413.2,136.6 414.6,139.6 416.0,142.6 417.4,145.5 418.8,148.4 420.2,151.3 421.6,154.1 423.0,156.9 424.4,159.6 425.8,162.3 427.2,164.8 428.6,167.4 430.0,169.8 431.4,172.2 432.8,174.5 434.2,176.7 435.6,178.8 437.0,180.9 438.4,182.8 439.8,184.7 441.2,186.5 442.6,188.2 444.0,189.8 445.4,191.3 446.8,192.7 448.2,194.0 449.6,195.3 451.0,196.4 452.4,197.5 453.8,198.4 455.2,199.3 456.6,200.1 458.0,200.9 459.4,201.5 460.8,202.0 462.2,202.5 463.6,202.9 465.0,203.3 466.4,203.5 467.8,203.7 469.2,203.9 470.6,204.0 472.0,204.0 473.4,204.0 474.8,203.9 476.2,203.8 477.6,203.6 479.0,203.4 480.4,203.2 481.8,202.9 483.2,202.6 484.6,202.3 486.0,202.0 487.4,201.6 488.8,201.2 490.2,200.9 491.6,200.5 493.0,200.1 494.4,199.7 495.8,199.3 497.2,198.9 498.6,198.5 500.0,198.1 501.4,197.8 502.8,197.4 504.2,197.1 505.6,196.8 507.0,196.5 508.4,196.2 509.8,196.0 511.2,195.7 512.6,195.5 514.0,195.3 515.4,195.2 516.8,195.1 518.2,195.0 519.6,194.9 521.0,194.8 522.4,194.8 523.8,194.8 525.2,194.9 526.6,194.9 528.0,195.0 529.4,195.2 530.8,195.3 532.2,195.5 533.6,195.6 535.0,195.8 536.4,196.1 537.8,196.3 539.2,196.6 540.6,196.8 542.0,197.1 543.4,197.4 544.8,197.7 546.2,198.0 547.6,198.3 549.0,198.7 550.4,199.0 551.8,199.3 553.2,199.7 554.6,200.0 556.0,200.3 557.4,200.6 558.8,200.9 560.2,201.2 561.6,201.5 563.0,201.8 564.4,202.1 565.8,202.3 567.2,202.6 568.6,202.8 570.0,203.0 571.4,203.2 572.8,203.4 574.2,203.5 575.6,203.6 577.0,203.7 578.4,203.8 579.8,203.9 581.2,204.0 582.6,204.0 584.0,204.0 585.4,204.0 586.8,204.0 588.2,203.9 589.6,203.8 591.0,203.8 592.4,203.7 593.8,203.5 595.2,203.4 596.6,203.3 598.0,203.1 599.4,202.9 600.8,202.7 602.2,202.5 603.6,202.3 605.0,202.1 606.4,201.9 607.8,201.7 609.2,201.5 610.6,201.2 612.0,201.0 613.4,200.8 614.8,200.5 616.2,200.3 617.6,200.1 619.0,199.9 620.4,199.7 621.8,199.5 623.2,199.3 624.6,199.1 626.0,199.0 627.4,198.8 628.8,198.7 630.2,198.5 631.6,198.4 633.0,198.3 634.4,198.3 635.8,198.2 637.2,198.2 638.6,198.1 640.0,198.1" fill="none" stroke="#047857" stroke-width="2.5" stroke-dasharray="6 4" stroke-linejoin="round"/><circle cx="529.3" cy="240.0" r="3.5" fill="#047857" stroke="none" stroke-width="1.5"/><circle cx="529.3" cy="195.1" r="3.5" fill="#ffffff" stroke="#047857" stroke-width="2"/><circle cx="636.3" cy="174.8" r="3.5" fill="#047857" stroke="none" stroke-width="1.5"/><circle cx="636.3" cy="198.2" r="3.5" fill="#ffffff" stroke="#047857" stroke-width="2"/><text x="676.0" y="22.0" font-size="14" font-weight="700" fill="#7c3aed">SG5：H(ω)（実数）</text><line x1="676.0" y1="57.3" x2="956.0" y2="57.3" stroke="#e5e7eb" stroke-width="1"/><line x1="676.0" y1="130.7" x2="956.0" y2="130.7" stroke="#e5e7eb" stroke-width="1"/><line x1="676.0" y1="204.0" x2="956.0" y2="204.0" stroke="#9ca3af" stroke-width="1"/><line x1="845.3" y1="50.0" x2="845.3" y2="270.0" stroke="#9ca3af" stroke-width="1" stroke-dasharray="3 3"/><line x1="952.3" y1="50.0" x2="952.3" y2="270.0" stroke="#9ca3af" stroke-width="1" stroke-dasharray="3 3"/><polyline points="676.0,57.3 677.4,57.3 678.8,57.3 680.2,57.3 681.6,57.3 683.0,57.3 684.4,57.3 685.8,57.3 687.2,57.3 688.6,57.3 690.0,57.3 691.4,57.3 692.8,57.3 694.2,57.4 695.6,57.4 697.0,57.4 698.4,57.4 699.8,57.4 701.2,57.4 702.6,57.4 704.0,57.5 705.4,57.5 706.8,57.5 708.2,57.5 709.6,57.6 711.0,57.6 712.4,57.7 713.8,57.7 715.2,57.8 716.6,57.9 718.0,57.9 719.4,58.0 720.8,58.1 722.2,58.2 723.6,58.3 725.0,58.4 726.4,58.6 727.8,58.7 729.2,58.8 730.6,59.0 732.0,59.2 733.4,59.4 734.8,59.5 736.2,59.8 737.6,60.0 739.0,60.2 740.4,60.5 741.8,60.7 743.2,61.0 744.6,61.3 746.0,61.6 747.4,62.0 748.8,62.3 750.2,62.7 751.6,63.1 753.0,63.5 754.4,63.9 755.8,64.4 757.2,64.9 758.6,65.4 760.0,65.9 761.4,66.4 762.8,67.0 764.2,67.6 765.6,68.2 767.0,68.8 768.4,69.5 769.8,70.1 771.2,70.8 772.6,71.6 774.0,72.3 775.4,73.1 776.8,73.9 778.2,74.7 779.6,75.6 781.0,76.5 782.4,77.4 783.8,78.4 785.2,79.3 786.6,80.3 788.0,81.3 789.4,82.4 790.8,83.5 792.2,84.6 793.6,85.7 795.0,86.9 796.4,88.1 797.8,89.3 799.2,90.5 800.6,91.8 802.0,93.1 803.4,94.4 804.8,95.8 806.2,97.2 807.6,98.6 809.0,100.0 810.4,101.5 811.8,103.0 813.2,104.5 814.6,106.1 816.0,107.6 817.4,109.2 818.8,110.8 820.2,112.5 821.6,114.1 823.0,115.8 824.4,117.5 825.8,119.3 827.2,121.0 828.6,122.8 830.0,124.6 831.4,126.4 832.8,128.2 834.2,130.1 835.6,132.0 837.0,133.8 838.4,135.7 839.8,137.7 841.2,139.6 842.6,141.5 844.0,143.5 845.4,145.5 846.8,147.5 848.2,149.5 849.6,151.5 851.0,153.5 852.4,155.5 853.8,157.5 855.2,159.6 856.6,161.6 858.0,163.6 859.4,165.7 860.8,167.7 862.2,169.8 863.6,171.8 865.0,173.9 866.4,175.9 867.8,178.0 869.2,180.0 870.6,182.1 872.0,184.1 873.4,186.1 874.8,188.2 876.2,190.2 877.6,192.2 879.0,194.1 880.4,196.1 881.8,198.1 883.2,200.0 884.6,202.0 886.0,203.9 887.4,205.8 888.8,207.7 890.2,209.5 891.6,211.4 893.0,213.2 894.4,215.0 895.8,216.7 897.2,218.5 898.6,220.2 900.0,221.9 901.4,223.6 902.8,225.2 904.2,226.8 905.6,228.4 907.0,229.9 908.4,231.4 909.8,232.9 911.2,234.4 912.6,235.8 914.0,237.2 915.4,238.5 916.8,239.8 918.2,241.1 919.6,242.3 921.0,243.5 922.4,244.6 923.8,245.7 925.2,246.8 926.6,247.8 928.0,248.8 929.4,249.7 930.8,250.6 932.2,251.4 933.6,252.2 935.0,253.0 936.4,253.7 937.8,254.3 939.2,254.9 940.6,255.5 942.0,256.0 943.4,256.5 944.8,256.9 946.2,257.3 947.6,257.6 949.0,257.9 950.4,258.1 951.8,258.3 953.2,258.4 954.6,258.5 956.0,258.5" fill="none" stroke="#7c3aed" stroke-width="2.5" stroke-linejoin="round"/><polyline points="676.0,57.3 677.4,57.3 678.8,57.3 680.2,57.3 681.6,57.3 683.0,57.3 684.4,57.3 685.8,57.3 687.2,57.3 688.6,57.3 690.0,57.3 691.4,57.4 692.8,57.4 694.2,57.4 695.6,57.4 697.0,57.4 698.4,57.4 699.8,57.5 701.2,57.5 702.6,57.5 704.0,57.6 705.4,57.6 706.8,57.7 708.2,57.8 709.6,57.8 711.0,57.9 712.4,58.0 713.8,58.1 715.2,58.2 716.6,58.4 718.0,58.5 719.4,58.7 720.8,58.9 722.2,59.1 723.6,59.3 725.0,59.5 726.4,59.8 727.8,60.0 729.2,60.3 730.6,60.6 732.0,61.0 733.4,61.3 734.8,61.7 736.2,62.1 737.6,62.6 739.0,63.0 740.4,63.5 741.8,64.1 743.2,64.6 744.6,65.2 746.0,65.8 747.4,66.5 748.8,67.2 750.2,67.9 751.6,68.6 753.0,69.4 754.4,70.3 755.8,71.1 757.2,72.0 758.6,73.0 760.0,73.9 761.4,74.9 762.8,76.0 764.2,77.1 765.6,78.2 767.0,79.4 768.4,80.6 769.8,81.8 771.2,83.1 772.6,84.4 774.0,85.8 775.4,87.2 776.8,88.6 778.2,90.1 779.6,91.6 781.0,93.2 782.4,94.7 783.8,96.4 785.2,98.0 786.6,99.7 788.0,101.4 789.4,103.2 790.8,105.0 792.2,106.8 793.6,108.6 795.0,110.5 796.4,112.4 797.8,114.3 799.2,116.2 800.6,118.2 802.0,120.2 803.4,122.2 804.8,124.2 806.2,126.2 807.6,128.3 809.0,130.3 810.4,132.4 811.8,134.4 813.2,136.5 814.6,138.6 816.0,140.7 817.4,142.7 818.8,144.8 820.2,146.9 821.6,148.9 823.0,151.0 824.4,153.0 825.8,155.0 827.2,157.0 828.6,159.0 830.0,161.0 831.4,162.9 832.8,164.9 834.2,166.7 835.6,168.6 837.0,170.4 838.4,172.2 839.8,174.0 841.2,175.7 842.6,177.4 844.0,179.0 845.4,180.6 846.8,182.2 848.2,183.7 849.6,185.2 851.0,186.6 852.4,188.0 853.8,189.3 855.2,190.5 856.6,191.7 858.0,192.9 859.4,194.0 860.8,195.0 862.2,196.0 863.6,197.0 865.0,197.8 866.4,198.6 867.8,199.4 869.2,200.1 870.6,200.7 872.0,201.3 873.4,201.8 874.8,202.3 876.2,202.7 877.6,203.0 879.0,203.3 880.4,203.6 881.8,203.8 883.2,203.9 884.6,204.0 886.0,204.0 887.4,204.0 888.8,203.9 890.2,203.8 891.6,203.6 893.0,203.4 894.4,203.2 895.8,202.9 897.2,202.6 898.6,202.2 900.0,201.8 901.4,201.4 902.8,200.9 904.2,200.5 905.6,199.9 907.0,199.4 908.4,198.9 909.8,198.3 911.2,197.7 912.6,197.1 914.0,196.5 915.4,195.9 916.8,195.3 918.2,194.6 919.6,194.0 921.0,193.4 922.4,192.8 923.8,192.1 925.2,191.5 926.6,190.9 928.0,190.3 929.4,189.8 930.8,189.2 932.2,188.7 933.6,188.2 935.0,187.7 936.4,187.2 937.8,186.7 939.2,186.3 940.6,185.9 942.0,185.6 943.4,185.2 944.8,184.9 946.2,184.7 947.6,184.4 949.0,184.2 950.4,184.1 951.8,183.9 953.2,183.8 954.6,183.8 956.0,183.8" fill="none" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="6 4" stroke-linejoin="round"/><circle cx="845.3" cy="145.4" r="3.5" fill="#7c3aed" stroke="none" stroke-width="1.5"/><circle cx="845.3" cy="180.6" r="3.5" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/><circle cx="952.3" cy="258.3" r="3.5" fill="#7c3aed" stroke="none" stroke-width="1.5"/><circle cx="952.3" cy="183.9" r="3.5" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/><text x="38.0" y="62.3" text-anchor="end" font-size="13" fill="#4b5563">1</text><text x="38.0" y="135.7" text-anchor="end" font-size="13" fill="#4b5563">0.5</text><text x="38.0" y="209.0" text-anchor="end" font-size="13" fill="#4b5563">0</text><text x="44.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">0</text><text x="184.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">π/2</text><text x="324.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">π</text><rect x="198.0" y="31.0" width="30.6" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="213.3" y="44.0" text-anchor="middle" font-size="13" fill="#4b5563">1.9</text><rect x="291.7" y="31.0" width="30.6" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="318.3" y="44.0" text-anchor="end" font-size="13" fill="#4b5563">3.1</text><rect x="188.6" y="154.1" width="49.1" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="192.6" y="167.1" font-size="13" fill="#1d4ed8">1 パス</text><rect x="75.2" y="153.3" width="49.1" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="79.2" y="166.3" font-size="13" fill="#1d4ed8">2 パス</text><text x="354.0" y="62.3" text-anchor="end" font-size="13" fill="#4b5563">1</text><text x="354.0" y="135.7" text-anchor="end" font-size="13" fill="#4b5563">0.5</text><text x="354.0" y="209.0" text-anchor="end" font-size="13" fill="#4b5563">0</text><text x="360.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">0</text><text x="500.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">π/2</text><text x="640.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">π</text><rect x="514.0" y="31.0" width="30.6" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="529.3" y="44.0" text-anchor="middle" font-size="13" fill="#4b5563">1.9</text><rect x="607.7" y="31.0" width="30.6" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="634.3" y="44.0" text-anchor="end" font-size="13" fill="#4b5563">3.1</text><rect x="428.8" y="106.6" width="49.1" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="432.8" y="119.6" font-size="13" fill="#047857">1 パス</text><rect x="377.8" y="77.7" width="49.1" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="381.8" y="90.7" font-size="13" fill="#047857">2 パス</text><rect x="481.6" y="245.0" width="45.7" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="523.3" y="258.0" text-anchor="end" font-size="13" fill="#047857">−0.25</text><text x="670.0" y="62.3" text-anchor="end" font-size="13" fill="#4b5563">1</text><text x="670.0" y="135.7" text-anchor="end" font-size="13" fill="#4b5563">0.5</text><text x="670.0" y="209.0" text-anchor="end" font-size="13" fill="#4b5563">0</text><text x="676.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">0</text><text x="816.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">π/2</text><text x="956.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">π</text><rect x="830.0" y="31.0" width="30.6" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="845.3" y="44.0" text-anchor="middle" font-size="13" fill="#4b5563">1.9</text><rect x="923.7" y="31.0" width="30.6" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="950.3" y="44.0" text-anchor="end" font-size="13" fill="#4b5563">3.1</text><rect x="789.4" y="59.9" width="49.1" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="793.4" y="72.9" font-size="13" fill="#7c3aed">1 パス</text><rect x="725.0" y="68.5" width="49.1" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="729.0" y="81.5" font-size="13" fill="#7c3aed">2 パス</text><rect x="824.6" y="249.3" width="123.7" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="944.3" y="262.3" text-anchor="end" font-size="13" fill="#7c3aed">−0.37（符号反転）</text><text x="480.0" y="324.0" text-anchor="middle" font-size="13" fill="#4b5563">横軸：角周波数 ω（rad/標本）。点線はリップル成分の 1.9 と 3.1</text></svg></div>
+<figcaption>周波数応答。リップル成分の周波数で、1 パスと 2 パスの通り方を比べます。</figcaption>
+</figure>
+<p>基準波形のリップルは角周波数 1.9 と 3.1 rad/標本の正弦波です。その周波数での応答値を下に示します。正弦波を実装に通して測った振幅比とも 4 桁で一致しています。</p>
+<div class="scroll"><table>
+<thead><tr><th>周波数</th><th>EMA |H|</th><th>EMA 2 パス</th><th>SMA5 H</th><th>SMA5 2 パス</th><th>SG5 H</th><th>SG5 2 パス</th></tr></thead>
+<tbody>
+<tr><td>ω = 1.9</td><td class="num">0.175</td><td class="num">0.031</td><td class="num">−0.246</td><td class="num">0.060</td><td class="num">0.400</td><td class="num">0.160</td></tr>
+<tr><td>ω = 3.1</td><td class="num">0.143</td><td class="num">0.020</td><td class="num">0.199</td><td class="num">0.040</td><td class="num">−0.370</td><td class="num">0.137</td></tr>
+</tbody></table></div>
+<p>SG5 は 1 パスではリップルを最も多く残しますが（3.1 rad で符号反転のまま 0.370）、2 パスにすると 0.137 まで下がります。SMA5 は 1.9 rad で負の値（符号反転）になります。</p>
+</section>
+
+<section id="edges">
+<h2>端部外挿・スパイク前処理と、落とし穴が起きる仕組み</h2>
+
+<h3>3 種の端部外挿</h3>
+<p><code>sampleAt</code> は配列の外側の値を次のように決めます。SMA・SG5 の窓が端からはみ出したときと、3 点中央値の両隣で使われます。</p>
+<div class="scroll"><table>
+<thead><tr><th><code>edgeMode</code></th><th>左端の外</th><th>右端の外</th><th>EMA の初期状態</th></tr></thead>
+<tbody>
+<tr><td><code>reflect</code></td><td><math><mrow><msub><mi>x</mi><mrow><mo>−</mo><mi>k</mi></mrow></msub><mo>=</mo><msub><mi>x</mi><mi>k</mi></msub></mrow></math></td><td><math><mrow><msub><mi>x</mi><mrow><mi>n</mi><mo>−</mo><mn>1</mn><mo>+</mo><mi>k</mi></mrow></msub><mo>=</mo><msub><mi>x</mi><mrow><mi>n</mi><mo>−</mo><mn>1</mn><mo>−</mo><mi>k</mi></mrow></msub></mrow></math></td><td><math><mrow><msub><mi>y</mi><mrow><mo>−</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>x</mi><mn>0</mn></msub></mrow></math></td></tr>
+<tr><td><code>clamp</code></td><td><math><mrow><msub><mi>x</mi><mrow><mo>−</mo><mi>k</mi></mrow></msub><mo>=</mo><msub><mi>x</mi><mn>0</mn></msub></mrow></math></td><td><math><mrow><msub><mi>x</mi><mrow><mi>n</mi><mo>−</mo><mn>1</mn><mo>+</mo><mi>k</mi></mrow></msub><mo>=</mo><msub><mi>x</mi><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msub></mrow></math></td><td><math><mrow><msub><mi>y</mi><mrow><mo>−</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>x</mi><mn>0</mn></msub></mrow></math></td></tr>
+<tr><td><code>zero</code></td><td><math><mrow><msub><mi>x</mi><mrow><mo>−</mo><mi>k</mi></mrow></msub><mo>=</mo><mn>0</mn></mrow></math></td><td><math><mrow><msub><mi>x</mi><mrow><mi>n</mi><mo>−</mo><mn>1</mn><mo>+</mo><mi>k</mi></mrow></msub><mo>=</mo><mn>0</mn></mrow></math></td><td><math><mrow><msub><mi>y</mi><mrow><mo>−</mo><mn>1</mn></mrow></msub><mo>=</mo><mn>0</mn></mrow></math></td></tr>
+</tbody></table></div>
+<figure>
+<div class="scroll"><svg id="fig-edges" viewBox="0 0 960 400" role="img" aria-label="左端の外側（i=−2, −1）を 3 方式がどう埋めるかと、i=0 の出力" class="fig-svg" style="min-width:600px"><text x="295.0" y="22.0" text-anchor="middle" font-size="15" font-weight="700" fill="#1f2937">左端付近の入力（i=−2〜4）</text><text x="500.0" y="22.0" font-size="15" font-weight="700" fill="#1f2937">その結果の i=0 の出力（1 パス、前処理なし）</text><text x="12.0" y="94.0" font-size="15" font-weight="700" fill="#c2410c">reflect</text><text x="12.0" y="116.0" font-size="14" fill="#4b5563">折り返し</text><line x1="224.3" y1="58.0" x2="224.3" y2="140.0" stroke="#374151" stroke-width="1.5" stroke-dasharray="4 3"/><line x1="130.0" y1="127.4" x2="460.0" y2="127.4" stroke="#e5e7eb" stroke-width="1"/><circle cx="247.9" cy="79.5" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="295.0" cy="81.4" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="342.1" cy="83.7" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="389.3" cy="83.7" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="436.4" cy="73.1" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="153.6" cy="83.7" r="5.5" fill="#ffffff" stroke="#c2410c" stroke-width="2.2"/><circle cx="200.7" cy="81.4" r="5.5" fill="#ffffff" stroke="#c2410c" stroke-width="2.2"/><text x="12.0" y="198.0" font-size="15" font-weight="700" fill="#c2410c">clamp</text><text x="12.0" y="220.0" font-size="14" fill="#4b5563">端値固定</text><line x1="224.3" y1="162.0" x2="224.3" y2="244.0" stroke="#374151" stroke-width="1.5" stroke-dasharray="4 3"/><line x1="130.0" y1="231.4" x2="460.0" y2="231.4" stroke="#e5e7eb" stroke-width="1"/><circle cx="247.9" cy="183.5" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="295.0" cy="185.4" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="342.1" cy="187.7" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="389.3" cy="187.7" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="436.4" cy="177.1" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="153.6" cy="183.5" r="5.5" fill="#ffffff" stroke="#c2410c" stroke-width="2.2"/><circle cx="200.7" cy="183.5" r="5.5" fill="#ffffff" stroke="#c2410c" stroke-width="2.2"/><text x="12.0" y="302.0" font-size="15" font-weight="700" fill="#c2410c">zero</text><text x="12.0" y="324.0" font-size="14" fill="#4b5563">ゼロ埋め</text><line x1="224.3" y1="266.0" x2="224.3" y2="348.0" stroke="#374151" stroke-width="1.5" stroke-dasharray="4 3"/><line x1="130.0" y1="335.4" x2="460.0" y2="335.4" stroke="#e5e7eb" stroke-width="1"/><circle cx="247.9" cy="287.5" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="295.0" cy="289.4" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="342.1" cy="291.7" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="389.3" cy="291.7" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="436.4" cy="281.1" r="5" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="153.6" cy="335.4" r="5.5" fill="#ffffff" stroke="#c2410c" stroke-width="2.2"/><circle cx="200.7" cy="335.4" r="5.5" fill="#ffffff" stroke="#c2410c" stroke-width="2.2"/><text x="153.6" y="71.7" text-anchor="middle" font-size="13" fill="#c2410c">=x₂</text><text x="200.7" y="69.4" text-anchor="middle" font-size="13" fill="#c2410c">=x₁</text><text x="342.1" y="109.7" text-anchor="middle" font-size="13" fill="#4b5563">x₀〜x₄（実データ）</text><text x="230.3" y="54.0" font-size="13" fill="#374151">配列の端</text><text x="500.0" y="86.0" font-size="14" font-weight="700" fill="#1d4ed8">EMA</text><text x="546.0" y="86.0" font-size="14" fill="#1f2937">2.19</text><text x="620.0" y="86.0" font-size="14" font-weight="700" fill="#047857">SMA5</text><text x="672.0" y="86.0" font-size="14" fill="#1f2937">2.08</text><text x="746.0" y="86.0" font-size="14" font-weight="700" fill="#7c3aed">SG5</text><text x="788.0" y="86.0" font-size="14" fill="#1f2937">2.17</text><text x="500.0" y="114.0" font-size="13" fill="#4b5563">EMA 初期値 y₋₁ = x₀ → y₀ = x₀</text><text x="153.6" y="171.5" text-anchor="middle" font-size="13" fill="#c2410c">=x₀</text><text x="200.7" y="171.5" text-anchor="middle" font-size="13" fill="#c2410c">=x₀</text><text x="500.0" y="190.0" font-size="14" font-weight="700" fill="#1d4ed8">EMA</text><text x="546.0" y="190.0" font-size="14" fill="#1f2937">2.19</text><text x="620.0" y="190.0" font-size="14" font-weight="700" fill="#047857">SMA5</text><text x="672.0" y="190.0" font-size="14" fill="#1f2937">2.14</text><text x="746.0" y="190.0" font-size="14" font-weight="700" fill="#7c3aed">SG5</text><text x="788.0" y="190.0" font-size="14" fill="#1f2937">2.18</text><text x="500.0" y="218.0" font-size="13" fill="#4b5563">EMA 初期値 y₋₁ = x₀ → y₀ = x₀</text><text x="153.6" y="323.4" text-anchor="middle" font-size="13" fill="#c2410c">=0</text><text x="200.7" y="323.4" text-anchor="middle" font-size="13" fill="#c2410c">=0</text><text x="500.0" y="294.0" font-size="14" font-weight="700" fill="#1d4ed8">EMA</text><text x="546.0" y="294.0" font-size="14" fill="#b91c1c">0.55</text><text x="620.0" y="294.0" font-size="14" font-weight="700" fill="#047857">SMA5</text><text x="672.0" y="294.0" font-size="14" fill="#b91c1c">1.26</text><text x="746.0" y="294.0" font-size="14" font-weight="700" fill="#7c3aed">SG5</text><text x="788.0" y="294.0" font-size="14" fill="#b91c1c">1.62</text><text x="500.0" y="322.0" font-size="13" fill="#4b5563">EMA 初期値 y₋₁ = 0 → y₀ = α·x₀</text><text x="500.0" y="372.0" font-size="13" fill="#4b5563">基準 clean の i=0 は 2.00。赤字は 0.3 以上ずれた値</text></svg></div>
+<figcaption>左端の外側の埋め方と、その結果としての i=0 の出力。</figcaption>
+</figure>
+<p>基準波形の左端はベースライン約 2.0 にあるので、外側を 0 とみなす <code>zero</code> は 3 手法すべてで左端を下げます。SMA W=5 では i=0 の窓 5 点のうち 2 点が 0 になり、出力は約 3/5 の 1.259 です。SG5 では i=0 で使われる重みの和が (17+12−3)/35 = 26/35 で 1.616 に落ちる一方、i=1 では欠けるのが負の重み −3/35 だけなので和が 38/35 になり、2.289 と逆に持ち上がります（<code>reflect</code> では 2.108）。</p>
+
+<h3>EMA × ゼロ埋めで左端が落ちる仕組み</h3>
+<p>EMA に <code>zero</code> を選ぶと、初期状態が 0 になるので最初の出力は <math><mrow><msub><mi>y</mi><mn>0</mn></msub><mo>=</mo><mi>α</mi><msub><mi>x</mi><mn>0</mn></msub></mrow></math> = 0.25 × 2.193 = 0.548 です。<code>reflect</code>・<code>clamp</code> のときの出力を <math><msub><mover><mi>y</mi><mo>^</mo></mover><mi>i</mi></msub></math> とすると、両者は同じ漸化式に従い初期状態だけが <math><msub><mi>x</mi><mn>0</mn></msub></math> 違うので、差は毎標本 <math><mrow><mn>1</mn><mo>−</mo><mi>α</mi></mrow></math> 倍ずつ縮みます。</p>
+<math display="block"><mrow><msub><mi>y</mi><mi>i</mi></msub><mo>−</mo><msub><mover><mi>y</mi><mo>^</mo></mover><mi>i</mi></msub><mo>=</mo><mo>−</mo><msup><mrow><mo>(</mo><mn>1</mn><mo>−</mo><mi>α</mi><mo>)</mo></mrow><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msup><msub><mi>x</mi><mn>0</mn></msub></mrow></math>
+<p>実測の差は i=0, 1, 2 で −1.645, −1.233, −0.925 で、式の値（i=0 で −1.645）と一致します。α が小さいほど回復が遅く、落ち込みも深くなります。</p>
+<figure>
+<div class="scroll"><svg id="fig-emastart" viewBox="0 0 960 320" role="img" aria-label="EMA の左端：edgeMode が初期状態を変えると立ち上がりが変わる" class="fig-svg" style="min-width:600px"><line x1="60.0" y1="270.0" x2="930.0" y2="270.0" stroke="#9ca3af" stroke-width="1"/><line x1="60.0" y1="199.4" x2="930.0" y2="199.4" stroke="#e5e7eb" stroke-width="1"/><line x1="60.0" y1="128.8" x2="930.0" y2="128.8" stroke="#e5e7eb" stroke-width="1"/><line x1="60.0" y1="58.2" x2="930.0" y2="58.2" stroke="#e5e7eb" stroke-width="1"/><polyline points="60.0,128.8 96.3,125.6 132.5,122.4 168.8,119.4 205.0,116.5 241.3,113.8 277.5,111.3 313.8,109.2 350.0,107.4 386.3,105.8 422.5,104.6 458.8,103.6 495.0,102.8 531.3,101.8 567.5,100.5 603.8,98.3 640.0,94.7 676.3,89.1 712.5,80.8 748.8,69.1 785.0,53.7 821.3,34.6 857.5,12.5 893.8,-11.4 930.0,-35.2" fill="none" stroke="#374151" stroke-width="1.6" stroke-dasharray="6 4" stroke-linejoin="round"/><polyline points="60.0,115.2 96.3,116.7 132.5,119.8 168.8,122.1 205.0,115.2 241.3,118.2 277.5,117.7 313.8,113.4 350.0,110.2 386.3,114.1 422.5,108.6 458.8,105.9 495.0,107.8 531.3,107.3 567.5,4.1 603.8,30.5 640.0,48.3 676.3,55.2 712.5,61.5 748.8,67.2 785.0,61.2 821.3,52.5 857.5,46.4 893.8,31.3 930.0,11.5" fill="none" stroke="#1d4ed8" stroke-width="2.6" stroke-linejoin="round"/><polyline points="60.0,231.3 96.3,203.8 132.5,185.1 168.8,171.0 205.0,152.0 241.3,145.7 277.5,138.4 313.8,128.9 350.0,121.8 386.3,122.8 422.5,115.1 458.8,110.8 495.0,111.5 531.3,110.0 567.5,6.2 603.8,32.1 640.0,49.5 676.3,56.1 712.5,62.1 748.8,67.7 785.0,61.6 821.3,52.8 857.5,46.6 893.8,31.5 930.0,11.6" fill="none" stroke="#1d4ed8" stroke-width="2.6" stroke-dasharray="8 4" stroke-linejoin="round"/><polyline points="60.0,181.5 96.3,164.9 132.5,152.0 168.8,141.0 205.0,130.9 241.3,123.9 277.5,116.6 313.8,109.4 350.0,102.9 386.3,96.6 422.5,87.8 458.8,78.7 495.0,68.1 531.3,53.6 567.5,34.8 603.8,44.3 640.0,48.4 676.3,48.0 712.5,45.3 748.8,39.7 785.0,30.4 821.3,20.0 857.5,9.0 893.8,-3.5 930.0,-15.2" fill="none" stroke="#1d4ed8" stroke-width="2" stroke-dasharray="2 3" stroke-linejoin="round"/><line x1="60.0" y1="115.2" x2="60.0" y2="231.3" stroke="#b91c1c" stroke-width="1.2"/><line x1="96.3" y1="116.7" x2="96.3" y2="203.8" stroke="#b91c1c" stroke-width="1.2"/><line x1="132.5" y1="119.8" x2="132.5" y2="185.1" stroke="#b91c1c" stroke-width="1.2"/><line x1="168.8" y1="122.1" x2="168.8" y2="171.0" stroke="#b91c1c" stroke-width="1.2"/><line x1="205.0" y1="115.2" x2="205.0" y2="152.0" stroke="#b91c1c" stroke-width="1.2"/><line x1="241.3" y1="118.2" x2="241.3" y2="145.7" stroke="#b91c1c" stroke-width="1.2"/><circle cx="60.0" cy="231.3" r="4.5" fill="#1d4ed8" stroke="none" stroke-width="1.5"/><text x="52.0" y="275.0" text-anchor="end" font-size="13" fill="#4b5563">0</text><text x="52.0" y="204.4" text-anchor="end" font-size="13" fill="#4b5563">1</text><text x="52.0" y="133.8" text-anchor="end" font-size="13" fill="#4b5563">2</text><text x="52.0" y="63.2" text-anchor="end" font-size="13" fill="#4b5563">3</text><text x="60.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">i=0</text><text x="205.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">i=4</text><text x="350.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">i=8</text><text x="495.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">i=12</text><text x="640.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">i=16</text><text x="785.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">i=20</text><text x="930.0" y="290.0" text-anchor="middle" font-size="13" fill="#4b5563">i=24</text><rect x="66.0" y="222.3" width="184.4" height="20.0" fill="#ffffff" fill-opacity="0.95"/><text x="70.0" y="236.3" font-size="14" fill="#1d4ed8">zero：y₀ = α·x₀ = 0.55</text><rect x="284.4" y="73.7" width="264.8" height="20.0" fill="#ffffff" fill-opacity="0.95"/><text x="288.4" y="87.7" font-size="14" fill="#1d4ed8">reflect / clamp：y₀ = x₀ から開始</text><rect x="114.0" y="174.1" width="118.2" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="118.0" y="187.1" font-size="13" fill="#b91c1c">差は毎標本 ×0.75</text><rect x="382.3" y="136.8" width="283.0" height="20.0" fill="#ffffff" fill-opacity="0.95"/><text x="386.3" y="150.8" font-size="14" fill="#1d4ed8">zero（破線）：約 10 標本かけて追いつく</text><rect x="106.8" y="138.5" width="245.6" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="110.8" y="151.5" font-size="13" fill="#1d4ed8">zero + 零位相（点線）：i=0 は 1.25</text><rect x="672.3" y="46.1" width="157.2" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="676.3" y="59.1" font-size="13" fill="#374151">基準 clean（破線・灰）</text></svg></div>
+<figcaption>EMA（α=0.25）の左端：初期状態の違いだけで立ち上がりが変わる。</figcaption>
+</figure>
+<p>零位相をオンにすると、逆方向パスも <code>zero</code> の初期状態 0 から始まります。逆方向パスの出発点は元の右端なので、今度は右端も落ちます（基準波形との差 −1.739）。左端は後ろから来る 2 パス目の値と混ざるため、差は −1.452 から −0.747 へ浅くなります。</p>
+<div class="scroll"><table>
+<thead><tr><th rowspan="2">手法</th><th colspan="2">reflect</th><th colspan="2">clamp</th><th colspan="2">zero</th><th colspan="2">zero ＋ 零位相</th></tr>
+<tr><th>左端の差</th><th>右端の差</th><th>左端の差</th><th>右端の差</th><th>左端の差</th><th>右端の差</th><th>左端の差</th><th>右端の差</th></tr></thead>
+<tbody>
+<tr><td>EMA α=0.25</td><td class="num">+0.19</td><td class="num">+0.02</td><td class="num">+0.19</td><td class="num">+0.02</td><td class="num bad">−1.45</td><td class="num">+0.02</td><td class="num bad">−0.75</td><td class="num bad">−1.74</td></tr>
+<tr><td>SMA W=5</td><td class="num">+0.08</td><td class="num">−0.01</td><td class="num">+0.14</td><td class="num">+0.13</td><td class="num bad">−0.74</td><td class="num bad">−0.91</td><td class="num bad">−0.99</td><td class="num bad">−1.19</td></tr>
+<tr><td>SG5</td><td class="num">+0.17</td><td class="num">−0.11</td><td class="num">+0.18</td><td class="num">+0.08</td><td class="num bad">−0.38</td><td class="num bad">−0.59</td><td class="num bad">−0.60</td><td class="num bad">−0.82</td></tr>
+</tbody></table></div>
+<p>表の値は <code>edgeDropStart</code> と <code>edgeDropEnd</code>（出力の端 − clean の端）で、前処理なしの結果です。絶対値 0.3 を超えるものを赤字にしています。</p>
+
+<h3>3 種のスパイク前処理</h3>
+<p><code>applySpikeFilter</code> は平滑化の前に 1 回だけ働きます。</p>
+<ul>
+<li><code>none</code>：何もしません。スパイクはそのまま平滑化の入力になります。</li>
+<li><code>median3</code>：各点を <math><mrow><mi>med</mi><mo>(</mo><msub><mi>x</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>,</mo><msub><mi>x</mi><mi>i</mi></msub><mo>,</mo><msub><mi>x</mi><mrow><mi>i</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>)</mo></mrow></math> に置き換えます。i=14 は (2.330, 8.152, 2.269) の中央値 2.330 になり、1 点スパイクは完全に消えます。ただし値が変わるのはスパイクだけではなく、細かいリップルも中央値化されて 64 点中 39 点が変わります（<code>clamp</code> では端の 2 点が変わらず 37 点）。また 2 点連続のスパイクは中央値も高い値になるため消えません。</li>
+<li><code>clamp3sigma</code>：全体の平均 <math><mi>μ</mi></math> と標準偏差 <math><mi>σ</mi></math>（<math><mi>n</mi></math> で割る母標準偏差）を求め、区間 <math><mrow><mo>[</mo><mi>μ</mi><mo>−</mo><mn>3</mn><mi>σ</mi><mo>,</mo><mi>μ</mi><mo>+</mo><mn>3</mn><mi>σ</mi><mo>]</mo></mrow></math> の外の値を境界値に置き換えます。値を消すのではなく境界に張り付けるだけなので、スパイクは閾値の高さで残ります。</li>
+</ul>
+
+<h3>3σ クリップのマスク効果</h3>
+<figure>
+<div class="scroll"><svg id="fig-sigma" viewBox="0 0 960 380" role="img" aria-label="3σ クリップの閾値：スパイク込みの σ と、スパイクを除いた σ" class="fig-svg" style="min-width:600px"><line x1="56.0" y1="313.3" x2="930.0" y2="313.3" stroke="#e5e7eb" stroke-width="1"/><line x1="56.0" y1="260.0" x2="930.0" y2="260.0" stroke="#e5e7eb" stroke-width="1"/><line x1="56.0" y1="206.7" x2="930.0" y2="206.7" stroke="#e5e7eb" stroke-width="1"/><line x1="56.0" y1="153.3" x2="930.0" y2="153.3" stroke="#e5e7eb" stroke-width="1"/><line x1="56.0" y1="100.0" x2="930.0" y2="100.0" stroke="#e5e7eb" stroke-width="1"/><line x1="56.0" y1="46.7" x2="930.0" y2="46.7" stroke="#e5e7eb" stroke-width="1"/><line x1="56.0" y1="82.6" x2="930.0" y2="82.6" stroke="#c2410c" stroke-width="2"/><line x1="56.0" y1="292.8" x2="930.0" y2="292.8" stroke="#c2410c" stroke-width="2"/><line x1="56.0" y1="113.0" x2="930.0" y2="113.0" stroke="#374151" stroke-width="1.5" stroke-dasharray="6 4"/><line x1="56.0" y1="262.7" x2="930.0" y2="262.7" stroke="#374151" stroke-width="1.5" stroke-dasharray="6 4"/><polyline points="56.0,201.5 69.9,203.8 83.7,206.7 97.6,206.7 111.5,193.8 125.4,206.0 139.2,202.0 153.1,196.0 167.0,196.0 180.9,205.5 194.7,192.8 208.6,194.9 222.5,201.0 236.3,197.9 250.2,42.6 264.1,199.5 278.0,196.4 291.8,186.7 305.7,188.3 319.6,189.9 333.5,174.3 347.3,168.0 361.2,168.6 375.1,152.7 389.0,139.9 402.8,140.1 416.7,133.7 430.6,119.9 444.4,128.2 458.3,132.6 472.2,131.5 486.1,139.0 499.9,160.3 513.8,160.2 527.7,171.2 541.6,186.5 555.4,196.3 569.3,190.9 583.2,208.5 597.0,209.7 610.9,207.7 624.8,207.0 638.7,220.3 652.5,206.1 666.4,209.6 680.3,212.0 694.2,325.1 708.0,198.7 721.9,212.8 735.8,206.0 749.7,202.4 763.5,199.0 777.4,211.3 791.3,194.2 805.1,200.1 819.0,201.1 832.9,202.4 846.8,188.7 860.6,204.9 874.5,197.0 888.4,195.4 902.3,194.1 916.1,206.8 930.0,190.5" fill="none" stroke="#6b7280" stroke-width="1.2" stroke-linejoin="round"/><circle cx="56.0" cy="201.5" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="69.9" cy="203.8" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="83.7" cy="206.7" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="97.6" cy="206.7" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="111.5" cy="193.8" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="125.4" cy="206.0" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="139.2" cy="202.0" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="153.1" cy="196.0" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="167.0" cy="196.0" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="180.9" cy="205.5" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="194.7" cy="192.8" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="208.6" cy="194.9" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="222.5" cy="201.0" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="236.3" cy="197.9" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="250.2" cy="42.6" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="264.1" cy="199.5" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="278.0" cy="196.4" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="291.8" cy="186.7" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="305.7" cy="188.3" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="319.6" cy="189.9" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="333.5" cy="174.3" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="347.3" cy="168.0" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="361.2" cy="168.6" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="375.1" cy="152.7" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="389.0" cy="139.9" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="402.8" cy="140.1" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="416.7" cy="133.7" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="430.6" cy="119.9" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="444.4" cy="128.2" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="458.3" cy="132.6" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="472.2" cy="131.5" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="486.1" cy="139.0" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="499.9" cy="160.3" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="513.8" cy="160.2" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="527.7" cy="171.2" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="541.6" cy="186.5" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="555.4" cy="196.3" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="569.3" cy="190.9" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="583.2" cy="208.5" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="597.0" cy="209.7" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="610.9" cy="207.7" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="624.8" cy="207.0" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="638.7" cy="220.3" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="652.5" cy="206.1" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="666.4" cy="209.6" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="680.3" cy="212.0" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="694.2" cy="325.1" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="708.0" cy="198.7" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="721.9" cy="212.8" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="735.8" cy="206.0" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="749.7" cy="202.4" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="763.5" cy="199.0" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="777.4" cy="211.3" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="791.3" cy="194.2" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="805.1" cy="200.1" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="819.0" cy="201.1" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="832.9" cy="202.4" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="846.8" cy="188.7" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="860.6" cy="204.9" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="874.5" cy="197.0" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="888.4" cy="195.4" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="902.3" cy="194.1" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="916.1" cy="206.8" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><circle cx="930.0" cy="190.5" r="2.6" fill="#6b7280" stroke="none" stroke-width="1.5"/><line x1="250.2" y1="48.6" x2="250.2" y2="76.6" stroke="#c2410c" stroke-width="2"/><circle cx="250.2" cy="82.6" r="5.5" fill="#c2410c" stroke="none" stroke-width="1.5"/><circle cx="694.2" cy="292.8" r="5.5" fill="#c2410c" stroke="none" stroke-width="1.5"/><circle cx="250.2" cy="197.9" r="6" fill="#ffffff" stroke="#c2410c" stroke-width="2.2"/><text x="48.0" y="318.3" text-anchor="end" font-size="13" fill="#4b5563">-2</text><text x="48.0" y="265.0" text-anchor="end" font-size="13" fill="#4b5563">0</text><text x="48.0" y="211.7" text-anchor="end" font-size="13" fill="#4b5563">2</text><text x="48.0" y="158.3" text-anchor="end" font-size="13" fill="#4b5563">4</text><text x="48.0" y="105.0" text-anchor="end" font-size="13" fill="#4b5563">6</text><text x="48.0" y="51.7" text-anchor="end" font-size="13" fill="#4b5563">8</text><text x="56.0" y="360.0" text-anchor="middle" font-size="13" fill="#4b5563">i=0</text><text x="250.2" y="360.0" text-anchor="middle" font-size="13" fill="#4b5563">i=14</text><text x="444.4" y="360.0" text-anchor="middle" font-size="13" fill="#4b5563">i=28</text><text x="694.2" y="360.0" text-anchor="middle" font-size="13" fill="#4b5563">i=46</text><text x="930.0" y="360.0" text-anchor="middle" font-size="13" fill="#4b5563">i=63</text><rect x="258.2" y="33.6" width="73.0" height="20.0" fill="#ffffff" fill-opacity="0.95"/><text x="262.2" y="47.6" font-size="14" fill="#1f2937">raw 8.15</text><rect x="258.2" y="88.6" width="337.6" height="20.0" fill="#ffffff" fill-opacity="0.95"/><text x="262.2" y="102.6" font-size="14" fill="#c2410c">3σ クリップ後 6.65（まだ周囲より約 4.3 高い）</text><rect x="95.4" y="209.9" width="148.8" height="20.0" fill="#ffffff" fill-opacity="0.95"/><text x="240.2" y="223.9" text-anchor="end" font-size="14" fill="#c2410c">3 点中央値なら 2.33</text><rect x="702.2" y="316.1" width="81.1" height="20.0" fill="#ffffff" fill-opacity="0.95"/><text x="706.2" y="330.1" font-size="14" fill="#1f2937">raw −2.44</text><rect x="702.2" y="270.8" width="126.7" height="20.0" fill="#ffffff" fill-opacity="0.95"/><text x="706.2" y="284.8" font-size="14" fill="#c2410c">クリップ後 −1.23</text><rect x="611.5" y="60.6" width="318.5" height="20.0" fill="#ffffff" fill-opacity="0.95"/><text x="926.0" y="74.6" text-anchor="end" font-size="14" fill="#c2410c">上限 μ+3σ = 6.65（スパイク込み σ = 1.31）</text><rect x="593.8" y="121.0" width="336.2" height="20.0" fill="#ffffff" fill-opacity="0.95"/><text x="926.0" y="135.0" text-anchor="end" font-size="14" fill="#374151">スパイク 2 点を除いた σ = 0.94 なら上限 5.51</text><rect x="788.4" y="300.8" width="141.6" height="20.0" fill="#ffffff" fill-opacity="0.95"/><text x="926.0" y="314.8" text-anchor="end" font-size="14" fill="#c2410c">下限 μ−3σ = −1.23</text><rect x="789.3" y="240.7" width="140.7" height="20.0" fill="#ffffff" fill-opacity="0.95"/><text x="926.0" y="254.7" text-anchor="end" font-size="14" fill="#374151">除外時の下限 −0.10</text><rect x="482.1" y="111.9" width="155.9" height="19.0" fill="#ffffff" fill-opacity="0.95"/><text x="486.1" y="124.9" font-size="13" fill="#4b5563">← 山の raw 最大 5.26</text></svg></div>
+<figcaption>3σ クリップの閾値。スパイク自身が σ を膨らませ、閾値を押し上げる。</figcaption>
+</figure>
+<p>σ はスパイクを含む全 64 点から計算されます。分散を、スパイク 2 点の寄与とそれ以外の寄与に分けると次のようになります。</p>
+<math display="block"><mrow><msup><mi>σ</mi><mn>2</mn></msup><mo>=</mo><mfrac><mn>1</mn><mi>n</mi></mfrac><munder><mo>∑</mo><mrow><mi>i</mi><mo>≠</mo><mn>14</mn><mo>,</mo><mn>46</mn></mrow></munder><msup><mrow><mo>(</mo><msub><mi>x</mi><mi>i</mi></msub><mo>−</mo><mi>μ</mi><mo>)</mo></mrow><mn>2</mn></msup><mo>+</mo><mfrac><mrow><msup><mrow><mo>(</mo><msub><mi>x</mi><mn>14</mn></msub><mo>−</mo><mi>μ</mi><mo>)</mo></mrow><mn>2</mn></msup><mo>+</mo><msup><mrow><mo>(</mo><msub><mi>x</mi><mn>46</mn></msub><mo>−</mo><mi>μ</mi><mo>)</mo></mrow><mn>2</mn></msup></mrow><mi>n</mi></mfrac></mrow></math>
+<p>基準波形では <math><mrow><mi>μ</mi><mo>=</mo><mn>2.711</mn></mrow></math> で、右辺は 0.847 + 0.878 = 1.725 です。スパイク 2 点（偏差 5.44 と −5.15）だけで分散がほぼ 2 倍になり、σ = 1.313、上限は 6.651 まで上がります。スパイクを除いて計算すれば σ = 0.935、上限 5.512 です。閾値がスパイク自身によって 1.14 押し上げられるのがマスク効果です。なお基準波形では山そのものも σ を大きくしているため、スパイクを除いた σ を使っても i=14 は 5.512 までしか削れません。</p>
+
+<h3>リンギングとスパイクの広がり方</h3>
+<p>前処理なしで孤立スパイク（高さ <math><mi>A</mi></math>）が平滑化に入ると、出力にはその位置を中心に核の形がそのまま現れます。基線の高さを <math><mi>b</mi></math> とすると、平坦な場所では <math><mrow><msub><mi>y</mi><mrow><msub><mi>i</mi><mn>0</mn></msub><mo>+</mo><mi>k</mi></mrow></msub><mo>−</mo><mi>b</mi><mo>=</mo><mi>A</mi><msub><mi>w</mi><mi>k</mi></msub></mrow></math> です。</p>
+<ul>
+<li><span class="t-sg">SG5</span>：±2 の重みが −3/35 なので、+5.5 のスパイクの 2 つ隣は 5.5 × (−3/35) = −0.47 沈みます。基準波形ではリップルも重なり、clean との差は i=12 で −0.57、i=16 で −0.53 です。負のスパイク（i=46）では逆に i=44 で +0.47、i=48 で +0.37 浮き上がります。2 パスでは沈む位置が ±3 に移り、5.5 × (−72/1225) = −0.32 になります。</li>
+<li><span class="t-sma">SMA</span>：重みがすべて正なのでリンギングは出ませんが、スパイクは 5.5/5 = 1.1 の台形として W 点に広がります。</li>
+<li><span class="t-ema">EMA</span>：スパイクの位置で 0.25 × 5.5 ≈ 1.38 跳ね上がり、その後 0.75 倍ずつ右側にだけ尾を引きます。</li>
+</ul>
+<div class="scroll"><table>
+<thead><tr><th>前処理</th><th>手法</th><th>変更点数</th><th>i=14 の差</th><th>i=12 / i=16 の差</th><th>i=46 の差</th><th><code>peakIndexOut</code></th><th><code>rmseToRef</code></th></tr></thead>
+<tbody>
+<tr><td>なし</td><td>EMA α=0.25</td><td class="num">0</td><td class="num">+1.37</td><td class="num">−0.07 / +0.66</td><td class="num">−1.04</td><td class="num">30</td><td class="num">0.479</td></tr>
+<tr><td>なし</td><td>SMA W=5</td><td class="num">0</td><td class="num">+1.07</td><td class="num">+1.16 / +1.17</td><td class="num">−0.85</td><td class="num">28</td><td class="num">0.398</td></tr>
+<tr><td>なし</td><td>SG5</td><td class="num">0</td><td class="num">+2.74</td><td class="num">−0.57 / −0.53</td><td class="num">−2.01</td><td class="num bad">14（スパイク）</td><td class="num">0.615</td></tr>
+<tr><td>3 点中央値</td><td>EMA α=0.25</td><td class="num">39</td><td class="num">−0.06</td><td class="num">−0.03 / −0.12</td><td class="num">+0.05</td><td class="num">30</td><td class="num">0.391</td></tr>
+<tr><td>3 点中央値</td><td>SMA W=5</td><td class="num">39</td><td class="num">−0.05</td><td class="num">+0.01 / +0.01</td><td class="num">−0.06</td><td class="num">28</td><td class="num">0.071</td></tr>
+<tr><td>3 点中央値</td><td>SG5</td><td class="num">39</td><td class="num">−0.06</td><td class="num">−0.01 / −0.02</td><td class="num">−0.15</td><td class="num">28</td><td class="num">0.077</td></tr>
+<tr><td>3σ クリップ</td><td>EMA α=0.25</td><td class="num">2</td><td class="num">+0.99</td><td class="num">−0.07 / +0.45</td><td class="num">−0.73</td><td class="num">30</td><td class="num">0.430</td></tr>
+<tr><td>3σ クリップ</td><td>SMA W=5</td><td class="num">2</td><td class="num">+0.77</td><td class="num">+0.86 / +0.87</td><td class="num">−0.61</td><td class="num">28</td><td class="num">0.292</td></tr>
+<tr><td>3σ クリップ</td><td>SG5</td><td class="num">2</td><td class="num">+2.01</td><td class="num">−0.44 / −0.40</td><td class="num">−1.42</td><td class="num">27</td><td class="num">0.449</td></tr>
+</tbody></table></div>
+<p>「差」は出力 − clean です（<code>edgeMode=reflect</code>、零位相なし）。</p>
+
+<h3>ピーク位置の指標がスパイクを拾う条件</h3>
+<p><code>computeMetrics</code> の <code>peakIndexOut</code> は、出力全体で最大の位置です。山の付近だけを探すわけではないので、平滑化後のスパイクが山の頂点（約 5）より高く残ると、i=14 を「ピーク」と報告し <code>peakShift</code> は −14 になります。全組み合わせを実行すると、これが起きるのは次の場合だけでした。</p>
+<ul>
+<li>前処理なし：SG5（1 パス・2 パスとも、端部モードによらず）、EMA 1 パスで α ≥ 0.45、EMA 2 パスで α ≥ 0.65。</li>
+<li>3σ クリップ：EMA 1 パスで α ≥ 0.65、EMA 2 パスで α ≥ 0.8。</li>
+<li>3 点中央値、および SMA（W=3〜15）では一度も起きません。</li>
+</ul>
+<p>また <code>runPipeline</code> の第 3 引数 <code>referenceClean</code> を渡さないと、基準側のピーク <code>peakIndexRaw</code> も raw の最大、つまりスパイク位置 i=14 になります。既定設定でも <code>peakShift</code> は +16 と表示されます。この解説の実演と表は、clean を第 3 引数に渡して計算しています。</p>
+
+<h3>組み合わせの判断の目安</h3>
+<p>代表的な設定を並べると、前処理と端部モードの選び方が結果を大きく分けることが分かります。値はすべて実測で、山頂は i=20〜40 の範囲での最大位置です。</p>
+<div class="scroll"><table>
+<thead><tr><th>設定</th><th><code>rmseToRef</code></th><th>山頂（i=20〜40）</th><th><code>peakIndexOut</code></th><th>左端 / 右端の差</th><th>i=14 の差</th></tr></thead>
+<tbody>
+<tr><td>既定（EMA α=0.25・reflect・前処理なし）</td><td class="num">0.479</td><td class="num">30</td><td class="num">30</td><td class="num">+0.19 / +0.02</td><td class="num">+1.37</td></tr>
+<tr><td>EMA α=0.25・reflect・零位相</td><td class="num">0.353</td><td class="num">27</td><td class="num">27</td><td class="num">+0.19 / +0.02</td><td class="num">+0.95</td></tr>
+<tr><td>EMA α=0.25・zero</td><td class="num">0.559</td><td class="num">30</td><td class="num">30</td><td class="num">−1.45 / +0.02</td><td class="num">+1.34</td></tr>
+<tr><td>SG5・reflect・前処理なし</td><td class="num">0.615</td><td class="num">27</td><td class="num bad">14</td><td class="num">+0.17 / −0.11</td><td class="num">+2.74</td></tr>
+<tr><td>SMA W=5・reflect・3σ クリップ</td><td class="num">0.292</td><td class="num">28</td><td class="num">28</td><td class="num">+0.08 / −0.01</td><td class="num">+0.77</td></tr>
+<tr><td>SMA W=5・reflect・3 点中央値</td><td class="num">0.071</td><td class="num">28</td><td class="num">28</td><td class="num">+0.06 / +0.03</td><td class="num">−0.05</td></tr>
+<tr><td>SG5・reflect・3 点中央値・零位相</td><td class="num">0.070</td><td class="num">28</td><td class="num">28</td><td class="num">+0.11 / −0.08</td><td class="num">−0.08</td></tr>
+</tbody></table></div>
+<ul>
+<li>端部は <code>reflect</code> か <code>clamp</code> を選びます。<code>zero</code> は配列外を 0 とみなすので、ベースラインが 0 から離れた波形では 3 手法とも端を 0 側へ引きます。基準波形のようにベースラインが正なら端は下がり、EMA では零位相と組むと両端が引かれます。</li>
+<li>孤立スパイクがある波形では、平滑化の手法より前処理の選択が結果を大きく左右します。基準波形では 3 点中央値を入れた設定の RMSE が最も小さく、3σ クリップではスパイクが閾値の高さで残ります。</li>
+<li>EMA の遅れを消したいときは零位相を使います。SMA・SG5 で零位相をオンにするのは遅れの補正ではなく、平滑化を強める操作です。</li>
+</ul>
+</section>
+
+<section id="mapping">
+<h2>設定ダイアログの UI 項目と <code>sensor_smoother.mjs</code> の対応表</h2>
+<p>すべての設定は <code>runPipeline(rawSignal, userConfig, referenceClean)</code> の第 2 引数のプロパティとして渡され、最初に <code>validateConfig</code> で既定値 <code>DEFAULT_CONFIG</code> と合成・検査されます。</p>
+<div class="scroll"><table>
+<thead><tr><th>UI グループ</th><th>UI ラベル（種別）</th><th>引数と値</th><th><code>validateConfig</code> の検査</th><th>通る関数と分岐</th><th><code>trace</code> の記録</th><th>出力への効き方</th></tr></thead>
+<tbody>
+<tr><td>前処理</td><td>スパイク除去（ドロップダウン）</td><td><code>spikeFilter</code>：<code>"none"</code> / <code>"median3"</code> / <code>"clamp3sigma"</code>（既定 none）</td><td>3 値以外は <code>RangeError</code></td><td><code>applySpikeFilter(signal, spikeFilter, edgeMode)</code> の 3 分岐。median3 は両隣を <code>sampleAt</code> で取る</td><td><code>{stage:"preprocess", branch, modifiedCount}</code></td><td>スパイクの除去量。変更した位置は戻り値 <code>clippedIndices</code></td></tr>
+<tr><td>平滑化</td><td>平滑化アルゴリズム（ラジオ）</td><td><code>method</code>：<code>"ema"</code> / <code>"sma"</code> / <code>"savgol5"</code>（既定 ema）</td><td>3 値以外は <code>RangeError</code></td><td><code>runSinglePass(signal, cfg)</code> が <code>smoothEMAOnce</code> / <code>smoothSMAOnce</code> / <code>smoothSavGol5Once</code> へ分岐</td><td><code>{stage:"smooth_forward", branch:method, edgeMode, param}</code></td><td>核の形：遅れ、山の削れ方、リンギング</td></tr>
+<tr><td>平滑化</td><td>追従係数 α（スライダー 0.05〜1.00）</td><td><code>alpha</code>（既定 0.25）</td><td>有限数かつ 0 &lt; α ≤ 1。<code>method</code> によらず常に検査</td><td><code>smoothEMAOnce(signal, alpha, edgeMode)</code> だけが使う</td><td><code>param:"alpha=0.25"</code>（ema のとき）</td><td>EMA の遅れと平滑の強さ</td></tr>
+<tr><td>平滑化</td><td>窓幅 W（奇数スライダー 3〜15）</td><td><code>window</code>（既定 5）</td><td>3 以上の奇数整数。常に検査。上限はなく 17 以上も通る</td><td><code>smoothSMAOnce(signal, windowSize, edgeMode)</code> だけが使う。<code>half = (windowSize - 1) &gt;&gt; 1</code></td><td><code>param:"window=5"</code>（sma のとき）。savgol5 は <code>"5pt-quad"</code></td><td>SMA の平滑の強さと山の削れ</td></tr>
+<tr><td>境界・位相</td><td>端部外挿モード（ドロップダウン）</td><td><code>edgeMode</code>：<code>"reflect"</code> / <code>"clamp"</code> / <code>"zero"</code>（既定 reflect）</td><td>3 値以外は <code>RangeError</code></td><td><code>sampleAt</code>（SMA・SG5・median3 の配列外）と、<code>smoothEMAOnce</code> の初期値 <code>prev</code></td><td><code>smooth_forward</code> の <code>edgeMode</code></td><td>両端の値。EMA では初期状態</td></tr>
+<tr><td>境界・位相</td><td>零位相（チェックボックス）</td><td><code>zeroPhase</code>（既定 false）</td><td><code>Boolean(cfg.zeroPhase)</code> で真偽値化するだけ。文字列 <code>"false"</code> も true になる</td><td><code>runPipeline</code> 内の if：反転 → <code>runSinglePass</code> → 再反転</td><td><code>{stage:"smooth_backward", branch:"ema_reverse" など, note}</code>。OFF なら <code>branch:"skipped"</code></td><td>EMA：遅れの打消しと 2 乗減衰。SMA・SG5：核の自己畳み込み</td></tr>
+<tr><td>表示</td><td>出力ビュー（タブ）</td><td><code>outputView</code>：<code>"smoothed"</code> / <code>"residual"</code> / <code>"metrics"</code>（既定 smoothed）</td><td>3 値以外は <code>RangeError</code></td><td>どの計算も分岐しない</td><td><code>{stage:"output", branch}</code> だけ</td><td>なし。<code>smoothed</code>・<code>residual</code>・<code>metrics</code> は常にすべて計算して返す</td></tr>
+</tbody></table></div>
+
+<h3><code>edgeMode</code> が効く場所</h3>
+<div class="scroll"><table>
+<thead><tr><th>コード上の場所</th><th><code>reflect</code></th><th><code>clamp</code></th><th><code>zero</code></th></tr></thead>
+<tbody>
+<tr><td><code>applySpikeFilter</code> の median3（i=0 と i=63 の隣）</td><td>折り返した値</td><td>端の値（端の点は変わらない）</td><td>0</td></tr>
+<tr><td><code>smoothSMAOnce</code> / <code>smoothSavGol5Once</code> の窓のはみ出し</td><td>折り返した値</td><td>端の値</td><td>0</td></tr>
+<tr><td><code>smoothEMAOnce</code> の初期値 <code>prev</code></td><td><code>signal[0]</code></td><td><code>signal[0]</code></td><td>0</td></tr>
+<tr><td>零位相の 2 パス目</td><td colspan="3">反転配列に対して再実行されるのは <code>runSinglePass</code> だけで、前処理は再実行されない。SMA・SG5 の窓のはみ出し規則は 1 パス目の出力に対して両端でもう一度効く。EMA の初期値規則は元の右端側で新たに効く</td></tr>
+<tr><td><code>applySpikeFilter</code> の clamp3sigma</td><td colspan="3">使わない</td></tr>
+</tbody></table></div>
+<p>このため EMA では、3 点中央値を入れない限り <code>reflect</code> と <code>clamp</code> の出力は 1 ビットも違いません。3 点中央値を入れると両端の前処理値が変わります。i=0 の差 0.086 は EMA で右へ尾を引き、右端では前処理値 1.996 と 2.606 の差が α 倍されて 0.153 の差になります。</p>
+
+<h3>コード側で押さえておく点</h3>
+<ul>
+<li>残差は <code>residual[i] = rawSignal[i] - smoothed[i]</code> で、前処理後の値ではなく raw との差です。3 点中央値で除いたスパイクは残差に残ります（SMA W=5 で i=14 の残差 5.80）。</li>
+<li>ダイアログでは α と W が手法に応じて無効になりますが、<code>validateConfig</code> は手法に関係なく両方を検査します。たとえば SMA を選んでいても <code>alpha=0</code> を渡すと例外になります。</li>
+<li>窓幅の上限 15 はダイアログ側の制約で、コードは 17 以上の奇数も受け付けます。</li>
+<li>空配列は空配列を返し、1 点だけの入力では <code>reflect</code> がその 1 点を返します。<code>rawSignal</code> に有限でない数が入っていると <code>RangeError</code> になります。</li>
+</ul>
+</section>
+
+<section id="refs">
+<h2>再現条件と参照</h2>
+<ul>
+<li>すべての数値は、Node.js v26.7.0 で <code>sensor_smoother.mjs</code> を改変せずに読み込み、<code>makeBenchmarkSignal()</code> の <code>raw</code> を入力、<code>clean</code> を第 3 引数 <code>referenceClean</code> として <code>runPipeline</code> を実行した結果です。特記のない設定は既定値です。</li>
+<li>ページ内の実演は、同じソースから <code>export</code> キーワードだけを除いたものを埋め込んで実行しています。外部ファイルやネットワークは使いません。</li>
+<li>周波数応答の曲線は核の係数から解析的に計算したもので、純正弦波を実装に通した振幅比と一致することを確かめています。位相遅延の値も同じ式から求めています。</li>
+<li>「純ガウス山」の行は、基準波形と同じ幅の山だけを 200 点の配列に置き、<code>smoothEMAOnce</code> を通して測ったものです。</li>
+<li>UI 項目・選択肢・範囲は <code>dialog-spec.md</code> の一覧に従っています。ダイアログ側の無効化の挙動は仕様書の記述によるもので、GUI 実装そのものは確認していません。</li>
+</ul>
+</section>
+</main>
+
+<script>
+/**
+ * sensor_smoother.mjs — Multi-option 1D sensor waveform preprocessing & smoothing pipeline.
+ * Pure ES module (works in Node.js >= 20 and modern browsers without dependencies).
+ */
+
+const DEFAULT_CONFIG = Object.freeze({
+  spikeFilter: "none",     // "none" | "median3" | "clamp3sigma"
+  method: "ema",           // "ema" | "sma" | "savgol5"
+  alpha: 0.25,             // EMA smoothing factor in (0, 1]
+  window: 5,               // SMA window size (odd integer >= 3)
+  edgeMode: "reflect",     // "reflect" | "clamp" | "zero"
+  zeroPhase: false,        // Forward-backward 2-pass filtering
+  outputView: "smoothed",  // "smoothed" | "residual" | "metrics"
+});
+
+/**
+ * Sample index with boundary extension policy.
+ * @param {number[]} arr
+ * @param {number} idx
+ * @param {"reflect"|"clamp"|"zero"} edgeMode
+ */
+function sampleAt(arr, idx, edgeMode) {
+  const n = arr.length;
+  if (n === 0) return 0;
+  if (idx >= 0 && idx < n) return arr[idx];
+  if (edgeMode === "zero") return 0;
+  if (edgeMode === "clamp") return idx < 0 ? arr[0] : arr[n - 1];
+  if (edgeMode === "reflect") {
+    if (n === 1) return arr[0];
+    let r = idx;
+    while (r < 0 || r >= n) {
+      if (r < 0) r = -r;
+      if (r >= n) r = 2 * n - 2 - r;
+    }
+    return arr[r];
+  }
+  throw new RangeError(`Unknown edgeMode: ${edgeMode}`);
+}
+
+/**
+ * Stage 1: Spike / outlier preprocessing.
+ */
+function applySpikeFilter(signal, spikeFilter, edgeMode) {
+  const n = signal.length;
+  if (spikeFilter === "none" || n === 0) {
+    return { values: signal.slice(), clippedIndices: [] };
+  }
+  if (spikeFilter === "median3") {
+    const out = new Array(n);
+    const clippedIndices = [];
+    for (let i = 0; i < n; i++) {
+      const a = sampleAt(signal, i - 1, edgeMode);
+      const b = signal[i];
+      const c = sampleAt(signal, i + 1, edgeMode);
+      const med = a <= b
+        ? (b <= c ? b : (a <= c ? c : a))
+        : (a <= c ? a : (b <= c ? c : b));
+      out[i] = med;
+      if (Math.abs(med - b) > 1e-12) clippedIndices.push(i);
+    }
+    return { values: out, clippedIndices };
+  }
+  if (spikeFilter === "clamp3sigma") {
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += signal[i];
+    const mean = sum / n;
+    let sq = 0;
+    for (let i = 0; i < n; i++) {
+      const d = signal[i] - mean;
+      sq += d * d;
+    }
+    const sigma = Math.sqrt(sq / n);
+    if (sigma === 0) return { values: signal.slice(), clippedIndices: [] };
+    const lo = mean - 3 * sigma;
+    const hi = mean + 3 * sigma;
+    const out = new Array(n);
+    const clippedIndices = [];
+    for (let i = 0; i < n; i++) {
+      let v = signal[i];
+      if (v < lo) { v = lo; clippedIndices.push(i); }
+      else if (v > hi) { v = hi; clippedIndices.push(i); }
+      out[i] = v;
+    }
+    return { values: out, clippedIndices };
+  }
+  throw new RangeError(`Unknown spikeFilter: ${spikeFilter}`);
+}
+
+/**
+ * Stage 2 kernels (single pass).
+ */
+function smoothEMAOnce(signal, alpha, edgeMode) {
+  const n = signal.length;
+  if (n === 0) return [];
+  const out = new Array(n);
+  // Note: edgeMode affects EMA initial state!
+  // "zero" starts from y[-1]=0, causing startup ramp toward signal[0].
+  // "clamp" or "reflect" initializes y[0]=signal[0].
+  let prev = edgeMode === "zero" ? 0 : signal[0];
+  for (let i = 0; i < n; i++) {
+    prev = alpha * signal[i] + (1 - alpha) * prev;
+    out[i] = prev;
+  }
+  return out;
+}
+
+function smoothSMAOnce(signal, windowSize, edgeMode) {
+  const n = signal.length;
+  if (n === 0) return [];
+  const half = (windowSize - 1) >> 1;
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let acc = 0;
+    for (let k = -half; k <= half; k++) {
+      acc += sampleAt(signal, i + k, edgeMode);
+    }
+    out[i] = acc / windowSize;
+  }
+  return out;
+}
+
+// 5-point quadratic Savitzky-Golay weights: [-3, 12, 17, 12, -3] / 35
+const SAVGOL5_WEIGHTS = Object.freeze([-3 / 35, 12 / 35, 17 / 35, 12 / 35, -3 / 35]);
+
+function smoothSavGol5Once(signal, edgeMode) {
+  const n = signal.length;
+  if (n === 0) return [];
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    let acc = 0;
+    for (let k = -2; k <= 2; k++) {
+      acc += SAVGOL5_WEIGHTS[k + 2] * sampleAt(signal, i + k, edgeMode);
+    }
+    out[i] = acc;
+  }
+  return out;
+}
+
+function runSinglePass(signal, cfg) {
+  if (cfg.method === "ema") return smoothEMAOnce(signal, cfg.alpha, cfg.edgeMode);
+  if (cfg.method === "sma") return smoothSMAOnce(signal, cfg.window, cfg.edgeMode);
+  if (cfg.method === "savgol5") return smoothSavGol5Once(signal, cfg.edgeMode);
+  throw new RangeError(`Unknown method: ${cfg.method}`);
+}
+
+function validateConfig(userConfig = {}) {
+  const cfg = { ...DEFAULT_CONFIG, ...userConfig };
+  if (!["none", "median3", "clamp3sigma"].includes(cfg.spikeFilter)) {
+    throw new RangeError(`Invalid spikeFilter: ${cfg.spikeFilter}`);
+  }
+  if (!["ema", "sma", "savgol5"].includes(cfg.method)) {
+    throw new RangeError(`Invalid method: ${cfg.method}`);
+  }
+  if (!["reflect", "clamp", "zero"].includes(cfg.edgeMode)) {
+    throw new RangeError(`Invalid edgeMode: ${cfg.edgeMode}`);
+  }
+  if (!["smoothed", "residual", "metrics"].includes(cfg.outputView)) {
+    throw new RangeError(`Invalid outputView: ${cfg.outputView}`);
+  }
+  if (typeof cfg.alpha !== "number" || !Number.isFinite(cfg.alpha) || cfg.alpha <= 0 || cfg.alpha > 1) {
+    throw new RangeError(`alpha must be in (0, 1], got ${cfg.alpha}`);
+  }
+  if (!Number.isInteger(cfg.window) || cfg.window < 3 || cfg.window % 2 === 0) {
+    throw new RangeError(`window must be an odd integer >= 3, got ${cfg.window}`);
+  }
+  cfg.zeroPhase = Boolean(cfg.zeroPhase);
+  return cfg;
+}
+
+/**
+ * Full pipeline entry point.
+ * @param {number[]} rawSignal
+ * @param {Partial<typeof DEFAULT_CONFIG>} userConfig
+ * @param {number[]|null} referenceClean Optional ground-truth clean waveform for diagnostics
+ */
+function runPipeline(rawSignal, userConfig = {}, referenceClean = null) {
+  if (!Array.isArray(rawSignal)) throw new TypeError("rawSignal must be an array");
+  for (let i = 0; i < rawSignal.length; i++) {
+    if (typeof rawSignal[i] !== "number" || !Number.isFinite(rawSignal[i])) {
+      throw new RangeError(`rawSignal[${i}] must be a finite number`);
+    }
+  }
+  const cfg = validateConfig(userConfig);
+  const trace = [];
+
+  // Stage 1: Spike preprocessing
+  const pre = applySpikeFilter(rawSignal, cfg.spikeFilter, cfg.edgeMode);
+  trace.push({
+    stage: "preprocess",
+    branch: cfg.spikeFilter,
+    modifiedCount: pre.clippedIndices.length,
+  });
+
+  // Stage 2: Forward pass
+  const forward = runSinglePass(pre.values, cfg);
+  trace.push({
+    stage: "smooth_forward",
+    branch: cfg.method,
+    edgeMode: cfg.edgeMode,
+    param: cfg.method === "ema" ? `alpha=${cfg.alpha}` : cfg.method === "sma" ? `window=${cfg.window}` : "5pt-quad",
+  });
+
+  // Stage 3: Optional backward pass (zero-phase / filtfilt-style)
+  // Note: For EMA this removes phase lag and squares magnitude response |H(w)|^2.
+  // For symmetric FIR kernels (SMA, SavGol5), phase lag was already 0,
+  // so zeroPhase=true applies a second symmetric pass (equivalent to kernel self-convolution).
+  let smoothed;
+  if (cfg.zeroPhase) {
+    const rev = forward.slice().reverse();
+    const back = runSinglePass(rev, cfg);
+    smoothed = back.reverse();
+    trace.push({
+      stage: "smooth_backward",
+      branch: `${cfg.method}_reverse`,
+      note: cfg.method === "ema" ? "cancels_phase_lag" : "doubles_symmetric_pass",
+    });
+  } else {
+    smoothed = forward;
+    trace.push({ stage: "smooth_backward", branch: "skipped" });
+  }
+
+  // Stage 4: Residual & diagnostics
+  const n = rawSignal.length;
+  const residual = new Array(n);
+  for (let i = 0; i < n; i++) residual[i] = rawSignal[i] - smoothed[i];
+
+  const metrics = computeMetrics(rawSignal, smoothed, referenceClean);
+  trace.push({ stage: "output", branch: cfg.outputView });
+
+  return {
+    config: cfg,
+    preprocessed: pre.values,
+    clippedIndices: pre.clippedIndices,
+    smoothed,
+    residual,
+    metrics,
+    trace,
+  };
+}
+
+function computeMetrics(raw, smoothed, refClean = null) {
+  const n = raw.length;
+  if (n === 0) {
+    return { rmsResidual: 0, rmseToRef: null, peakIndexRaw: -1, peakIndexOut: -1, peakShift: 0, edgeDropStart: 0, edgeDropEnd: 0 };
+  }
+  let sqRes = 0;
+  let sqRef = 0;
+  let peakRaw = 0;
+  let peakOut = 0;
+  const ref = refClean && refClean.length === n ? refClean : null;
+  for (let i = 0; i < n; i++) {
+    const r = raw[i] - smoothed[i];
+    sqRes += r * r;
+    if (ref) {
+      const e = smoothed[i] - ref[i];
+      sqRef += e * e;
+    }
+    if ((ref ? ref[i] : raw[i]) > (ref ? ref[peakRaw] : raw[peakRaw])) peakRaw = i;
+    if (smoothed[i] > smoothed[peakOut]) peakOut = i;
+  }
+  const baseStart = ref ? ref[0] : raw[0];
+  const baseEnd = ref ? ref[n - 1] : raw[n - 1];
+  return {
+    rmsResidual: Math.sqrt(sqRes / n),
+    rmseToRef: ref ? Math.sqrt(sqRef / n) : null,
+    peakIndexRaw: peakRaw,
+    peakIndexOut: peakOut,
+    peakShift: peakOut - peakRaw,
+    edgeDropStart: smoothed[0] - baseStart,
+    edgeDropEnd: smoothed[n - 1] - baseEnd,
+  };
+}
+
+/**
+ * Deterministic benchmark waveform (N = 64):
+ * Smooth Gaussian peak + slow baseline offset (+2.0) + mild periodic ripple + 2 sharp outlier spikes.
+ */
+function makeBenchmarkSignal(n = 64) {
+  const clean = new Array(n);
+  const raw = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const g = 3.2 * Math.exp(-0.5 * Math.pow((i - 28) / 5.0, 2));
+    const base = 2.0 + 0.35 * Math.sin((2 * Math.PI * i) / 48);
+    clean[i] = base + g;
+    // Deterministic high-frequency sensor ripple (pseudo-noise)
+    const ripple = 0.22 * Math.sin(1.9 * i + 0.4) + 0.14 * Math.cos(3.1 * i - 0.7);
+    raw[i] = clean[i] + ripple;
+  }
+  // Inject 2 impulsive spikes: one positive at i=14, one negative at i=46
+  raw[14] += 5.5;
+  raw[46] -= 4.2;
+  return { clean, raw, spikeIndices: [14, 46] };
+}
+
+</script>
+<script>
+(function () {
+  "use strict";
+  var bench = makeBenchmarkSignal();
+  var raw = bench.raw, clean = bench.clean, N = raw.length;
+  var MC = { ema: "#1d4ed8", sma: "#047857", savgol5: "#7c3aed" };
+  var MN = { ema: "EMA", sma: "SMA", savgol5: "SG5" };
+  var FN = { ema: "smoothEMAOnce", sma: "smoothSMAOnce", savgol5: "smoothSavGol5Once" };
+  var VIEWN = { smoothed: "平滑化波形", residual: "残差", metrics: "診断指標" };
+  var st = { spikeFilter: "none", method: "ema", alpha: 0.25, window: 5, edgeMode: "reflect", zeroPhase: false, outputView: "smoothed" };
+  var PRESETS = {
+    "default": {},
+    "ema-zero": { edgeMode: "zero" },
+    "ema-zero-zp": { edgeMode: "zero", zeroPhase: true },
+    "ema-zp": { zeroPhase: true },
+    "sg-none": { method: "savgol5" },
+    "c3-sma": { method: "sma", spikeFilter: "clamp3sigma" },
+    "m3-sma": { method: "sma", spikeFilter: "median3" },
+    "sma-zp": { method: "sma", zeroPhase: true }
+  };
+  function $(id) { return document.getElementById(id); }
+  function fmt(x, d) { var s = Number(x).toFixed(d); return s.charAt(0) === "-" ? "−" + s.slice(1) : s; }
+  function f2(x) { return fmt(x, 2); }
+  function sg2(x) { var s = fmt(x, 2); return (x > 0 && s !== "0.00") ? "+" + s : s; }
+  function sgi(x) { return x > 0 ? "+" + x : (x < 0 ? "−" + (-x) : "0"); }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  function aw(s, size) { var w = 0; for (var ch of String(s)) w += /[\u3000-\u9fff\uff00-\uffef（）：／→←]/.test(ch) ? size : size * 0.58; return w; }
+  function T(x, y, s, o) { o = o || {}; return '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '"' + (o.anchor ? ' text-anchor="' + o.anchor + '"' : "") + ' font-size="' + (o.size || 14) + '"' + (o.weight ? ' font-weight="' + o.weight + '"' : "") + ' fill="' + (o.fill || "#1f2937") + '">' + esc(s) + "</text>"; }
+  function HT(x, y, s, o) { o = o || {}; var size = o.size || 14, w = aw(s, size) + 8, a = o.anchor || "start"; var rx = a === "start" ? x - 4 : a === "end" ? x - w + 4 : x - w / 2; return '<rect x="' + rx.toFixed(1) + '" y="' + (y - size).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + (size + 6) + '" fill="#ffffff" fill-opacity="0.95"/>' + T(x, y, s, o); }
+  function L(x1, y1, x2, y2, c, w, dash) { return '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="' + c + '" stroke-width="' + (w || 1) + '"' + (dash ? ' stroke-dasharray="' + dash + '"' : "") + "/>"; }
+  function PL(pts, c, w, dash) { return '<polyline points="' + pts.map(function (p) { return p[0].toFixed(1) + "," + p[1].toFixed(1); }).join(" ") + '" fill="none" stroke="' + c + '" stroke-width="' + (w || 2) + '"' + (dash ? ' stroke-dasharray="' + dash + '"' : "") + ' stroke-linejoin="round"/>'; }
+  function CI(x, y, r, fill, stroke, sw) { return '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + r + '" fill="' + fill + '" stroke="' + (stroke || "none") + '" stroke-width="' + (sw || 1.5) + '"/>'; }
+  function localPeak(s) { var k = 20; for (var i = 20; i <= 40; i++) if (s[i] > s[k]) k = i; return k; }
+
+  function readUI() {
+    st.spikeFilter = $("spikeFilter").value;
+    st.method = document.querySelector('input[name="method"]:checked').value;
+    st.alpha = Number($("alpha").value);
+    st.window = Number($("window").value);
+    st.edgeMode = $("edgeMode").value;
+    st.zeroPhase = $("zeroPhase").checked;
+  }
+  function writeUI() {
+    $("spikeFilter").value = st.spikeFilter;
+    document.querySelectorAll('input[name="method"]').forEach(function (r) { r.checked = r.value === st.method; });
+    $("alpha").value = String(st.alpha); $("window").value = String(st.window);
+    $("edgeMode").value = st.edgeMode; $("zeroPhase").checked = st.zeroPhase;
+    document.querySelectorAll(".tabs button").forEach(function (b) { b.setAttribute("aria-selected", b.getAttribute("data-view") === st.outputView ? "true" : "false"); });
+  }
+
+  function renderPath(r) {
+    var t = r.trace, c = r.config;
+    var pre = t[0], fw = t[1], bw = t[2], out = t[3];
+    var preTxt = { none: "none：入力をそのままコピー", median3: "median3：" + pre.modifiedCount + " 点を中央値に置換", clamp3sigma: "clamp3sigma：" + pre.modifiedCount + " 点を閾値に張り付け" }[pre.branch];
+    var col = MC[c.method];
+    var h = "";
+    h += '<div class="stage" style="border-color:#c2410c"><div class="sn" style="color:#c2410c">前処理</div><div class="fn"><code>applySpikeFilter</code></div><div class="br">' + esc(preTxt) + "</div></div>";
+    h += '<div class="stage" style="border-color:' + col + '"><div class="sn" style="color:' + col + '">順方向の平滑化</div><div class="fn"><code>' + FN[c.method] + '</code></div><div class="br">' + esc(fw.branch + "（" + fw.param + "）・edgeMode=" + fw.edgeMode) + "</div></div>";
+    if (bw.branch === "skipped") h += '<div class="stage skip"><div class="sn">逆方向 2 パス目</div><div class="fn"><code>zeroPhase=false</code></div><div class="br">skipped：通らない</div></div>';
+    else h += '<div class="stage" style="border-color:' + col + ';border-style:dashed"><div class="sn" style="color:' + col + '">逆方向 2 パス目</div><div class="fn"><code>' + FN[c.method] + '</code>（反転配列）</div><div class="br">' + esc(bw.note === "cancels_phase_lag" ? "遅れを打ち消す（cancels_phase_lag）" : "対称核をもう一度（doubles_symmetric_pass）") + "</div></div>";
+    h += '<div class="stage"><div class="sn">出力の切替</div><div class="fn"><code>outputView</code></div><div class="br">' + esc(out.branch + "：表示だけを切替（計算は同一）") + "</div></div>";
+    $("path").innerHTML = h;
+  }
+
+  var X0 = 64, X1 = 920, YT = 104, YB = 404;
+  function sx(i) { return X0 + (X1 - X0) * i / (N - 1); }
+  function renderChart(r) {
+    var view = st.outputView, c = r.config, col = MC[c.method];
+    var wave = $("waveview"), mv = $("metricsview");
+    if (view === "metrics") { wave.style.display = "none"; mv.style.display = "block"; renderMetrics(r); return; }
+    wave.style.display = ""; mv.style.display = "none";
+    var isRes = view === "residual";
+    var lo = isRes ? -6 : -3.5, hi = isRes ? 7 : 9;
+    function sy(v) { return YB - (YB - YT) * (v - lo) / (hi - lo); }
+    var s = "", lab = "";
+    var ticks = isRes ? [-6, -4, -2, 0, 2, 4, 6] : [-2, 0, 2, 4, 6, 8];
+    ticks.forEach(function (v) { s += L(X0, sy(v), X1, sy(v), v === 0 ? "#9ca3af" : "#e5e7eb", 1); lab += T(X0 - 8, sy(v) + 5, fmt(v, 0), { anchor: "end", size: 13, fill: "#4b5563" }); });
+    [0, 8, 16, 24, 32, 40, 48, 56, 63].forEach(function (i) { lab += T(sx(i), YB + 20, String(i), { anchor: "middle", size: 13, fill: "#4b5563" }); });
+    lab += T(X1, YB + 42, "標本番号 i", { anchor: "end", size: 13, fill: "#4b5563" });
+    var sm = r.smoothed;
+    if (!isRes) {
+      s += PL(clean.map(function (v, i) { return [sx(i), sy(v)]; }), "#374151", 1.6, "6 4");
+      s += PL(raw.map(function (v, i) { return [sx(i), sy(v)]; }), "#9ca3af", 1);
+      raw.forEach(function (v, i) { s += CI(sx(i), sy(v), 2.4, "#6b7280"); });
+      r.clippedIndices.forEach(function (i) { s += L(sx(i), sy(raw[i]), sx(i), sy(r.preprocessed[i]), "#c2410c", 1.2); s += CI(sx(i), sy(r.preprocessed[i]), 4.2, "#ffffff", "#c2410c", 1.8); });
+      var lp = localPeak(sm);
+      s += L(sx(28), YT, sx(28), YB, "#374151", 1, "2 3");
+      if (lp !== 28) s += L(sx(lp), YT, sx(lp), YB, col, 1.4, "5 3");
+      s += PL(sm.map(function (v, i) { return [sx(i), sy(v)]; }), col, 2.8);
+      [0, 14, 46, N - 1, lp].forEach(function (i) { s += CI(sx(i), sy(sm[i]), 5, col, "#ffffff", 1.5); });
+      var pk = r.metrics.peakIndexOut, cap = pk < 20 || pk > 40;
+      if (cap) s += CI(sx(pk), sy(sm[pk]), 9, "none", "#b91c1c", 2.2);
+      var d0 = sm[0] - clean[0], d63 = sm[N - 1] - clean[N - 1];
+      lab += T(X0, 64, "左端 i=0：" + f2(sm[0]) + "（clean " + f2(clean[0]) + "）", { size: 14, fill: Math.abs(d0) > 0.3 ? "#b91c1c" : "#1f2937", weight: Math.abs(d0) > 0.3 ? 700 : null });
+      lab += T(Math.min(Math.max(sx(lp), 330), 620), 64, "山頂 i=" + lp + "（clean i=28 から " + sgi(lp - 28) + "）", { anchor: "middle", size: 14, fill: col, weight: 700 });
+      lab += T(X1, 64, "右端 i=63：" + f2(sm[N - 1]) + "（clean " + f2(clean[N - 1]) + "）", { anchor: "end", size: 14, fill: Math.abs(d63) > 0.3 ? "#b91c1c" : "#1f2937", weight: Math.abs(d63) > 0.3 ? 700 : null });
+      lab += T(sx(14), 88, "i=14：" + f2(sm[14]) + "（clean " + f2(clean[14]) + "）" + (cap && pk === 14 ? " ← 出力全体の最大" : ""), { anchor: "middle", size: 14, fill: cap && pk === 14 ? "#b91c1c" : "#1f2937", weight: cap && pk === 14 ? 700 : null });
+      lab += T(sx(46), 88, "i=46：" + f2(sm[46]) + "（clean " + f2(clean[46]) + "）", { anchor: "middle", size: 14 });
+      // 凡例バー
+      var lx = X0;
+      lab += L(lx, 26, lx + 28, 26, col, 2.8) + T(lx + 34, 31, "出力（" + MN[c.method] + "）", { size: 14, fill: col, weight: 700 }); lx += 34 + aw("出力（" + MN[c.method] + "）", 14) + 22;
+      lab += L(lx, 26, lx + 28, 26, "#374151", 1.6, "6 4") + T(lx + 34, 31, "基準 clean", { size: 14, fill: "#374151" }); lx += 34 + aw("基準 clean", 14) + 22;
+      lab += CI(lx + 10, 26, 2.6, "#6b7280") + T(lx + 22, 31, "入力 raw", { size: 14, fill: "#4b5563" }); lx += 22 + aw("入力 raw", 14) + 22;
+      lab += CI(lx + 10, 26, 4.2, "#ffffff", "#c2410c", 1.8) + T(lx + 22, 31, "前処理で値が変わった点（" + r.clippedIndices.length + " 点）", { size: 14, fill: "#c2410c" }); lx += 22 + aw("前処理で値が変わった点（00 点）", 14) + 22;
+      lab += L(lx, 20, lx, 34, "#374151", 1, "2 3") + T(lx + 8, 31, "clean の頂点", { size: 14, fill: "#374151" });
+    } else {
+      var res = r.residual;
+      s += PL(res.map(function (v, i) { return [sx(i), sy(v)]; }), "#be185d", 2);
+      res.forEach(function (v, i) { s += CI(sx(i), sy(v), 2.6, "#be185d"); });
+      lab += T(X0, 64, "残差 i=0：" + f2(res[0]), { size: 14 });
+      lab += T(480, 64, "残差の RMS（rmsResidual）" + fmt(r.metrics.rmsResidual, 3), { anchor: "middle", size: 14, fill: "#be185d", weight: 700 });
+      lab += T(X1, 64, "残差 i=63：" + f2(res[N - 1]), { anchor: "end", size: 14 });
+      lab += T(sx(14), 88, "i=14：" + f2(res[14]), { anchor: "middle", size: 14 });
+      lab += T(sx(46), 88, "i=46：" + f2(res[46]), { anchor: "middle", size: 14 });
+      lab += L(X0, 26, X0 + 28, 26, "#be185d", 2) + T(X0 + 34, 31, "残差 = 入力 raw − 出力（前処理後ではなく raw との差）", { size: 14, fill: "#be185d", weight: 700 });
+    }
+    $("chart").innerHTML = s + lab;
+  }
+
+  function renderInsets(r) {
+    var col = MC[r.config.method], sm = r.smoothed;
+    var P = [
+      { t: "左端 i=0〜8", a: 0, b: 8, i: 0 },
+      { t: "スパイク i=10〜18", a: 10, b: 18, i: 14, nb: [12, 16] },
+      { t: "スパイク i=42〜50", a: 42, b: 50, i: 46, nb: [44, 48] },
+      { t: "右端 i=55〜63", a: 55, b: 63, i: 63 }
+    ];
+    var s = "", lab = "", pw = 222, gap = 24;
+    P.forEach(function (p, k) {
+      var x0 = 6 + k * (pw + gap), yt = 36, yb = 176;
+      var vals = [];
+      for (var i = p.a; i <= p.b; i++) vals.push(raw[i], clean[i], sm[i], r.preprocessed[i]);
+      var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * 0.08 + 0.05; lo -= pad; hi += pad;
+      function px(i) { return x0 + 8 + (pw - 16) * (i - p.a) / (p.b - p.a); }
+      function py(v) { return yb - (yb - yt) * (v - lo) / (hi - lo); }
+      s += '<rect x="' + x0 + '" y="' + (yt - 6) + '" width="' + pw + '" height="' + (yb - yt + 12) + '" fill="none" stroke="#d1d5db" stroke-width="1"/>';
+      var idx = []; for (var i2 = p.a; i2 <= p.b; i2++) idx.push(i2);
+      s += PL(idx.map(function (i) { return [px(i), py(clean[i])]; }), "#374151", 1.5, "5 3");
+      s += PL(idx.map(function (i) { return [px(i), py(raw[i])]; }), "#9ca3af", 1);
+      idx.forEach(function (i) { s += CI(px(i), py(raw[i]), 2.4, "#6b7280"); });
+      idx.forEach(function (i) { if (r.clippedIndices.indexOf(i) >= 0) s += CI(px(i), py(r.preprocessed[i]), 4, "#ffffff", "#c2410c", 1.6); });
+      s += PL(idx.map(function (i) { return [px(i), py(sm[i])]; }), col, 2.6);
+      idx.forEach(function (i) { s += CI(px(i), py(sm[i]), 3, col); });
+      s += CI(px(p.i), py(sm[p.i]), 5.5, "none", col, 2);
+      lab += T(x0 + 2, 20, p.t, { size: 14, weight: 700 });
+      var d = sm[p.i] - clean[p.i];
+      lab += T(x0 + 2, 200, "出力 i=" + p.i + "：" + f2(sm[p.i]), { size: 14, fill: col, weight: 700 });
+      lab += T(x0 + 2, 221, "clean " + f2(clean[p.i]) + " ／ 差 " + sg2(d), { size: 13, fill: Math.abs(d) > 0.3 ? "#b91c1c" : "#1f2937" });
+      if (p.nb) lab += T(x0 + 2, 242, "2 つ隣の差：" + sg2(sm[p.nb[0]] - clean[p.nb[0]]) + " / " + sg2(sm[p.nb[1]] - clean[p.nb[1]]), { size: 13 });
+      else lab += T(x0 + 2, 242, p.i === 0 ? "edgeDropStart " + sg2(r.metrics.edgeDropStart) : "edgeDropEnd " + sg2(r.metrics.edgeDropEnd), { size: 13, fill: "#4b5563" });
+    });
+    var gx = 6, gy = 262;
+    lab += L(gx, gy - 5, gx + 22, gy - 5, col, 2.6) + CI(gx + 18, gy - 5, 3, col) + T(gx + 28, gy, "出力", { size: 13, fill: col, weight: 700 }) + T(gx + 28 + aw("出力", 13) + 2, gy, "（" + MN[r.config.method] + "）", { size: 13, fill: col }); gx += 28 + aw("出力（SMA）", 13) + 20;
+    lab += CI(gx + 6, gy - 5, 5.5, "none", col, 2) + T(gx + 16, gy, "注目点", { size: 13 }); gx += 16 + aw("注目点", 13) + 18;
+    lab += L(gx, gy - 5, gx + 22, gy - 5, "#374151", 1.5, "5 3") + T(gx + 28, gy, "clean", { size: 13, fill: "#374151" }); gx += 28 + aw("clean", 13) + 18;
+    lab += CI(gx + 6, gy - 5, 2.4, "#6b7280") + T(gx + 14, gy, "raw", { size: 13, fill: "#4b5563" }); gx += 14 + aw("raw", 13) + 18;
+    lab += CI(gx + 6, gy - 5, 4, "#ffffff", "#c2410c", 1.6) + T(gx + 16, gy, "前処理後", { size: 13, fill: "#c2410c" }); gx += 16 + aw("前処理後", 13) + 18;
+    lab += T(gx, gy, "縦軸はパネルごとに自動", { size: 13, fill: "#4b5563" });
+    $("insets").innerHTML = s + lab;
+  }
+
+  function renderMetrics(r) {
+    var m = r.metrics;
+    var items = [
+      ["rmsResidual", fmt(m.rmsResidual, 3), "raw と出力の差の RMS"],
+      ["rmseToRef", fmt(m.rmseToRef, 3), "clean と出力の差の RMS"],
+      ["peakIndexRaw", String(m.peakIndexRaw), "基準側の最大位置（clean を渡したので clean の頂点）"],
+      ["peakIndexOut", String(m.peakIndexOut), "出力全体の最大位置" + ((m.peakIndexOut < 20) ? "：スパイクを拾っている" : "")],
+      ["peakShift", sgi(m.peakShift), "peakIndexOut − peakIndexRaw"],
+      ["edgeDropStart", sg2(m.edgeDropStart), "smoothed[0] − clean[0]"],
+      ["edgeDropEnd", sg2(m.edgeDropEnd), "smoothed[63] − clean[63]"]
+    ];
+    var h = '<div class="grid">';
+    items.forEach(function (it) { var bad = (it[0] === "peakIndexOut" && m.peakIndexOut < 20) || (/edgeDrop/.test(it[0]) && Math.abs(m[it[0]]) > 0.3); h += '<div class="card"><div class="k">' + it[0] + '</div><div class="v' + (bad ? " bad" : "") + '">' + esc(it[1]) + '</div><div class="d">' + esc(it[2]) + "</div></div>"; });
+    h += "</div><p>同じ計算結果の <code>metrics</code> を表示しています。タブを切り替えても配列と指標の値は変わりません。<code>trace</code> の中身：</p><pre><code>" + esc(r.trace.map(function (t) { return JSON.stringify(t); }).join("\n")) + "</code></pre>";
+    $("metricsview").innerHTML = h;
+  }
+
+  function renderNotes(r) {
+    var c = r.config, sm = r.smoothed, m = r.metrics, pre = r.preprocessed, n = [];
+    var lp = localPeak(sm);
+    if (c.spikeFilter === "none") n.push("前処理なし：i=14 と i=46 のスパイクがそのまま平滑化に入ります。");
+    if (c.spikeFilter === "median3") n.push("3 点中央値：スパイクは隣の値に置き換わります。i=14 は " + f2(raw[14]) + " → " + f2(pre[14]) + " です。リップルも中央値化され、" + r.clippedIndices.length + " 点が変わります。");
+    if (c.spikeFilter === "clamp3sigma") { n.push("3σ クリップ：i=14 は " + f2(raw[14]) + " → " + f2(pre[14]) + "、i=46 は " + f2(raw[46]) + " → " + f2(pre[46]) + " に張り付くだけです。スパイク自身が σ を膨らませ、閾値を押し上げています。"); }
+    if (c.method === "ema") {
+      if (!c.zeroPhase && lp > 28) n.push("EMA は過去の値だけを使う因果フィルタなので、山頂が i=28 から i=" + lp + " へ " + sgi(lp - 28) + " 遅れます。");
+      else if (!c.zeroPhase) n.push("α が大きく、遅れは 1 標本未満です。出力は raw のリップルに追従し、山頂は raw 自体の山頂 i=27 に近い i=" + lp + " です。");
+      else n.push("零位相：逆方向の 2 パス目が遅れを打ち消し、山頂は i=" + lp + " です。raw 自体の山頂は i=27 にあります。高周波の減衰は 2 乗になります。");
+      if (c.edgeMode === "zero") n.push("EMA の edgeMode=zero は初期状態を 0 にします。1 パス目の i=0 は α·x₀ = " + f2(c.alpha * pre[0]) + " から立ち上がります。" + (c.zeroPhase ? "2 パス目も 0 から始まるので右端も落ちます。右端の差は " + sg2(m.edgeDropEnd) + " です。" : ""));
+      else if (c.spikeFilter === "median3") n.push("EMA の初期状態は reflect でも clamp でも x₀ ですが、3 点中央値の端処理が edgeMode で変わるため、reflect と clamp の出力は異なります。");
+      else n.push("EMA は平滑化の段で配列外の値を参照しないため、reflect と clamp は初期状態がどちらも x₀ で、同じ結果になります。");
+    }
+    if (c.method === "sma") n.push("SMA：幅 W=" + c.window + " の左右対称な平均なので遅れは出ません。" + (c.zeroPhase ? "零位相は同じ核をもう一度掛けるだけで、" + (2 * c.window - 1) + " 点の三角窓になり平滑化が強まります。" : ""));
+    if (c.method === "savgol5") n.push("SG5：5 点 2 次の左右対称な核で遅れは出ません。" + (c.spikeFilter === "none" ? "負の重み −3/35 のため、スパイクの 2 つ隣が clean より沈みます。i=12 での差は " + sg2(sm[12] - clean[12]) + " です。" : "") + (c.zeroPhase ? "零位相で 9 点の核（自己畳み込み）になります。" : ""));
+    if (c.method !== "ema" && c.edgeMode === "zero") n.push("edgeMode=zero は配列外を 0 とみなすので、両端が 0 側へ引かれて下がります。左端の差 " + sg2(m.edgeDropStart) + "、右端の差 " + sg2(m.edgeDropEnd) + " です。");
+    if (m.peakIndexOut < 20 || m.peakIndexOut > 40) n.push("出力全体の最大がスパイク位置 i=" + m.peakIndexOut + " にあるため、診断指標の peakShift は " + sgi(m.peakShift) + " になります。山頂そのものは i=" + lp + " です。");
+    n.push("出力ビュー「" + VIEWN[c.outputView] + "」は表示を切り替えるだけで、計算結果は変わりません。");
+    $("notes").innerHTML = n.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("");
+    $("stats").innerHTML = "rmseToRef（clean との RMSE）" + fmt(m.rmseToRef, 3) + " ・ rmsResidual " + fmt(m.rmsResidual, 3) + " ・ peakIndexOut " + m.peakIndexOut + " ・ peakShift " + esc(sgi(m.peakShift));
+  }
+
+  function update() {
+    var r = runPipeline(raw, st, clean);
+    var isE = st.method === "ema", isS = st.method === "sma";
+    $("alpha").disabled = !isE; $("window").disabled = !isS;
+    $("ctl-alpha").classList.toggle("disabled", !isE); $("ctl-window").classList.toggle("disabled", !isS);
+    $("alphaOut").textContent = fmt(st.alpha, 2); $("windowOut").textContent = String(st.window);
+    renderPath(r); renderChart(r); renderInsets(r); renderNotes(r);
+  }
+  document.querySelectorAll("#dlg select, #dlg input").forEach(function (el) { el.addEventListener("input", function () { readUI(); update(); }); el.addEventListener("change", function () { readUI(); update(); }); });
+  document.querySelectorAll(".tabs button").forEach(function (b) { b.addEventListener("click", function () { st.outputView = b.getAttribute("data-view"); writeUI(); update(); }); });
+  document.querySelectorAll("[data-preset]").forEach(function (b) { b.addEventListener("click", function () { var p = PRESETS[b.getAttribute("data-preset")]; var view = st.outputView; st = Object.assign({ spikeFilter: "none", method: "ema", alpha: 0.25, window: 5, edgeMode: "reflect", zeroPhase: false, outputView: view }, p); writeUI(); update(); }); });
+  writeUI(); update();
+})();
+</script>
+</body>
+</html>

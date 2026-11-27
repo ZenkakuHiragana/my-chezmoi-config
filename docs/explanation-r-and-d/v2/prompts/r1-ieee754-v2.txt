@@ -1,0 +1,21 @@
+以下の依頼に従って HTML 解説資料を作成してください。
+
+【依頼の原文】
+コンピュータの浮動小数点数（IEEE 754 倍精度）では、なぜ `0.1 + 0.2` が `0.3` にならず、大きい数に小さい数を足すと丸ごと消えることがある一方で、ある範囲の整数や小数はぴったり表せるのか。ビット表現から仕組みを理解し、比較や集計で誤差事故を避ける扱い方を判断できる HTML 解説（単一ファイル）を、実測や具体例を交えて作ってほしい。
+
+【適用手順（必須）】
+最初に以下の凍結済み v2 スキル一式を `read` で読み込み、手順に厳密に従って作業してください。
+- `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v2\skill\clear-explainer\SKILL.md`
+- `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v2\skill\clear-explainer\references\visual-design.md`
+- `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v2\skill\clear-explainer\references\audit.md`
+
+【実行環境・作業条件】
+- 作業場所: `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v2\exp\r1-ieee754-v2`
+- 最終成果物: `C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v2\exp\r1-ieee754-v2\index.html`（単一で自己完結する HTML。外部 CDN に依存しないこと）
+- 過去の実験フォルダ（`exp/h1-ieee754-*` 等）は絶対に参照しないこと。
+- 本文は自然な日本語の解説文（です・ます調）で書き、ロールプレイ口調を混ぜないこと。
+- 決定論的 DOM 幾何・構造検査および L0/L1 機械抽出には以下を実行すること：
+  `node "C:/Users/nanashi/.local/share/chezmoi/.pi/work/explanation-r-and-d/v2/skill/clear-explainer/scripts/check-visual.mjs" "<htmlパス>" --out "<出力先dir>" --dump-l1 "<l1_dump.txt>"`
+- 同一モデル族・コンテキスト隔離監査（クリーンルーム事実監査および冷読者監査）は、bash から以下と同一の汚染遮断フラグで別プロセス起動すること（プロンプトはファイルに書き `< file` で渡し、根拠台帳・作業ログは絶対に渡さないこと）：
+  - 事実監査: `pi -p --no-session --no-skills --no-context-files --no-extensions --no-mcp --no-prompt-templates --no-approve --tools read,bash --system-prompt "You are an independent clean-room technical auditor. Respond in plain analytical Japanese." --model anthropic/claude-opus-5-5 --thinking high < audit_fact_prompt.txt > audit_fact_out.md`
+  - 冷読者監査: `pi -p --no-session --no-skills --no-context-files --no-extensions --no-mcp --no-prompt-templates --no-approve --no-tools --system-prompt "You are a strict cold reader auditor. Respond in plain analytical Japanese." --model anthropic/claude-opus-5-5 --thinking medium < audit_cold_prompt.txt > audit_cold_out.md`

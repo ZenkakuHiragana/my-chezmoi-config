@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>clear-explainer v2 盲検比較パック ― 試作の読み比べと検証スコアボード</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --ink: #1e293b;
+  --muted: #475569;
+  --line: #cbd5e1;
+  --surface: #f8fafc;
+  --acc: #0f766e;
+  --acc-bg: #f0fdfa;
+  --blue: #1d4ed8;
+  --blue-bg: #eff6ff;
+  --purple: #6d28d9;
+  --purple-bg: #f5f3ff;
+  --warn: #92400e;
+  --warn-bg: #fffbeb;
+  --bad: #b91c1c;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  line-break: strict;
+}
+main { max-width: 56rem; margin: 0 auto; padding: 28px 20px 80px; }
+h1 { font-size: 1.62rem; line-height: 1.38; margin: 0 0 0.45em; color: #0f172a; }
+.sub { color: var(--muted); font-size: 0.96rem; margin: 0 0 1.4em; max-width: 46em; }
+h2 {
+  font-size: 1.24rem;
+  margin: 2.3em 0 0.7em;
+  padding-top: 0.7em;
+  border-top: 2px solid var(--line);
+  color: #0f172a;
+}
+h3 { font-size: 1.05rem; margin: 1.4em 0 0.5em; color: #0f172a; }
+p { margin: 0 0 0.9em; max-width: 44em; }
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  margin: 1.2em 0 1.6em;
+}
+.btn {
+  display: inline-block;
+  text-decoration: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  padding: 8px 15px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  color: var(--ink);
+}
+.btn-primary {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: #ffffff;
+}
+.btn-blue {
+  background: var(--blue-bg);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.mode-badge {
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--purple-bg);
+  color: var(--purple);
+  border: 1px solid #c4b5fd;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  margin: 1em 0 1.4em;
+}
+.card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: var(--surface);
+}
+.card.highlight { border-color: var(--acc); background: var(--acc-bg); }
+.card-title { font-weight: 700; font-size: 1.02rem; margin: 0 0 0.4em; color: #0f172a; }
+.card-meta { font-size: 0.86rem; color: var(--muted); margin: 0 0 0.9em; line-height: 1.55; }
+.reveal-only { display: none; }
+body.revealed .reveal-only { display: block; }
+body.revealed .reveal-inline { display: inline; }
+.reveal-inline { display: none; }
+.blind-only { display: inline; }
+body.revealed .blind-only { display: none; }
+.quiz {
+  border-left: 4px solid var(--blue);
+  background: var(--blue-bg);
+  padding: 12px 16px;
+  border-radius: 0 8px 8px 0;
+  margin: 1em 0 1.4em;
+}
+.quiz ol { margin: 0.4em 0 0.6em; padding-left: 1.4em; }
+.quiz li { margin-bottom: 0.35em; font-size: 0.93rem; }
+details {
+  margin-top: 0.5em;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+  font-size: 0.9rem;
+}
+details summary { cursor: pointer; font-weight: 700; color: var(--blue); }
+.scroll-strip { overflow-x: auto; padding-bottom: 6px; margin: 1em 0 1.4em; }
+table { border-collapse: collapse; width: 100%; font-size: 0.87rem; line-height: 1.55; }
+th, td { border-bottom: 1px solid var(--line); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--surface); color: #0f172a; white-space: nowrap; }
+td.n, th.n { text-align: right; white-space: nowrap; }
+.ok { color: var(--acc); font-weight: 700; }
+.warn { color: var(--warn); font-weight: 700; }
+.bad { color: var(--bad); font-weight: 700; }
+</style>
+</head>
+<body>
+<main>
+  <h1>clear-explainer v2 盲検比較パック</h1>
+  <p class="sub">先入観なしで「目で読んで分かるか」を確かめるための入口ページです。既定では未見 2 題材の群名（無スキル / v1 / v2）を伏せてランダム順に並べています。読み比べ後に「種明かし」を押すと、全スコアボードが表示されます。</p>
+
+  <div class="toolbar">
+    <span class="mode-badge" id="modeBadge">現在：盲検モード（群名非表示）</span>
+    <button type="button" class="btn btn-primary" id="toggleReveal">種明かし＆全スコアボードを表示</button>
+    <a class="btn btn-blue" href="dogfood-report-v2/index.html">v2 調査報告（R2 実演）を読む</a>
+    <a class="btn" href="../dogfood-report/index.html">前版 v1 の報告書を開く</a>
+  </div>
+
+  <h2>1. まずビフォー・アフター：報告書の冒頭と読み筋（実演）</h2>
+  <p>同じ「検証結果の報告」を、前版 v1 で書いたものと今回凍結した v2 で書き直したものです。最初の 1 画面を開いた瞬間の分かりやすさを見比べてみてください。報告する事実自体が異なるため、厳密な科学的比較ではなく実演枠として置いています。</p>
+  <div class="grid">
+    <div class="card">
+      <div class="card-title">前版 v1 報告書（ビフォー）</div>
+      <div class="card-meta">未定義の赤強調「衝突 4 件」、冒頭 81 字の括弧圧縮文、本文中の生パス混入が残存（NF=6 / W=19）。</div>
+      <a class="btn" href="../dogfood-report/index.html">v1 報告書を開く</a>
+    </div>
+    <div class="card highlight">
+      <div class="card-title">新版 v2 報告書 R2（アフター）</div>
+      <div class="card-meta">日常語の現象から入り、3 色の役割対応・L0〜L4 層構造・生パスの末尾隔離を適用（同族隔離監査済み）。</div>
+      <a class="btn btn-primary" href="dogfood-report-v2/index.html">v2 報告書を開く</a>
+    </div>
+  </div>
+
+  <h2>2. 未見ホールドアウト H3：Node.js イベントループ（3 群・ランダム順）</h2>
+  <p>同じモデル（Claude Opus 5.5）と同一の汚染遮断条件で生成した 3 本です。見た目の視線誘導、冒頭の入りやすさ、途中で読み終えられる区切りを比較してください。</p>
+  <div class="grid">
+    <div class="card">
+      <div class="card-title">
+        <span class="blind-only">試作 X（イベントループ）</span>
+        <span class="reveal-inline">試作 X ＝ 凍結 V1（Opus 5.5）</span>
+      </div>
+      <div class="card-meta">
+        <span class="blind-only">単一 HTML・ランダム配置</span>
+        <span class="reveal-inline">27.1 分 / 16,355 字 / 中立 NF=8 / W=9 / 盲検 F1=0, F2=3</span>
+      </div>
+      <a class="btn" href="exp/h3-eventloop-v1/index.html">試作 X を開く</a>
+    </div>
+    <div class="card">
+      <div class="card-title">
+        <span class="blind-only">試作 Y（イベントループ）</span>
+        <span class="reveal-inline">試作 Y ＝ 凍結 V2（Opus 単一族）</span>
+      </div>
+      <div class="card-meta">
+        <span class="blind-only">単一 HTML・ランダム配置</span>
+        <span class="reveal-inline">32.1 分 / 17,579 字 / 中立 NF=0 / W=0 / 盲検 F1=0, F2=2 (同族2回目 F2=1)</span>
+      </div>
+      <a class="btn" href="exp/h3-eventloop-v2/index.html">試作 Y を開く</a>
+    </div>
+    <div class="card">
+      <div class="card-title">
+        <span class="blind-only">試作 Z（イベントループ）</span>
+        <span class="reveal-inline">試作 Z ＝ 無スキル A（Opus 5.5）</span>
+      </div>
+      <div class="card-meta">
+        <span class="blind-only">単一 HTML・ランダム配置</span>
+        <span class="reveal-inline">13.7 分 / 27,931 字 / 中立 NF=10 / W=17 / 盲検 F1=1, F2=1</span>
+      </div>
+      <a class="btn" href="exp/h3-eventloop-a/index.html">試作 Z を開く</a>
+    </div>
+  </div>
+  <div class="quiz">
+    <strong>事前登録した読後チェック（H3 客観予測 3 問）</strong>
+    <ol>
+      <li>トップレベルで <code>setTimeout(() =&gt; log('T'), 0); Promise.resolve().then(() =&gt; log('P')); log('S');</code> を走らせた出力順は？</li>
+      <li><code>async function f(){ log(1); await Promise.resolve(); log(2); } f(); log(3);</code> の出力順は？</li>
+      <li><code>setTimeout(..., 10)</code> の直後に 300ms の同期ループを走らせたとき、タイマーは 10ms 後に割り込むか、300ms 後に動くか？</li>
+    </ol>
+    <details>
+      <summary>Node.js v26.7.0 実測の正解を見る</summary>
+      <p style="margin:0.5em 0 0">1. <code>S → P → T</code>　／　2. <code>1 → 3 → 2</code>　／　3. 300ms の同期ループ終了後まで実行されない（割り込まない）。</p>
+    </details>
+  </div>
+
+  <h2>3. 未見ホールドアウト H4：UTF-8 符号化と多言語文字列長（2 群・ランダム順）</h2>
+  <p>別モデル族（GPT-6.1 Sol）で、ビット構造の視認性と単一モデル族完結の再現性を確認した 2 本です。</p>
+  <div class="grid">
+    <div class="card">
+      <div class="card-title">
+        <span class="blind-only">試作 P（UTF-8）</span>
+        <span class="reveal-inline">試作 P ＝ 凍結 V2（Sol 単一族）</span>
+      </div>
+      <div class="card-meta">
+        <span class="blind-only">単一 HTML・ランダム配置</span>
+        <span class="reveal-inline">12.9 分 / 8,135 字 (-41%) / 中立 NF=0 / W=0 / 盲検 F1〜F4 すべて 0</span>
+      </div>
+      <a class="btn" href="exp/h4-utf8-v2/index.html">試作 P を開く</a>
+    </div>
+    <div class="card">
+      <div class="card-title">
+        <span class="blind-only">試作 Q（UTF-8）</span>
+        <span class="reveal-inline">試作 Q ＝ 無スキル A（Sol）</span>
+      </div>
+      <div class="card-meta">
+        <span class="blind-only">単一 HTML・ランダム配置</span>
+        <span class="reveal-inline">8.8 分 / 13,766 字 / 中立 NF=0 / W=2 / 盲検 F1〜F4 すべて 0</span>
+      </div>
+      <a class="btn" href="exp/h4-utf8-a/index.html">試作 Q を開く</a>
+    </div>
+  </div>
+  <div class="quiz">
+    <strong>事前登録した読後チェック（H4 客観予測 3 問）</strong>
+    <ol>
+      <li>先頭ビットが <code>10xxxxxx</code> のバイトは文字の先頭バイトか、継続バイトか？</li>
+      <li><code>"😀"</code>（U+1F600）に対して Python <code>len()</code>・Node.js <code>.length</code>・Rust <code>.len()</code> はそれぞれいくつを返すか？</li>
+      <li>UTF-8 バイト列を固定バイト数で途中切断すると何が起き、どう避けるべきか？</li>
+    </ol>
+    <details>
+      <summary>3 言語実測の正解を見る</summary>
+      <p style="margin:0.5em 0 0">1. 継続バイト　／　2. Python <code>1</code>・Node.js <code>2</code>（UTF-16 サロゲートペア）・Rust <code>4</code>（UTF-8 バイト数）　／　3. 不正バイト列や Rust の panic を招く。文字境界（<code>floor_char_boundary</code>）や書記素境界（<code>Intl.Segmenter</code>）で切る。</p>
+    </details>
+  </div>
+
+  <h2>4. 既知欠陥の回帰確認 R1：IEEE 754 倍精度（前版 H1 との直接見比べ）</h2>
+  <p>前回指摘された「64 ビット列の 2 行折返し」「v1 での色分け数式のモノクロ退行」「停止点のない長大構成」が v2 で直ったかを確認する回帰枠です（一般化の証拠ではなく回帰確認）。</p>
+  <div class="grid">
+    <div class="card">
+      <div class="card-title">参考：旧 H1-A（無スキル）</div>
+      <div class="card-meta">色分け数式は好評だったが、64 ビット列が 2 行に折返し・390px 溢れ（NF=8 / W=19）。</div>
+      <a class="btn" href="../exp/h1-ieee754-a/index.html">旧 H1-A を開く</a>
+    </div>
+    <div class="card">
+      <div class="card-title">参考：旧 H1-C（凍結 v1）</div>
+      <div class="card-meta">正確性は改善したが数式がモノクロ退行・低コントラスト 17 件（NF=17 / W=10）。</div>
+      <a class="btn" href="../exp/h1-ieee754-c/index.html">旧 H1-C (v1) を開く</a>
+    </div>
+    <div class="card highlight">
+      <div class="card-title">新版：R1-V2（Opus 単一族）</div>
+      <div class="card-meta">4 色対応＋色分け数式 2 箇所復活・64 ビット 1 行維持・L0〜L4 層構造（NF=0 / W=1† / 盲検 F1=1, F2=0）。</div>
+      <a class="btn btn-primary" href="exp/r1-ieee754-v2/index.html">新版 R1-V2 を開く</a>
+    </div>
+  </div>
+
+  <section class="reveal-only" id="scoreboard">
+    <h2>5. 種明かし：両スコアボード全データ（生存者バイアスなし）</h2>
+    <p>全 6 本の新生成は失敗・タイムアウト 0 件で完走しました。全群の数値・ハッシュ・残存欠陥を省略せず掲載します。</p>
+    <div class="scroll-strip">
+      <table>
+        <thead>
+          <tr>
+            <th>題材・群</th>
+            <th>盲検ラベル</th>
+            <th class="n">所要時間</th>
+            <th class="n">容量 / 文字数</th>
+            <th class="n">中立 NF</th>
+            <th class="n">契約 FF / W / 免除</th>
+            <th>盲検事実監査 F1 / F2 / F3 / F4</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>H3 無スキル A (Opus)</td><td>試作 Z</td><td class="n">822s (13.7m)</td><td class="n">90.0 KB / 27,931</td>
+            <td class="n bad">10</td><td class="n">10 / 17 / 0</td><td class="bad">1 / 1 / 0 / 1 (Sol)</td>
+          </tr>
+          <tr>
+            <td>H3 凍結 V1 (Opus)</td><td>試作 X</td><td class="n">1,627s (27.1m)</td><td class="n">61.5 KB / 16,355</td>
+            <td class="n warn">8</td><td class="n">8 / 9 / 0</td><td>0 / 3 / 0 / 0 (Sol)</td>
+          </tr>
+          <tr>
+            <td><strong>H3 凍結 V2 (Opus 単一族)</strong></td><td><strong>試作 Y</strong></td><td class="n">1,927s (32.1m)</td><td class="n">62.4 KB / 17,579</td>
+            <td class="n ok">0</td><td class="n ok">0 / 0 / 0</td><td><strong>0</strong> / 2 / 0 / 3 (Sol)<br>同族2回目: <strong>0</strong> / 1 / 0 / 1 (Opus)</td>
+          </tr>
+          <tr>
+            <td>H4 無スキル A (Sol)</td><td>試作 Q</td><td class="n">527s (8.8m)</td><td class="n">51.6 KB / 13,766</td>
+            <td class="n ok">0</td><td class="n">0 / 2 / 0</td><td class="ok">0 / 0 / 0 / 0 (Opus)</td>
+          </tr>
+          <tr>
+            <td><strong>H4 凍結 V2 (Sol 単一族)</strong></td><td><strong>試作 P</strong></td><td class="n">774s (12.9m)</td><td class="n">29.0 KB / 8,135</td>
+            <td class="n ok">0</td><td class="n ok">0 / 0 / 0</td><td class="ok"><strong>0 / 0 / 0 / 0</strong> (Opus)</td>
+          </tr>
+          <tr>
+            <td><strong>R1 回帰 V2 (Opus 単一族)</strong></td><td>R1-V2</td><td class="n">1,772s (29.5m)</td><td class="n">53.5 KB / 16,997</td>
+            <td class="n ok">0</td><td class="n ok">0 / 1† / 0</td><td><span class="bad">1</span> / 0 / 0 / 1 (Sol)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <h2>6. 凍結済み v2 手順・検査器・設計記録</h2>
+  <div class="toolbar">
+    <a class="btn" href="skill/clear-explainer/SKILL.md">SKILL.md</a>
+    <a class="btn" href="skill/clear-explainer/references/visual-design.md">visual-design.md</a>
+    <a class="btn" href="skill/clear-explainer/references/audit.md">audit.md</a>
+    <a class="btn" href="skill/clear-explainer/scripts/check-visual.mjs">check-visual.mjs</a>
+    <a class="btn" href="review/preregistration-v3.md">事前登録 v3</a>
+    <a class="btn" href="review/freeze-log-v2.md">凍結・較正ログ</a>
+  </div>
+</main>
+<script>
+(() => {
+  const btn = document.getElementById("toggleReveal");
+  const badge = document.getElementById("modeBadge");
+  btn.addEventListener("click", () => {
+    const on = document.body.classList.toggle("revealed");
+    badge.textContent = on ? "現在：種明かしモード（群名・全スコア表示）" : "現在：盲検モード（群名非表示）";
+    btn.textContent = on ? "盲検モードに戻す" : "種明かし＆全スコアボードを表示";
+  });
+})();
+</script>
+</body>
+</html>

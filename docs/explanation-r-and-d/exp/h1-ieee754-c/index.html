@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>0.1 + 0.2 はなぜ 0.3 にならないのか ― IEEE 754 倍精度をビットから読む</title>
+<style>:root{--fg:#1f2328;--muted:#5b636e;--bg:#fff;--soft:#f5f7fa;--line:#dde3ea;--accent:#2f7ed8;--warn:#d9485f;--ok:#3a9b5c;--s:#d9485f;--e:#2f7ed8;--f:#3a9b5c}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;color:var(--fg);background:var(--bg);font-family:'Hiragino Sans','Noto Sans JP','Yu Gothic UI','Meiryo',sans-serif;line-height:1.85;font-size:17px}
+main{max-width:760px;margin:0 auto;padding:28px 20px 80px}
+h1{font-size:1.75rem;line-height:1.4;margin:.2em 0 .6em}
+h2{font-size:1.35rem;line-height:1.45;margin:2.6em 0 .7em;padding-top:.6em;border-top:1px solid var(--line)}
+h3{font-size:1.1rem;margin:1.8em 0 .5em}
+p{margin:.8em 0}
+code,pre,.mono{font-family:ui-monospace,'Cascadia Mono',Consolas,monospace;font-size:.9em}
+code{background:var(--soft);padding:.08em .32em;border-radius:4px;overflow-wrap:anywhere}
+pre{background:#f6f8fa;border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto;line-height:1.55;font-size:.86rem}
+pre code{background:none;padding:0;overflow-wrap:normal}
+.out{color:#7a4b00}
+figure{margin:1.6em 0;padding:14px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;max-width:620px;height:auto;margin:0 auto}
+figcaption{font-size:.9rem;color:var(--muted);margin-top:.6em;line-height:1.65}
+table{border-collapse:collapse;width:100%;font-size:.92rem;margin:1em 0}
+th,td{border:1px solid var(--line);padding:6px 8px;vertical-align:top;text-align:left}
+th{background:var(--soft)}
+.tablewrap{overflow-x:auto}
+.lead{font-size:1.05rem}
+.q{background:var(--soft);border-left:4px solid var(--accent);padding:10px 14px;border-radius:0 8px 8px 0}
+.note{font-size:.9rem;color:var(--muted)}
+.bitrow{margin:0 0 14px}
+.bitlabel{display:flex;flex-wrap:wrap;gap:.2em .8em;align-items:baseline;font-size:.95rem}
+.bitnote{color:var(--muted);font-size:.82rem}
+.bits{display:flex;flex-wrap:wrap;gap:3px;margin:4px 0 2px;font-family:ui-monospace,'Cascadia Mono',Consolas,monospace;font-size:.82rem;line-height:1.3}
+.nib{padding:2px 3px;border-radius:3px;color:#fff;letter-spacing:.04em}
+.nib.s{background:var(--s)}.nib.e{background:var(--e)}.nib.f{background:var(--f)}
+.nib.last{outline:2px solid #e08a00;outline-offset:1px}
+.sep{width:6px}
+.bitdec{font-size:.8rem;color:var(--muted)}
+.legend span{display:inline-block;padding:0 .4em;border-radius:3px;color:#fff;font-size:.8rem;margin-right:.3em}
+.flow{display:flex;flex-direction:column;gap:6px;max-width:560px;margin:0 auto}
+.flow .st{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--soft)}
+.flow .st b{display:block;font-size:.85rem;color:var(--muted);font-weight:600}
+.flow .st code{background:none;padding:0;font-size:.85rem}
+.flow .ar{text-align:center;color:#e08a00;font-size:.85rem;line-height:1.3}
+.flow .ar::before{content:"↓ ";font-weight:700}
+footer{margin-top:3em;border-top:1px solid var(--line);padding-top:1em;font-size:.88rem;color:var(--muted)}
+footer li{margin:.3em 0}
+footer a{overflow-wrap:anywhere;word-break:break-all}
+@media (max-width:480px){body{font-size:16px}main{padding:18px 14px 60px}h1{font-size:1.45rem}figure{padding:10px 8px}}
+td code,th code{overflow-wrap:break-word}
+@media (max-width:600px){
+  .tablewrap table,.tablewrap tbody,.tablewrap tr,.tablewrap td{display:block;width:100%}
+  .tablewrap tr:first-child{display:none}
+  .tablewrap tr{border:1px solid var(--line);border-radius:8px;margin:0 0 10px;padding:6px 10px;background:#fff}
+  .tablewrap td{border:none;padding:3px 0}
+  .tablewrap td::before{content:attr(data-label);display:block;font-size:.78rem;color:var(--muted);font-weight:600}
+  .tablewrap td:first-child{font-weight:600}
+}
+</style>
+</head>
+<body>
+<main>
+<h1>0.1 + 0.2 はなぜ 0.3 にならないのか<br><small style="font-size:.62em;font-weight:500">― IEEE 754 倍精度をビットから読み、比較と集計の事故を避ける</small></h1>
+
+<p class="lead">Python でも JavaScript でも C でも、倍精度の浮動小数点数（double）では次のことが起きます。</p>
+
+<pre><code>&gt;&gt;&gt; 0.1 + 0.2       # 0.3 にならない
+<span class="out">0.30000000000000004</span>
+&gt;&gt;&gt; 1e16 + 1        # 足した 1 が消える
+<span class="out">1e+16</span>
+&gt;&gt;&gt; 1e16 + 3        # 3 足して 4 増える
+<span class="out">1.0000000000000004e+16</span>
+&gt;&gt;&gt; 0.5 + 0.25 == 0.75
+<span class="out">True</span>        # こちらはぴったり
+&gt;&gt;&gt; 2**53 - 1.0 + 1.0 == 2**53
+<span class="out">True</span>        # 2⁵³ までの整数はぴったり</code></pre>
+
+<p>どれもバグではなく、同じひとつの仕組みから出てくる結果です。その仕組みは一文で言えます。<strong>double が持てるのは「53 ビットに収まる整数 × 2 の累乗」の形の数だけで、それ以外の数は最寄りの「持てる数」に丸められる。しかも持てる数どうしの間隔は、値が大きくなるほど広がる。</strong></p>
+
+<p>この記事では、まず 64 ビットの中身からこの「持てる数の格子」を組み立て、それを使って三つの現象（0.3 にならない・小さい数が消える・ぴったり表せる範囲がある）を説明します。最後に、その格子のどこが原因かに応じて、比較と集計の扱い方を選べるようにします。</p>
+
+<h2 id="bits">64 ビットの中身：符号・指数・仮数</h2>
+
+<p>double は 64 ビットを三つに分けて使います。先頭 1 ビットが<span style="color:var(--s);font-weight:700">符号</span>、続く 11 ビットが<span style="color:var(--e);font-weight:700">指数</span>、残り 52 ビットが<span style="color:var(--f);font-weight:700">仮数</span>です。指数フィールドの値を E、仮数フィールドを 52 ビットの整数 F として読むと、普通の数（0 や極端に小さい数、無限大などを除く）の値は次の式で決まります。</p>
+
+<p style="text-align:center"><code>値 = (−1)<sup>符号</sup> × (2<sup>52</sup> + F) × 2<sup>E − 1075</sup></code></p>
+
+<p>見慣れた書き方では「1.仮数 × 2<sup>E−1023</sup>」ですが、ここでは<strong>先頭の 1 を補った 53 ビットの整数 m = 2<sup>52</sup> + F に、2 の累乗を掛けたもの</strong>として読みます。JavaScript の仕様（ECMA-262）も Number 型の値をまさにこの形、つまり「2<sup>52</sup> 以上 2<sup>53</sup> 未満の整数 m と 2<sup>e</sup> の積」と定義しています。こう読むと、後の話がすべて整数の話になります。</p>
+
+<p>実際に 0.1、0.2、0.3、そして 0.1 + 0.2 の結果のビット列を取り出すと、こうなっています（Python の <code>struct</code>、JavaScript の <code>DataView</code>、C の <code>memcpy</code> で取り出した 16 進表記は 3 つとも同じでした）。</p>
+
+<figure>
+<p class="legend" style="margin:0 0 8px"><span style="background:var(--s)">符号 1</span><span style="background:var(--e)">指数 11</span><span style="background:var(--f)">仮数 52</span><span style="background:#fff;color:#e08a00;outline:2px solid #e08a00">末尾 4 ビット</span></p>
+<div class="bitrow"><div class="bitlabel"><code>0.1</code><span class="bitnote">格納値 0.1000000000000000055511…</span></div><div class="bits"><span class="nib s">0</span><span class="nib e">0111</span><span class="nib e">1111</span><span class="nib e">011</span><span class="sep"></span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f last">1010</span></div><div class="bitdec">指数 1019 − 1023 = <b>-4</b> ／ 仮数 1.100110… ／ 16進 <code>3fb999999999999a</code></div></div>
+<div class="bitrow"><div class="bitlabel"><code>0.2</code><span class="bitnote">格納値 0.2000000000000000111022…</span></div><div class="bits"><span class="nib s">0</span><span class="nib e">0111</span><span class="nib e">1111</span><span class="nib e">100</span><span class="sep"></span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f">1001</span><span class="nib f last">1010</span></div><div class="bitdec">指数 1020 − 1023 = <b>-3</b> ／ 仮数 1.100110… ／ 16進 <code>3fc999999999999a</code></div></div>
+<div class="bitrow"><div class="bitlabel"><code>0.3</code><span class="bitnote">格納値 0.2999999999999999888977…</span></div><div class="bits"><span class="nib s">0</span><span class="nib e">0111</span><span class="nib e">1111</span><span class="nib e">101</span><span class="sep"></span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f last">0011</span></div><div class="bitdec">指数 1021 − 1023 = <b>-2</b> ／ 仮数 1.001100… ／ 16進 <code>3fd3333333333333</code></div></div>
+<div class="bitrow"><div class="bitlabel"><code>0.1 + 0.2</code><span class="bitnote">結果 0.3000000000000000444089…</span></div><div class="bits"><span class="nib s">0</span><span class="nib e">0111</span><span class="nib e">1111</span><span class="nib e">101</span><span class="sep"></span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f">0011</span><span class="nib f last">0100</span></div><div class="bitdec">指数 1021 − 1023 = <b>-2</b> ／ 仮数 1.001100… ／ 16進 <code>3fd3333333333334</code></div></div>
+<figcaption>図1　実測したビット列。0.1 と 0.2 は仮数がまったく同じで指数だけが 1 違う（0.2 = 0.1 × 2 なので当然）。仮数は 1001 の繰り返しで、本来は無限に続くところを 52 ビットで打ち切り、末尾を 1001 → 1010 と切り上げている。0.3 と 0.1 + 0.2 は末尾 4 ビットの 0011 と 0100 だけが違う。</figcaption>
+</figure>
+
+<p>0.1 の仮数に現れる 1001 1001 … の繰り返しが、すべての出発点です。10 進数の 1/3 が 0.333… と終わらないのと同じで、1/10 は 2 進数では終わらない小数になります。分母の 10 に素因数 5 が含まれていて、2 進数の桁（分母が 2 の累乗）ではどうやっても割り切れないからです。52 ビットで打ち切るしかなく、その時点で 0.1 は 0.1 ではなくなります。</p>
+
+<h2 id="grid">持てる数は「格子」に並ぶ</h2>
+
+<p>式から直接わかることがあります。指数 E を一つ固定すると、m は 2<sup>52</sup> から 2<sup>53</sup> − 1 まで 1 刻みで動くので、2<sup>k</sup> 以上 2<sup>k+1</sup> 未満の範囲には<strong>ちょうど 2<sup>52</sup> 個の値が等間隔に並びます</strong>。間隔は 2<sup>k−52</sup> です。この「隣の double までの距離」を ulp（unit in the last place）と呼び、Python では <code>math.ulp(x)</code> で実際に測れます。</p>
+
+<figure>
+<svg viewBox="0 0 420 400" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="値の大きさと隣の double までの間隔" font-family="'Hiragino Sans','Noto Sans JP','Yu Gothic UI','Meiryo',sans-serif">
+<line x1="62.0" y1="24" x2="62.0" y2="330" stroke="#eee"/>
+<text x="62.0" y="346" font-size="11" text-anchor="middle" fill="#555">10<tspan dy="-5" font-size="9">-4</tspan></text>
+<line x1="116.1" y1="24" x2="116.1" y2="330" stroke="#eee"/>
+<text x="116.1" y="346" font-size="11" text-anchor="middle" fill="#555">10<tspan dy="-5" font-size="9">0</tspan></text>
+<line x1="170.2" y1="24" x2="170.2" y2="330" stroke="#eee"/>
+<text x="170.2" y="346" font-size="11" text-anchor="middle" fill="#555">10<tspan dy="-5" font-size="9">4</tspan></text>
+<line x1="224.2" y1="24" x2="224.2" y2="330" stroke="#eee"/>
+<text x="224.2" y="346" font-size="11" text-anchor="middle" fill="#555">10<tspan dy="-5" font-size="9">8</tspan></text>
+<line x1="278.3" y1="24" x2="278.3" y2="330" stroke="#eee"/>
+<text x="278.3" y="346" font-size="11" text-anchor="middle" fill="#555">10<tspan dy="-5" font-size="9">12</tspan></text>
+<line x1="332.4" y1="24" x2="332.4" y2="330" stroke="#eee"/>
+<text x="332.4" y="346" font-size="11" text-anchor="middle" fill="#555">10<tspan dy="-5" font-size="9">16</tspan></text>
+<line x1="386.5" y1="24" x2="386.5" y2="330" stroke="#eee"/>
+<text x="386.5" y="346" font-size="11" text-anchor="middle" fill="#555">10<tspan dy="-5" font-size="9">20</tspan></text>
+<line x1="62" y1="330.0" x2="400" y2="330.0" stroke="#eee"/>
+<text x="56" y="334.0" font-size="11" text-anchor="end" fill="#555">10<tspan dy="-5" font-size="9">-20</tspan></text>
+<line x1="62" y1="268.8" x2="400" y2="268.8" stroke="#eee"/>
+<text x="56" y="272.8" font-size="11" text-anchor="end" fill="#555">10<tspan dy="-5" font-size="9">-15</tspan></text>
+<line x1="62" y1="207.6" x2="400" y2="207.6" stroke="#eee"/>
+<text x="56" y="211.6" font-size="11" text-anchor="end" fill="#555">10<tspan dy="-5" font-size="9">-10</tspan></text>
+<line x1="62" y1="146.4" x2="400" y2="146.4" stroke="#eee"/>
+<text x="56" y="150.4" font-size="11" text-anchor="end" fill="#555">10<tspan dy="-5" font-size="9">-5</tspan></text>
+<line x1="62" y1="85.2" x2="400" y2="85.2" stroke="#eee"/>
+<text x="56" y="89.2" font-size="11" text-anchor="end" fill="#555">10<tspan dy="-5" font-size="9">0</tspan></text>
+<line x1="62" y1="24.0" x2="400" y2="24.0" stroke="#eee"/>
+<text x="56" y="28.0" font-size="11" text-anchor="end" fill="#555">10<tspan dy="-5" font-size="9">5</tspan></text>
+<rect x="62" y="24" width="338" height="306" fill="none" stroke="#999"/>
+<path d="M62.00,328.38 L63.17,328.38 L63.17,324.70 L67.24,324.70 L67.24,321.01 L71.31,321.01 L71.31,317.33 L75.38,317.33 L75.38,313.65 L79.45,313.65 L79.45,309.96 L83.52,309.96 L83.52,306.28 L87.59,306.28 L87.59,302.59 L91.66,302.59 L91.66,298.91 L95.73,298.91 L95.73,295.22 L99.80,295.22 L99.80,291.54 L103.87,291.54 L103.87,287.85 L107.94,287.85 L107.94,284.17 L112.01,284.17 L112.01,280.48 L116.08,280.48 L116.08,276.80 L120.15,276.80 L120.15,273.11 L124.22,273.11 L124.22,269.43 L128.29,269.43 L128.29,265.75 L132.36,265.75 L132.36,262.06 L136.43,262.06 L136.43,258.38 L140.50,258.38 L140.50,254.69 L144.57,254.69 L144.57,251.01 L148.64,251.01 L148.64,247.32 L152.71,247.32 L152.71,243.64 L156.78,243.64 L156.78,239.95 L160.85,239.95 L160.85,236.27 L164.92,236.27 L164.92,232.58 L168.99,232.58 L168.99,228.90 L173.06,228.90 L173.06,225.22 L177.13,225.22 L177.13,221.53 L181.20,221.53 L181.20,217.85 L185.27,217.85 L185.27,214.16 L189.34,214.16 L189.34,210.48 L193.41,210.48 L193.41,206.79 L197.48,206.79 L197.48,203.11 L201.55,203.11 L201.55,199.42 L205.62,199.42 L205.62,195.74 L209.69,195.74 L209.69,192.05 L213.76,192.05 L213.76,188.37 L217.83,188.37 L217.83,184.68 L221.90,184.68 L221.90,181.00 L225.97,181.00 L225.97,177.32 L230.04,177.32 L230.04,173.63 L234.11,173.63 L234.11,169.95 L238.18,169.95 L238.18,166.26 L242.25,166.26 L242.25,162.58 L246.32,162.58 L246.32,158.89 L250.39,158.89 L250.39,155.21 L254.46,155.21 L254.46,151.52 L258.53,151.52 L258.53,147.84 L262.60,147.84 L262.60,144.15 L266.67,144.15 L266.67,140.47 L270.74,140.47 L270.74,136.78 L274.81,136.78 L274.81,133.10 L278.88,133.10 L278.88,129.42 L282.95,129.42 L282.95,125.73 L287.02,125.73 L287.02,122.05 L291.09,122.05 L291.09,118.36 L295.16,118.36 L295.16,114.68 L299.23,114.68 L299.23,110.99 L303.30,110.99 L303.30,107.31 L307.37,107.31 L307.37,103.62 L311.44,103.62 L311.44,99.94 L315.51,99.94 L315.51,96.25 L319.58,96.25 L319.58,92.57 L323.65,92.57 L323.65,88.88 L327.72,88.88 L327.72,85.20 L331.79,85.20 L331.79,81.52 L335.86,81.52 L335.86,77.83 L339.93,77.83 L339.93,74.15 L344.00,74.15 L344.00,70.46 L348.07,70.46 L348.07,66.78 L352.14,66.78 L352.14,63.09 L356.21,63.09 L356.21,59.41 L360.28,59.41 L360.28,55.72 L364.35,55.72 L364.35,52.04 L368.42,52.04 L368.42,48.35 L372.49,48.35 L372.49,44.67 L376.56,44.67 L376.56,40.98 L380.63,40.98 L380.63,37.30 L384.70,37.30 L384.70,33.62 L388.77,33.62 L388.77,29.93 L392.83,29.93 L392.83,26.25 L396.90,26.25 L396.90,22.56 L400.00,22.56" fill="none" stroke="#2f7ed8" stroke-width="2"/>
+<line x1="62" y1="85.2" x2="400" y2="85.2" stroke="#d9485f" stroke-dasharray="5 4"/>
+<text x="68" y="79.2" font-size="11" fill="#d9485f">間隔 = 1（これより上では整数が飛び飛び）</text>
+<circle cx="109.0" cy="284.2" r="4" fill="#d9485f"/>
+<text x="117.0" y="298.2" font-size="11" fill="#333">0.3: 5.55e-17</text>
+<circle cx="197.2" cy="206.8" r="4" fill="#d9485f"/>
+<text x="205.2" y="220.8" font-size="11" fill="#333">100万: 1.16e-10</text>
+<circle cx="331.8" cy="81.5" r="4" fill="#d9485f"/>
+<text x="339.8" y="95.5" font-size="11" fill="#333">2⁵³ で間隔 2</text>
+<circle cx="386.5" cy="33.6" r="4" fill="#d9485f"/>
+<text x="378.5" y="25.6" font-size="11" text-anchor="end" fill="#333">10²⁰ で 16384</text>
+<circle cx="75.5" cy="313.6" r="4" fill="#d9485f"/>
+<text x="83.5" y="327.6" font-size="11" fill="#333">0.001: 2.17e-19</text>
+<text x="231.0" y="366" font-size="12" text-anchor="middle" fill="#333">値の大きさ（対数目盛）</text>
+<text x="14" y="177.0" font-size="12" text-anchor="middle" fill="#333" transform="rotate(-90 14 177.0)">隣の double までの間隔（対数目盛）</text>
+<text x="231.0" y="386" font-size="11" text-anchor="middle" fill="#666">2 の累乗をまたぐたびに間隔が 2 倍。比 間隔/値 は 2⁻⁵³〜2⁻⁵² のまま</text>
+</svg>
+<figcaption>図2　<code>math.ulp</code> で実測した、値の大きさと隣の double までの間隔。2 の累乗をまたぐたびに間隔が 2 倍になる階段になっている。0.3 の付近では 5.55×10<sup>−17</sup> 刻みなのに、100 万の付近では 1.16×10<sup>−10</sup>、2<sup>53</sup>（約 9×10<sup>15</sup>）で 2、10<sup>20</sup> では 16384 刻みになる。</figcaption>
+</figure>
+
+<p>この図が記事全体の地図です。間隔と値の比はどこでもほぼ一定（2<sup>−53</sup>〜2<sup>−52</sup>、10 進で約 16 桁）なので、「有効数字が約 16 桁」という説明はこの比のことを言っています。一方で<strong>間隔の絶対的な大きさは、値に比例して何十桁にもわたって変わります</strong>。比較や集計の事故の多くは、この絶対的な間隔を見落とすところから起きます。</p>
+
+<h2 id="three-steps">計算のたびに起きる丸め</h2>
+
+<p>double の計算は、次の段階を順にたどります。JavaScript の仕様では、足し算は「二つの値の正確な実数和を求め、それを Number 値に丸める」と定義され、丸め方は「最も近い値、同じ距離なら m が偶数の方」と決められています（IEEE 754 の roundTiesToEven に当たるとも明記されています）。下の値は実際に Python で取り出したものです（丸める前の正確な和は、Python の <code>fractions.Fraction</code> で格納値どうしを分数として足して求めました）。</p>
+
+<figure>
+<div class="flow">
+<div class="st"><b>書いた式</b><code>0.1 + 0.2</code></div>
+<div class="ar">リテラルを最寄りの格子点へ</div>
+<div class="st"><b>① 入力の丸め</b><code>0.1</code> → <code>0.1000000000000000055511151231257827021181583404541015625</code><br><code>0.2</code> → <code>0.200000000000000011102230246251565404236316680908203125</code></div>
+<div class="ar">演算は一度正確に計算して</div>
+<div class="st"><b>② 演算: 格納値どうしの正確な和</b><code>0.3000000000000000166533453693773481063544750213623046875</code></div>
+<div class="ar">結果の大きさの格子へ 1 回だけ丸める</div>
+<div class="st"><b>③ 演算の丸め: 最寄りの格子点へ</b><code>0.3000000000000000444089209850062616169452667236328125</code></div>
+<div class="ar">中身は変えずに見せ方だけ決める</div>
+<div class="st"><b>④ 表示: 元の double に戻る最短の 10 進表記</b><code>0.30000000000000004</code></div>
+</div>
+<figcaption>図3　<code>0.1 + 0.2</code> の 4 段階。ずれが生まれるのは ① と ③ の 2 か所で、④ は見せ方を決めるだけ。</figcaption>
+</figure>
+
+<p>④ の表示の段階にも注意が要ります。Python も JavaScript も、「その double に戻せる最も短い 10 進表記」を表示します（Python の公式文書と、ECMA-262 の Number::toString の定義による）。0.1 の格納値は 0.1000000000000000055… ですが、<code>0.1</code> と書けば同じ double に戻るので <code>0.1</code> と表示されます。表示が <code>0.1</code> だから中身も 0.1 だ、とは言えません。</p>
+
+<h3>なぜ 0.30000000000000004 になるのか</h3>
+
+<p>格納値のずれを並べると理由が見えます。0.1 は本当の値より 5.55×10<sup>−18</sup> 大きく、0.2 は 1.11×10<sup>−17</sup> 大きく格納されています。どちらも切り上げ側に丸められたので、正確な和は本当の 0.3 より 1.67×10<sup>−17</sup> 大きくなります。ところがリテラル <code>0.3</code> の格納値は、本当の 0.3 より 1.11×10<sup>−17</sup> <em>小さい</em>側にあります。</p>
+
+<figure>
+<svg viewBox="0 0 460 470" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="0.3 付近で double が取れる値と、0.1+0.2 の正確な和の位置" font-family="'Hiragino Sans','Noto Sans JP','Yu Gothic UI','Meiryo',sans-serif">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e08a00"/></marker></defs>
+<line x1="178" y1="25" x2="178" y2="440" stroke="#555" stroke-width="2"/>
+<text x="178" y="18" font-size="12" text-anchor="middle" fill="#555">大きい ↑</text>
+<circle cx="178" cy="420.0" r="6" fill="#333"/>
+<text x="138" y="424.0" font-size="11" text-anchor="end" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace" fill="#333">m=…594</text>
+<text x="194" y="424.0" font-size="13" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace" fill="#333">0.29999999999999993</text>
+<circle cx="178" cy="296.7" r="6" fill="#2f7ed8"/>
+<text x="138" y="300.7" font-size="11" text-anchor="end" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace" fill="#2f7ed8">m=…595</text>
+<text x="194" y="300.7" font-size="13" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace" fill="#2f7ed8">0.3</text>
+<text x="194" y="317.7" font-size="12" fill="#2f7ed8">← リテラル 0.3 の格納値</text>
+<circle cx="178" cy="173.3" r="6" fill="#3a9b5c"/>
+<text x="138" y="177.3" font-size="11" text-anchor="end" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace" fill="#3a9b5c">m=…596</text>
+<text x="194" y="177.3" font-size="13" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace" fill="#3a9b5c">0.30000000000000004</text>
+<text x="194" y="194.3" font-size="12" fill="#3a9b5c">← 0.1+0.2 の結果（m が偶数の側）</text>
+<circle cx="178" cy="50.0" r="6" fill="#333"/>
+<text x="138" y="54.0" font-size="11" text-anchor="end" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace" fill="#333">m=…597</text>
+<text x="194" y="54.0" font-size="13" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace" fill="#333">0.3000000000000001</text>
+<line x1="170" y1="272.0" x2="186" y2="272.0" stroke="#d9485f" stroke-width="3"/>
+<text x="194" y="276.0" font-size="12" fill="#d9485f">本当の 0.3（格子の上には無い）</text>
+<line x1="138" y1="235.0" x2="450" y2="235.0" stroke="#999" stroke-dasharray="4 4"/>
+<text x="450" y="229.0" font-size="11" text-anchor="end" fill="#777">2 点のちょうど中点</text>
+<path d="M144,235.0 l-10,-6 v12 z" fill="#e08a00"/>
+<text x="130" y="257.0" font-size="12" text-anchor="end" fill="#e08a00">正確な和</text>
+<text x="130" y="272.0" font-size="11" text-anchor="end" fill="#e08a00">＝ちょうど中点</text>
+<path d="M148,231.0 C148,204.2 158,177.3 169,176.3" fill="none" stroke="#e08a00" stroke-width="2" marker-end="url(#ah)"/>
+<text x="230.0" y="460.0" font-size="12" text-anchor="middle" fill="#555">隣り合う点の間隔はどこも 2⁻⁵⁴ ≈ 5.55×10⁻¹⁷</text>
+</svg>
+<figcaption>図4　0.3 付近で double が取れる値（● の列、間隔 2<sup>−54</sup>）。正確な和はリテラル 0.3 の格納値（m = …595、奇数）からちょうど 2<sup>−55</sup>（間隔の半分）上、つまり二点のちょうど中点にある。同じ距離なら m が偶数の側を選ぶ規則で …596 に丸められ、結果は 0.3 の格納値とちょうど 1 目盛り（1 ulp）違う。</figcaption>
+</figure>
+
+<p>二つのずれを足すと 1.67×10<sup>−17</sup> + 1.11×10<sup>−17</sup> で、ちょうど半目盛り（2<sup>−55</sup> ≈ 2.78×10<sup>−17</sup>）になります。分数で書くと、0.1 の格納値は 3602879701896397 / 2<sup>55</sup>、0.2 はその 2 倍なので、正確な和は 10808639105689191 / 2<sup>55</sup>。0.3 の格納値（10808639105689190 / 2<sup>55</sup>）とその一つ上（10808639105689192 / 2<sup>55</sup>）のちょうど真ん中です。同じ距離なので「m が偶数の側」の規則が働き、偶数の …596 側、つまり上に丸められました。</p>
+
+<p>まとめると、「0.1 と 0.2 は上にずれ、0.3 は下にずれていた」ために正確な和が中点に落ち、同点の規則で上に決まった、ということです。足し算そのものは仕様どおりに丸めています。これは入力と演算を切り分けて確かめられます。</p>
+
+<pre><code>from fractions import Fraction as F
+# 本当の 1/10 + 2/10 を 1 回だけ丸める
+float(F(1, 10) + F(2, 10))
+<span class="out">0.3</span>        # == 0.3 も True
+# 格納済みの 0.1 と 0.2 の正確な和を
+# 1 回だけ丸める
+float(F(0.1) + F(0.2))
+<span class="out">0.30000000000000004</span>
+           # float の 0.1 + 0.2 と同じ値</code></pre>
+
+<p>入力を丸めなければ 0.3 になり、入力を丸めた後なら、演算を正確にしても 0.30000000000000004 になります。犯人は ① の入力の丸めです。</p>
+
+<p>丸めが演算ごとに起きることから、計算の順番でも結果が変わります。<code>(0.1 + 0.2) + 0.3</code> は <code>0.6000000000000001</code>、<code>0.1 + (0.2 + 0.3)</code> は <code>0.6</code> でした（Python・JavaScript・C で同じ）。ECMA-262 も足し算について「可換だが、結合的とは限らない」と注記しています。</p>
+
+<h2 id="absorb">大きい数に小さい数を足すと消える</h2>
+
+<p>今度は ③ の演算の丸めが主役です。正確な和が格子点からずれていれば、最寄りの格子点に戻されます。ということは、<strong>足される数と同じ符号の数を足すとき、足す数が「足される数の間隔の半分」より小さいと、正確な和は元の格子点のほうが近いままなので、結果は元の値に戻ります</strong>。足した分が丸ごと消えるわけです。（逆向き、つまり 0 に近づく向きに足すときは、足される数が 2 の累乗ちょうどだとその内側の間隔が半分になるので、境目も半分になります。たとえば <code>-1.0 + 8.3e-17</code> は <code>-0.9999999999999999</code> になり、消えません。）</p>
+
+<p>1e16（10<sup>16</sup>）は 2<sup>53</sup> と 2<sup>54</sup> の間にあり、間隔は 2 です。つまりこの範囲の double は偶数しか取れません。</p>
+
+<figure>
+<svg viewBox="0 0 420 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="1e16 付近では double は偶数しか取れず、ちょうど中間は仮数が偶数の側へ丸まる" font-family="'Hiragino Sans','Noto Sans JP','Yu Gothic UI','Meiryo',sans-serif">
+<defs><marker id="ah4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e08a00"/></marker></defs>
+<line x1="20" y1="120" x2="410" y2="120" stroke="#555" stroke-width="2"/>
+<circle cx="30.0" cy="120" r="7" fill="#2f7ed8"/>
+<text x="30.0" y="164" font-size="12" text-anchor="middle" fill="#2f7ed8">m奇</text>
+<text x="30.0" y="146" font-size="12" text-anchor="middle" fill="#333" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace">-2</text>
+<line x1="76.2" y1="114" x2="76.2" y2="126" stroke="#bbb" stroke-width="2"/>
+<text x="76.2" y="146" font-size="12" text-anchor="middle" fill="#333" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace">-1</text>
+<circle cx="122.5" cy="120" r="7" fill="#3a9b5c"/>
+<text x="122.5" y="164" font-size="12" text-anchor="middle" fill="#3a9b5c">m偶</text>
+<text x="122.5" y="146" font-size="12" text-anchor="middle" fill="#333" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace">0</text>
+<line x1="168.8" y1="114" x2="168.8" y2="126" stroke="#bbb" stroke-width="2"/>
+<text x="168.8" y="146" font-size="12" text-anchor="middle" fill="#333" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace">+1</text>
+<circle cx="215.0" cy="120" r="7" fill="#2f7ed8"/>
+<text x="215.0" y="164" font-size="12" text-anchor="middle" fill="#2f7ed8">m奇</text>
+<text x="215.0" y="146" font-size="12" text-anchor="middle" fill="#333" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace">+2</text>
+<line x1="261.2" y1="114" x2="261.2" y2="126" stroke="#bbb" stroke-width="2"/>
+<text x="261.2" y="146" font-size="12" text-anchor="middle" fill="#333" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace">+3</text>
+<circle cx="307.5" cy="120" r="7" fill="#3a9b5c"/>
+<text x="307.5" y="164" font-size="12" text-anchor="middle" fill="#3a9b5c">m偶</text>
+<text x="307.5" y="146" font-size="12" text-anchor="middle" fill="#333" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace">+4</text>
+<line x1="353.8" y1="114" x2="353.8" y2="126" stroke="#bbb" stroke-width="2"/>
+<text x="353.8" y="146" font-size="12" text-anchor="middle" fill="#333" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace">+5</text>
+<circle cx="400.0" cy="120" r="7" fill="#2f7ed8"/>
+<text x="400.0" y="164" font-size="12" text-anchor="middle" fill="#2f7ed8">m奇</text>
+<text x="400.0" y="146" font-size="12" text-anchor="middle" fill="#333" font-family="ui-monospace,'Cascadia Mono',Consolas,monospace">+6</text>
+<circle cx="168.8" cy="120" r="5" fill="none" stroke="#e08a00" stroke-width="2"/>
+<path d="M168.8,110 Q145.6,60 122.5,108" fill="none" stroke="#e08a00" stroke-width="2" marker-end="url(#ah4)"/>
+<text x="145.6" y="72" font-size="12" text-anchor="middle" fill="#e08a00">1e16+1 → 0</text>
+<circle cx="261.2" cy="120" r="5" fill="none" stroke="#e08a00" stroke-width="2"/>
+<path d="M261.2,110 Q284.4,60 307.5,108" fill="none" stroke="#e08a00" stroke-width="2" marker-end="url(#ah4)"/>
+<text x="284.4" y="72" font-size="12" text-anchor="middle" fill="#e08a00">1e16+3 → +4</text>
+<text x="20" y="24" font-size="12" fill="#333">横軸: 10¹⁶ からのずれ（整数）。● が double で取れる値（間隔 2）</text>
+<text x="20" y="192" font-size="12" fill="#333">+1 と +3 は両隣までの距離が同じ（ちょうど中間）。</text>
+<text x="20" y="210" font-size="12" fill="#333">そのときは 53 ビット整数 m が偶数の側へ寄せる。</text>
+<text x="20" y="228" font-size="12" fill="#333">だから +1 は消え、+3 は +4 に増える。</text>
+</svg>
+<figcaption>図5　1e16 付近の格子（間隔 2）。<code>1e16 + 1</code> と <code>1e16 + 3</code> はちょうど二点の中間に落ちるので、仕様どおり m が偶数の側へ丸められる。実測でも <code>1e16 + 1</code> → 10000000000000000、<code>1e16 + 2</code> → 10000000000000002、<code>1e16 + 3</code> → 10000000000000004（Python・JavaScript・C で同じ）。</figcaption>
+</figure>
+
+<p>消えるかどうかを決めるのは、足す数の絶対的な大きさではなく、<em>足される数との比</em>です。間隔の半分は足される数の 2<sup>−54</sup>〜2<sup>−53</sup> 倍（約 5.6×10<sup>−17</sup>〜1.1×10<sup>−16</sup> 倍。どこになるかは足される数が 2 の累乗の区間のどこにあるかで決まる）なので、同じ符号どうしなら、比がおよそ 10<sup>−16</sup> を下回ると消えます。</p>
+
+<div class="tablewrap"><table>
+<tr><th>式</th><th>足される数の間隔</th><th>実測結果</th></tr>
+<tr><td data-label="式"><code>1.0 + 2**-53</code></td><td data-label="足される数の間隔">2.22×10<sup>−16</sup></td><td data-label="実測結果"><code>1.0</code>（ちょうど半分 → 偶数側に戻る）</td></tr>
+<tr><td data-label="式"><code>1.0 + 2**-52</code></td><td data-label="足される数の間隔">2.22×10<sup>−16</sup></td><td data-label="実測結果"><code>1.0000000000000002</code>（1 目盛り分なので残る）</td></tr>
+<tr><td data-label="式"><code>1e-20 + 1e-37</code></td><td data-label="足される数の間隔">1.50×10<sup>−36</sup></td><td data-label="実測結果"><code>1e-20</code>（消える）</td></tr>
+<tr><td data-label="式"><code>1e-20 + 1e-36</code></td><td data-label="足される数の間隔">1.50×10<sup>−36</sup></td><td data-label="実測結果">1e-20 とは別の値（半分を超えるので残る）</td></tr>
+<tr><td data-label="式"><code>1e20 + 1000</code></td><td data-label="足される数の間隔">16384</td><td data-label="実測結果"><code>1e20</code>（1000 が消える）</td></tr>
+<tr><td data-label="式"><code>(1e20 + 10000) - 1e20</code></td><td data-label="足される数の間隔">16384</td><td data-label="実測結果"><code>16384.0</code>（10000 足したのに 16384 増えている）</td></tr>
+</table></div>
+
+<p>1e−36 のような極小の数でも、相手が 1e−20 なら比が十分小さくはないので残り、1000 という大きな数でも、相手が 1e20 なら消えます。JavaScript の <code>Number.EPSILON</code>（2.22×10<sup>−16</sup>）は「1 と、1 より大きい最小の double との差」、つまり 1 のところの間隔です。1 のところで消える境目は分かりますが、他の大きさの値には当てはまりません。</p>
+
+<p>この消え方は集計で積み重なります。1e16 に 1.0 を 1 回ずつ 10000 回足すと、毎回 1 が消えるので、結果は 1e16 のままでした（正しくは 10000000000010000）。</p>
+
+<h2 id="exact">ぴったり表せる数の条件</h2>
+
+<p>格子の見方からは、逆に「どんな数ならぴったり表せるか」も言えます。<strong>ある数が double でぴったり表せるのは、53 ビットに収まる整数 × 2 の累乗の形に書けるときだけ</strong>です（指数の範囲内であれば）。</p>
+
+<h3>整数は 2<sup>53</sup> まで</h3>
+
+<p>整数 n は、絶対値が 2<sup>53</sup> = 9007199254740992 以下なら n = m × 2<sup>e</sup>（m は 53 ビット以内）と書けるので、すべて表せます。ECMA-262 も「大きさが 2<sup>53</sup> 以下のすべての整数を表現できる」と明記しています。2<sup>53</sup> を超えると間隔が 2 になり、奇数が表せなくなります（図2 で赤い点線を越えるところ）。</p>
+
+<pre><code>2**53 - 1.0 + 1.0 → 9007199254740992
+2.0**53 + 1       → 9007199254740992
+                    # +1 が消えた
+2.0**53 + 2       → 9007199254740994
+2.0**53 + 3       → 9007199254740996
+                    # 中間 → 偶数側へ</code></pre>
+
+<p><code>Number.MAX_SAFE_INTEGER</code> が 2<sup>53</sup> − 1 になっているのは、2<sup>53</sup> 自体は表せても、2<sup>53</sup> + 1 が 2<sup>53</sup> と同じ値になってしまい区別できないからです。仕様の注記でも 9007199254740992 と 9007199254740993 は同じ Number 値になる例が挙がっています。これは実際に、JSON の大きな ID で事故になります。</p>
+
+<pre><code>// Node.js
+JSON.parse('{"id":9007199254740993}').id
+<span class="out">9007199254740992</span>      // 別の ID に化ける
+BigInt('9007199254740993') + 1n
+<span class="out">9007199254740994n</span>     // BigInt なら正確</code></pre>
+<p>Python の <code>json.loads</code> は整数を <code>int</code> として読むので、同じ入力が <code>9007199254740993</code> のまま残ります。</p>
+
+<p>もう一つ大事な帰結として、<strong>入力も途中結果もすべて 2<sup>53</sup> 以下の整数なら、足し算・引き算・掛け算は一切丸めが起きません</strong>。正確な結果がもともと格子点の上にあるからです。実際、1 から 100 万までを double で 1 つずつ足すと、Python でも JavaScript でも正確な 500000500000 になりました。後で出てくる「金額は整数のセント単位で持つ」という対策は、この性質を使っています。</p>
+
+<h3>小数は分母が 2 の累乗のものだけ</h3>
+
+<p>小数でも、0.5 = 1/2、0.25 = 1/4、0.375 = 3/8 のように分母が 2 の累乗で、分子（2 進で書いたときの有効桁）が 53 ビットに収まるなら m × 2<sup>e</sup> と書けるので、ぴったり表せます（分母が 2 の累乗でも、(2<sup>53</sup> + 1) / 2<sup>54</sup> のように有効桁が 54 ビット要る数は表せず、0.5 に丸められます）。<code>0.5 + 0.25 == 0.75</code> や <code>0.125 + 0.375 == 0.5</code> が <code>True</code> になるのはこのためです。逆に 0.1 のように分母が 5 を含む数は、ビット数をいくら増やしても表せません。</p>
+
+<p>小数第 2 位までの数 0.00, 0.01, …, 0.99 の 100 個を調べると、ぴったり表せたのは <strong>0、0.25、0.5、0.75 の 4 個だけ</strong>でした。お金の端数のような 10 進の小数は、ほとんどが最初から少しずれた値として格納されています。</p>
+
+<h2 id="compare">比較：誤差の大きさは値の大きさに比例する</h2>
+
+<p>ここまでの仕組みを比較に当てはめます。計算結果は、仕組みの上で数目盛り（数 ulp）ずれることがあるので、<code>==</code> での比較は計算の経路しだいで <code>False</code> になります。問題は、何を基準に「十分近い」と言うかです。</p>
+
+<h3>固定の小さな値（Number.EPSILON など）との比較は、値が大きいと破綻する</h3>
+
+<p>よく見る <code>Math.abs(a - b) &lt; Number.EPSILON</code> は、1 付近の間隔を基準にしています。図2 のとおり間隔は値に比例して広がるので、1 以上 2 未満では 1 目盛りが EPSILON とちょうど等しく（<code>&lt;</code> なので不一致と判定される）、2 以上では 1 目盛りが EPSILON より大きくなります。</p>
+
+<div class="tablewrap"><table>
+<tr><th>比較</th><th>計算結果</th><th>差</th><th>|差| &lt; EPSILON</th><th><code>math.isclose</code></th></tr>
+<tr><td data-label="比較"><code>0.1+0.2</code> と <code>0.3</code></td><td data-label="計算結果">0.30000000000000004</td><td data-label="差">5.55×10<sup>−17</sup></td><td data-label="|差| &lt; EPSILON">true</td><td data-label="math.isclose">True</td></tr>
+<tr><td data-label="比較"><code>1.1+2.2</code> と <code>3.3</code></td><td data-label="計算結果">3.3000000000000003</td><td data-label="差">4.44×10<sup>−16</sup></td><td data-label="|差| &lt; EPSILON"><strong>false</strong></td><td data-label="math.isclose">True</td></tr>
+<tr><td data-label="比較"><code>1000.1+0.2</code> と <code>1000.3</code></td><td data-label="計算結果">1000.3000000000001</td><td data-label="差">1.14×10<sup>−13</sup>（1 目盛り）</td><td data-label="|差| &lt; EPSILON"><strong>false</strong></td><td data-label="math.isclose">True</td></tr>
+</table></div>
+
+<p>Python の <code>math.isclose(a, b)</code> は既定で <code>abs(a-b) &lt;= max(rel_tol * max(abs(a), abs(b)), abs_tol)</code>（<code>rel_tol=1e-09</code>、<code>abs_tol=0.0</code>）で判定します。許容差を値の大きさに比例させる<em>相対</em>許容差なので、間隔が値に比例する格子の性質と合っています。</p>
+
+<h3>相対許容差は 0 の近くで効かない</h3>
+
+<p>相対許容差には逆の弱点があります。x を 0 と比べると、許容差は <code>rel_tol × |x|</code> になり、差の <code>|x|</code> より必ず小さいので（<code>rel_tol</code> は 1 未満）、x が 0 でない限り近いと判定されません。<code>0.1 + 0.2 - 0.3</code> は 5.55×10<sup>−17</sup> ですが、<code>math.isclose(0.1 + 0.2 - 0.3, 0.0)</code> は <code>False</code> でした。Python の公式文書もこの場合は <code>abs_tol</code> を指定するよう書いています（<code>abs_tol=1e-12</code> を指定すると <code>True</code>）。どの大きさを「0 と同じ」とみなすかは扱っている量の単位で決まるので、<code>abs_tol</code> の値は自分のデータの尺度から選ぶ必要があります。</p>
+
+<h3>丸めてから比べる方法は、丸めの境目で割れる</h3>
+
+<p>「小数第 2 位に丸めてから <code>==</code>」という方法もありますが、丸めの境目のすぐ両側に落ちた 2 つの値は、どれだけ近くても別の値になります。</p>
+
+<pre><code>a = 0.01 + 0.035   # 0.045000000000000005
+b = 0.045          # 格納値 0.044999999999…
+math.isclose(a, b)
+<span class="out">True</span>
+round(a, 2), round(b, 2)
+<span class="out">(0.05, 0.04)</span>       # 丸めると別の値</code></pre>
+
+<p>同じ理由で、表示用の丸めも直感とずれます。<code>round(2.675, 2)</code> は <code>2.67</code>、JavaScript の <code>(1.005).toFixed(2)</code> は <code>"1.00"</code> でした。2.675 の格納値が 2.67499999999999982…、1.005 の格納値が 1.00499999999999989… と、どちらも境目の少し下にあるためです。</p>
+
+<p>大小比較も同じです。<code>1.1 + 2.2 &gt; 3.3</code> は <code>True</code> になります。「3.3 以下なら合格」のような閾値判定は、許容差を入れるか、次の節のように誤差の出ない表し方に変えるかを決める必要があります。</p>
+
+<h3>誤差を出さない表し方に移す</h3>
+
+<p>本当に 10 進の値として一致を判定したいなら（金額、在庫数、小数第何位までと決まった計測値など）、許容差を工夫するより、① の入力の丸めが起きない表し方に変えるほうが確実です。</p>
+
+<ul>
+<li><strong>整数の最小単位で持つ</strong>（円・セント・ミリ単位など）。前の節のとおり、2<sup>53</sup> 以下の整数なら足し算・引き算・掛け算で丸めが起きません。JavaScript で 2<sup>53</sup> を超えうるなら <code>BigInt</code> を使います。</li>
+<li><strong>10 進の型を文字列から作る</strong>（Python の <code>decimal.Decimal</code> など）。ただし <code>Decimal(0.1)</code> と float から作ると、すでに丸まった値がそのまま入り <code>0.1000000000000000055511151231257827021181583404541015625</code> になります。<code>Decimal('0.1')</code> のように文字列から作って初めて 0.1 になります。</li>
+</ul>
+
+<p>既存の float を整数単位に直すときは、<strong>切り捨てではなく最寄りへの丸め</strong>を使います。<code>0.29 * 100</code> は <code>28.999999999999996</code> なので、<code>int()</code> や <code>Math.trunc()</code> では 28 になります。0.00〜99.99 の 1 万通り（<code>k/100</code>）で <code>int((k/100)*100) != k</code> になったのは 573 通りでした。<code>round((k/100)*100)</code> にすると、−10<sup>7</sup>〜10<sup>7</sup> の範囲（±10 万の小数第 2 位までの値）で一致しない k は 1 つもありませんでした。ずれが目盛り数個分しかないので、最寄りの整数に丸めれば元に戻るわけです。</p>
+
+<h2 id="sum">集計：誤差は合計の大きさとともに育つ</h2>
+
+<p>足し算をくり返すと、各回の ③ の丸めで最大「その時点の合計の間隔の半分」ずつずれます。合計が大きくなるほど間隔が広がる（図2）ので、1 回あたりのずれの上限も増えていきます。0.1 を n 回逐次加算した誤差を測ると、次のようになりました（基準は、格納済みの 0.1 を n 倍した正確な値）。</p>
+
+<figure>
+<svg viewBox="0 0 420 360" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="0.1 を n 回足したときの逐次和の誤差" font-family="'Hiragino Sans','Noto Sans JP','Yu Gothic UI','Meiryo',sans-serif">
+<line x1="95.8" y1="20" x2="95.8" y2="290" stroke="#eee"/>
+<text x="95.8" y="306" font-size="11" text-anchor="middle" fill="#555">10<tspan dy="-5" font-size="9">3</tspan></text>
+<line x1="163.4" y1="20" x2="163.4" y2="290" stroke="#eee"/>
+<text x="163.4" y="306" font-size="11" text-anchor="middle" fill="#555">10<tspan dy="-5" font-size="9">4</tspan></text>
+<line x1="231.0" y1="20" x2="231.0" y2="290" stroke="#eee"/>
+<text x="231.0" y="306" font-size="11" text-anchor="middle" fill="#555">10<tspan dy="-5" font-size="9">5</tspan></text>
+<line x1="298.6" y1="20" x2="298.6" y2="290" stroke="#eee"/>
+<text x="298.6" y="306" font-size="11" text-anchor="middle" fill="#555">10<tspan dy="-5" font-size="9">6</tspan></text>
+<line x1="366.2" y1="20" x2="366.2" y2="290" stroke="#eee"/>
+<text x="366.2" y="306" font-size="11" text-anchor="middle" fill="#555">10<tspan dy="-5" font-size="9">7</tspan></text>
+<line x1="62" y1="265.5" x2="400" y2="265.5" stroke="#eee"/>
+<text x="56" y="269.5" font-size="11" text-anchor="end" fill="#555">10<tspan dy="-5" font-size="9">-12</tspan></text>
+<line x1="62" y1="216.4" x2="400" y2="216.4" stroke="#eee"/>
+<text x="56" y="220.4" font-size="11" text-anchor="end" fill="#555">10<tspan dy="-5" font-size="9">-10</tspan></text>
+<line x1="62" y1="167.3" x2="400" y2="167.3" stroke="#eee"/>
+<text x="56" y="171.3" font-size="11" text-anchor="end" fill="#555">10<tspan dy="-5" font-size="9">-8</tspan></text>
+<line x1="62" y1="118.2" x2="400" y2="118.2" stroke="#eee"/>
+<text x="56" y="122.2" font-size="11" text-anchor="end" fill="#555">10<tspan dy="-5" font-size="9">-6</tspan></text>
+<line x1="62" y1="69.1" x2="400" y2="69.1" stroke="#eee"/>
+<text x="56" y="73.1" font-size="11" text-anchor="end" fill="#555">10<tspan dy="-5" font-size="9">-4</tspan></text>
+<line x1="62" y1="20.0" x2="400" y2="20.0" stroke="#eee"/>
+<text x="56" y="24.0" font-size="11" text-anchor="end" fill="#555">10<tspan dy="-5" font-size="9">-2</tspan></text>
+<rect x="62" y="20" width="338" height="270" fill="none" stroke="#999"/>
+<path d="M95.8,244.6 L163.4,197.8 L231.0,143.7 L298.6,97.0 L366.2,50.3" fill="none" stroke="#999" stroke-dasharray="5 4" stroke-width="2"/>
+<path d="M95.8,261.8 L163.4,211.4 L231.0,160.5 L298.6,115.1 L366.2,64.0" fill="none" stroke="#d9485f" stroke-width="2.5"/>
+<circle cx="95.8" cy="261.8" r="4" fill="#d9485f"/>
+<text x="101.8" y="277.8" font-size="11" fill="#d9485f">1.4e-12</text>
+<circle cx="163.4" cy="211.4" r="4" fill="#d9485f"/>
+<text x="169.4" y="227.4" font-size="11" fill="#d9485f">1.6e-10</text>
+<circle cx="231.0" cy="160.5" r="4" fill="#d9485f"/>
+<text x="237.0" y="176.5" font-size="11" fill="#d9485f">1.9e-08</text>
+<circle cx="298.6" cy="115.1" r="4" fill="#d9485f"/>
+<text x="304.6" y="131.1" font-size="11" fill="#d9485f">1.3e-06</text>
+<circle cx="366.2" cy="64.0" r="4" fill="#d9485f"/>
+<text x="372.2" y="80.0" font-size="11" fill="#d9485f">1.6e-04</text>
+<text x="68.8" y="39.6" font-size="11" fill="#777">点線: 毎回最悪の ½ulp ずれた場合の上限</text>
+<text x="68.8" y="54.6" font-size="11" fill="#777">（n × 最終値の ulp ÷ 2）</text>
+<text x="204.0" y="276.0" font-size="11" fill="#d9485f">赤: 素朴な逐次和の実測誤差</text>
+<text x="231.0" y="324" font-size="12" text-anchor="middle" fill="#333">足した回数 n（対数目盛）</text>
+<text x="231.0" y="344" font-size="11" text-anchor="middle" fill="#666">math.fsum はどの n でも正確な合計を 1 回丸めた値に一致</text>
+<text x="14" y="155.0" font-size="12" text-anchor="middle" fill="#333" transform="rotate(-90 14 155.0)">誤差の絶対値（対数目盛）</text>
+</svg>
+<figcaption>図6　0.1 を n 回逐次加算したときの誤差の実測。n が 10 倍になるたびに誤差はおよそ 70〜120 倍になった。回数が 10 倍で、合計（つまり 1 回あたりの間隔）もおよそ 10 倍なので、上限（点線）はおおむね n<sup>2</sup> に比例して増える。実測はどの n でも上限の内側にある。n = 10<sup>7</sup> では合計 999999.9998389754 と、小数第 4 位がずれている。</figcaption>
+</figure>
+
+<p>誤差の向きは途中の丸めの具合しだいで、n = 10<sup>4</sup>〜10<sup>6</sup> では正、10<sup>3</sup> と 10<sup>7</sup> では負でした。小さい場合で言うと、0.1 を 10 回足すと <code>0.9999999999999999</code> になります。</p>
+
+<h3>補償つき加算と fsum：失われた下位ビットを捨てない</h3>
+
+<p>逐次加算で消えるのは、③ で丸められた「下位の端数」です。端数を別の変数に保存して後で足し戻せば、消えた分を取り戻せます。これが補償つき加算（Kahan 法など）や Python の <code>math.fsum</code> の考え方です。公式文書によると、<code>math.fsum</code> は複数の部分和で失われた桁をすべて追跡し、最後に 1 回だけ丸めます。実測でも、図6 のすべての n で <code>math.fsum</code> の結果は「正確な合計を 1 回丸めた値」と一致しました。</p>
+
+<div class="tablewrap"><table>
+<tr><th>入力</th><th>逐次加算</th><th>Python <code>sum</code> (3.15)</th><th><code>math.fsum</code></th><th>JS Kahan 法</th></tr>
+<tr><td data-label="入力">0.1 × 10 個</td><td data-label="逐次加算">0.9999999999999999</td><td data-label="Python sum (3.15)">1.0</td><td data-label="math.fsum">1.0</td><td data-label="JS Kahan 法">1</td></tr>
+<tr><td data-label="入力">1e16 と 1.0 × 10000 個</td><td data-label="逐次加算">1e16（全部消える）</td><td data-label="Python sum (3.15)">10000000000010000</td><td data-label="math.fsum">10000000000010000</td><td data-label="JS Kahan 法">10000000000010000</td></tr>
+<tr><td data-label="入力">[1, 1e100, 1, −1e100]（正解 2）</td><td data-label="逐次加算">0.0</td><td data-label="Python sum (3.15)"><strong>1.0</strong></td><td data-label="math.fsum">2.0</td><td data-label="JS Kahan 法"><strong>0</strong></td></tr>
+</table></div>
+
+<p>Python の組み込み <code>sum()</code> は 3.12 から float の合計の精度を上げたアルゴリズムに変わっていて、最初の 2 行では正しい値になりましたが、3 行目のような極端な打ち消し合いでは <code>fsum</code> と結果が違いました。<code>sum()</code> を <code>fsum</code> の代わりとして当てにすることはできません。JavaScript には標準の補償加算が無いので自前で書くことになりますが、素朴な Kahan 法はこの入力で 0 を返しました（大小を比べて補償する Neumaier 法の形にすると、この入力では 2 になりました）。</p>
+
+<p>補償加算や <code>fsum</code> に置き換えると、無限大やオーバーフローの扱いも変わります。置き換える前に、データにこういう値が入りうるかを確認してください。</p>
+
+<div class="tablewrap"><table>
+<tr><th>入力</th><th>逐次加算・<code>sum</code></th><th><code>math.fsum</code></th><th>JS Kahan 法 / Neumaier 法</th></tr>
+<tr><td data-label="入力">[inf, −inf]</td><td data-label="逐次加算・sum">nan</td><td data-label="math.fsum"><code>ValueError</code> を送出</td><td data-label="JS Kahan 法 / Neumaier 法">NaN / NaN</td></tr>
+<tr><td data-label="入力">[1e308, 1e308]</td><td data-label="逐次加算・sum">inf</td><td data-label="math.fsum"><code>OverflowError</code> を送出</td><td data-label="JS Kahan 法 / Neumaier 法">Infinity / <strong>NaN</strong></td></tr>
+<tr><td data-label="入力">[1e308, 1e308, −1e308]（正解 1e308）</td><td data-label="逐次加算・sum">inf</td><td data-label="math.fsum"><code>OverflowError</code> を送出</td><td data-label="JS Kahan 法 / Neumaier 法"><strong>NaN</strong> / <strong>NaN</strong></td></tr>
+<tr><td data-label="入力">[inf, 1]</td><td data-label="逐次加算・sum">inf（JS では Infinity）</td><td data-label="math.fsum">inf</td><td data-label="JS Kahan 法 / Neumaier 法"><strong>NaN</strong> / <strong>NaN</strong></td></tr>
+</table></div>
+
+<p>（補償つき加算で NaN になるのは、補償項の計算の中で Infinity − Infinity が起きるためです。）</p>
+
+<h3>整数単位なら、そもそも誤差が出ない</h3>
+
+<p>金額のように最小単位が決まっている量なら、整数で持って整数で合計するのが一番単純です。0.10、0.20、0.29、1.15、19.99、0.01 の 6 つの価格を 1000 回ずつ（6000 件）合計すると、float の逐次加算は <code>21740.000000000935</code>、整数セントの合計は <code>2174000</code>（21740.00）、文字列から作った <code>Decimal</code> の合計は <code>21740.00</code> でした。整数の合計は、途中も含めて 2<sup>53</sup> 以下に収まる限り正確です。</p>
+
+<h3>ループの刻みは整数で数える</h3>
+
+<p>0.1 刻みのループを <code>x += 0.1</code> で回すと、丸めが毎回積み重なります。整数のカウンタ <code>i</code> を回して <code>i / 10</code> を計算すれば、正確な i/10 を 1 回丸めるだけになります。</p>
+
+<div class="tablewrap"><table>
+<tr><th>i</th><th><code>x += 0.1</code> を i 回</th><th><code>i * 0.1</code></th><th><code>i / 10</code></th></tr>
+<tr><td data-label="i">3</td><td data-label="x += 0.1 を i 回">0.30000000000000004</td><td data-label="i * 0.1">0.30000000000000004</td><td data-label="i / 10">0.3</td></tr>
+<tr><td data-label="i">6</td><td data-label="x += 0.1 を i 回">0.6</td><td data-label="i * 0.1">0.6000000000000001</td><td data-label="i / 10">0.6</td></tr>
+<tr><td data-label="i">8</td><td data-label="x += 0.1 を i 回">0.7999999999999999</td><td data-label="i * 0.1">0.8</td><td data-label="i / 10">0.8</td></tr>
+<tr><td data-label="i">10</td><td data-label="x += 0.1 を i 回">0.9999999999999999</td><td data-label="i * 0.1">1.0</td><td data-label="i / 10">1.0</td></tr>
+</table></div>
+
+<p><code>i * 0.1</code> は、すでに丸まった 0.1 に掛けるので①の誤差を引きずります。0 ≤ i &lt; 10<sup>6</sup> で比べると、<code>i / 10</code> は 10 進リテラル（<code>0.3</code> など）と同じ double に<strong>すべて</strong>一致し、<code>i * 0.1</code> は 347,579 通りで食い違いました。</p>
+
+<h2 id="decide">どの対策を選ぶか</h2>
+
+<p>対策は、原因が格子のどの段階にあるかで選びます。</p>
+
+<div class="tablewrap"><table>
+<tr><th>原因の段階</th><th>典型的な症状</th><th>効く手段</th><th>置き換えで注意すること</th></tr>
+<tr><td data-label="原因の段階">① 入力の丸め（10 進の値がもともと格子に乗らない）</td><td data-label="典型的な症状">金額の一致判定、小数第 n 位での丸めが合わない</td><td data-label="効く手段">整数の最小単位、文字列から作る 10 進型</td><td data-label="置き換えで注意すること">float から <code>Decimal</code> を作るとずれが残る。float → 整数は <code>round</code>（切り捨て不可）</td></tr>
+<tr><td data-label="原因の段階">③ 演算の丸め（数 ulp のずれ）</td><td data-label="典型的な症状">計算結果どうしの <code>==</code> が偽になる</td><td data-label="効く手段">相対＋絶対の許容差（<code>math.isclose</code> の <code>rel_tol</code> と <code>abs_tol</code>）</td><td data-label="置き換えで注意すること">固定の EPSILON は大きい値で破綻。0 付近は <code>abs_tol</code> が必須。丸めてから比べる方法は境目で割れる</td></tr>
+<tr><td data-label="原因の段階">③ の積み重ね（合計の間隔が広がる・小さい項が消える）</td><td data-label="典型的な症状">大量の値の合計、桁の違う値の合計</td><td data-label="効く手段"><code>math.fsum</code>、補償つき加算、整数単位での合計</td><td data-label="置き換えで注意すること"><code>fsum</code> は inf − inf やオーバーフローで例外。自作の補償加算は無限大やオーバーフローで NaN になりうる。素朴な Kahan 法は極端な打ち消しで外れることがある</td></tr>
+<tr><td data-label="原因の段階">格子間隔 ≥ 1（2<sup>53</sup> を超える整数）</td><td data-label="典型的な症状">大きな ID・カウンタが別の値に化ける</td><td data-label="効く手段"><code>BigInt</code>、Python の <code>int</code>、文字列として受け渡す</td><td data-label="置き換えで注意すること">JSON を Number として解析した時点で化ける</td></tr>
+</table></div>
+
+<footer>
+<h2 style="border:none;margin-top:0;padding-top:0;font-size:1.05rem">注記：実行環境・範囲・参考資料</h2>
+<ul>
+<li>実測環境：Windows (x86-64)、CPython 3.15.2、Node.js 26.7.0（V8 14.6）、gcc 15.2.0（MinGW-Builds, x86-64, <code>FLT_EVAL_METHOD=0</code>、<code>-O0</code> と <code>-O2</code> で同じ出力）。ビット列と主要な結果は 3 処理系で一致を確認しました。表中の「JS Kahan 法」「Neumaier 法」は記事のために書いた素朴な実装です。</li>
+<li>丸める前の正確な和や格納値の正確な 10 進表記は、Python の <code>fractions.Fraction</code> と <code>decimal.Decimal</code> で求めました。CPU 内部の丸め処理そのものではなく、入出力のビット列から確かめた結果です。</li>
+<li>扱っていない範囲：0 付近の非正規化数、NaN・無限大の詳細、x87 の拡張精度で計算する環境、<code>-ffast-math</code> や FMA への置き換えなどのコンパイラ最適化。これらの環境では途中結果の丸め方が変わることがあります。</li>
+<li>ECMA-262（ECMAScript Language Specification）§6.1.6.1 The Number Type（Number 値の定義 s × m × 2<sup>e</sup>、2<sup>53</sup> 以下の整数の表現可能性、roundTiesToEven）、§6.1.6.1.7 Number::add、§6.1.6.1.20 Number::toString、§21.1.2 Number.EPSILON / Number.MAX_SAFE_INTEGER — <a href="https://tc39.es/ecma262/">https://tc39.es/ecma262/</a></li>
+<li>Python Tutorial 15. Floating-Point Arithmetic: Issues and Limitations — <a href="https://docs.python.org/3/tutorial/floatingpoint.html">https://docs.python.org/3/tutorial/floatingpoint.html</a></li>
+<li>Python <code>math</code> モジュール（<code>fsum</code>、<code>isclose</code>、<code>ulp</code>）、組み込み関数 <code>sum</code> — <a href="https://docs.python.org/3/library/math.html">https://docs.python.org/3/library/math.html</a>、<a href="https://docs.python.org/3/library/functions.html#sum">https://docs.python.org/3/library/functions.html#sum</a></li>
+<li>IEEE 754-2019 規格本文は参照していません。ビット配置は実物のビット列から、値の定義と丸め規則は ECMA-262 の記述から確認しています。</li>
+</ul>
+</footer>
+</main>
+</body>
+</html>

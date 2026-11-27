@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>clear-explainer v3 盲検比較パック ― 未見 DDA 試作とイベントループ回帰の読み比べ</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --ink: #1e293b;
+  --muted: #475569;
+  --line: #cbd5e1;
+  --surface: #f8fafc;
+  --acc: #0f766e;
+  --acc-bg: #f0fdfa;
+  --blue: #1d4ed8;
+  --blue-bg: #eff6ff;
+  --purple: #6d28d9;
+  --purple-bg: #f5f3ff;
+  --warn: #92400e;
+  --warn-bg: #fffbeb;
+  --bad: #b91c1c;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.75;
+  line-break: strict;
+}
+main { max-width: 60rem; margin: 0 auto; padding: 28px 20px 80px; }
+h1 { font-size: 1.62rem; line-height: 1.38; margin: 0 0 0.45em; color: #0f172a; }
+.sub { color: var(--muted); font-size: 0.96rem; margin: 0 0 1.4em; max-width: 44em; }
+h2 {
+  font-size: 1.24rem;
+  margin: 2.3em 0 0.7em;
+  padding-top: 0.7em;
+  border-top: 2px solid var(--line);
+  color: #0f172a;
+}
+h3 { font-size: 1.05rem; margin: 1.4em 0 0.5em; color: #0f172a; }
+p { margin: 0 0 0.9em; max-width: 44em; }
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  margin: 1.2em 0 1.6em;
+}
+.btn {
+  display: inline-block;
+  text-decoration: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  padding: 8px 15px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  color: var(--ink);
+}
+.btn-primary {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: #ffffff;
+}
+.btn-blue {
+  background: var(--blue-bg);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.btn-sm {
+  font-size: 0.84rem;
+  padding: 5px 10px;
+  margin-top: 6px;
+}
+.mode-badge {
+  font-size: 0.85rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--purple-bg);
+  color: var(--purple);
+  border: 1px solid #c4b5fd;
+}
+.tip {
+  border-left: 4px solid var(--acc);
+  background: var(--acc-bg);
+  padding: 12px 16px;
+  border-radius: 0 8px 8px 0;
+  margin: 1em 0 1.4em;
+  max-width: 44em;
+  font-size: 0.94rem;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 14px;
+  margin: 1em 0 1.4em;
+}
+.card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.card.highlight { border-color: var(--acc); background: var(--acc-bg); }
+.card-title { font-weight: 700; font-size: 1.02rem; margin: 0 0 0.4em; color: #0f172a; }
+.card-meta { font-size: 0.87rem; color: var(--muted); margin: 0 0 0.9em; line-height: 1.55; }
+.card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.reveal-only { display: none; }
+body.revealed .reveal-only { display: block; }
+body.revealed .reveal-inline { display: inline; }
+.reveal-inline { display: none; }
+.blind-only { display: inline; }
+body.revealed .blind-only { display: none; }
+.quiz {
+  border-left: 4px solid var(--blue);
+  background: var(--blue-bg);
+  padding: 12px 16px;
+  border-radius: 0 8px 8px 0;
+  margin: 1em 0 1.4em;
+  max-width: 48em;
+}
+.quiz ol { margin: 0.4em 0 0.6em; padding-left: 1.4em; }
+.quiz li { margin-bottom: 0.35em; font-size: 0.93rem; }
+details {
+  margin-top: 0.5em;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+  font-size: 0.9rem;
+}
+details summary { cursor: pointer; font-weight: 700; color: var(--blue); }
+.scroll-strip { overflow-x: auto; padding-bottom: 6px; margin: 1em 0 1.4em; }
+table { border-collapse: collapse; width: 100%; font-size: 0.87rem; line-height: 1.55; }
+th, td { border-bottom: 1px solid var(--line); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: var(--surface); color: #0f172a; white-space: nowrap; }
+td.n, th.n { text-align: right; white-space: nowrap; }
+.ok { color: var(--acc); font-weight: 700; }
+.warn { color: var(--warn); font-weight: 700; }
+.bad { color: var(--bad); font-weight: 700; }
+.note-box {
+  border-left: 4px solid var(--warn);
+  background: var(--warn-bg);
+  padding: 12px 16px;
+  border-radius: 0 8px 8px 0;
+  margin: 1em 0 1.4em;
+  max-width: 48em;
+  font-size: 0.93rem;
+}
+code { font-family: "Cascadia Code", Consolas, monospace; font-size: 0.9em; background: #e2e8f0; padding: 1px 4px; border-radius: 4px; }
+ul.findings { max-width: 44em; padding-left: 1.3em; }
+ul.findings li { margin-bottom: 0.6em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>clear-explainer v3 盲検比較パック</h1>
+  <p class="sub">固定 CSS と過度な形式ルールを外した v3 を、未見の 2D 幾何題材と回帰題材で確かめるための入口ページです。既定では未見 3 本の群名とモデル名を伏せ、リンク先ファイル名も匿名コピーに分けています。</p>
+
+  <div class="toolbar">
+    <span class="mode-badge" id="modeBadge">現在：盲検モード（群名・モデル名非表示）</span>
+    <button type="button" class="btn btn-primary" id="toggleReveal">種明かし＆全スコアボードを表示</button>
+    <a class="btn btn-blue" href="review/eval-report-v3.md">完全評価レポートを開く</a>
+  </div>
+
+  <div class="tip">
+    <strong>読み比べのおすすめ手順：</strong>1 本目を読んで DDA を理解すると、2 本目以降は理解済みの目で読むことになります。まず α・β・γ から 1 本だけ選んで冒頭から読み、下の 3 問に答えられるか確かめてから、残りの 2 本で図の配置・視線誘導・部品の意図を比べると違いが見えやすくなります。
+  </div>
+
+  <h2>1. 未見ホールドアウト H5：2D グリッド DDA レイキャスト（3 群・盲検）</h2>
+  <p>同一の共通依頼文から生成した 3 本です。リンク先はすべて匿名コピーなので、URL 欄を見ても群名やモデル名は分かりません。</p>
+
+  <div class="grid">
+    <div class="card">
+      <div>
+        <div class="card-title">
+          <span class="blind-only">試作 α（DDA レイキャスト）</span>
+          <span class="reveal-inline">試作 α ＝ 凍結 V3（Opus 5.5 単一族）</span>
+        </div>
+        <div class="card-meta">
+          <span class="blind-only">単一 HTML・匿名配置</span>
+          <span class="reveal-inline">34.7 分 / 18,422 字 / SVG 7 枚 / 中立 NF=0, W=1 / 認知 A1〜C=0 / 盲検 F1=6（極端引数ガード）, F2=1, F3=0</span>
+        </div>
+      </div>
+      <div class="card-actions">
+        <a class="btn btn-primary" href="blind/proto-alpha.html">試作 α を開く</a>
+        <a class="btn btn-sm reveal-only" href="exp/h5-dda-v3/draft-before-repair.html">修復前ドラフトを見る</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div>
+        <div class="card-title">
+          <span class="blind-only">試作 β（DDA レイキャスト）</span>
+          <span class="reveal-inline">試作 β ＝ 凍結 V3（GPT-6.1 Sol 単一族）</span>
+        </div>
+        <div class="card-meta">
+          <span class="blind-only">単一 HTML・匿名配置</span>
+          <span class="reveal-inline">11.3 分 / 14,271 字 / SVG 3 枚 / 中立 NF=0, W=1 / 認知 A1=1, C=0 / 盲検 F1=1, F2=1, F3=0</span>
+        </div>
+      </div>
+      <div class="card-actions">
+        <a class="btn btn-primary" href="blind/proto-beta.html">試作 β を開く</a>
+        <a class="btn btn-sm reveal-only" href="exp/h5-dda-sol-v3/draft-before-repair.html">修復前ドラフトを見る</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div>
+        <div class="card-title">
+          <span class="blind-only">試作 γ（DDA レイキャスト）</span>
+          <span class="reveal-inline">試作 γ ＝ 無スキル A（Opus 5.5）</span>
+        </div>
+        <div class="card-meta">
+          <span class="blind-only">単一 HTML・匿名配置</span>
+          <span class="reveal-inline">15.8 分 / 19,762 字 / SVG 9 枚 / 中立 NF=3, W=11 / 認知 A1=4 / 盲検 F1=5（JS 途中切断・軸平行クラッシュ等）, F2=2, F3=1</span>
+        </div>
+      </div>
+      <div class="card-actions">
+        <a class="btn btn-primary" href="blind/proto-gamma.html">試作 γ を開く</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="quiz">
+    <strong>事前登録した読後チェック（H5 客観予測 3 問）</strong>
+    <ol>
+      <li>刻み幅 <code>step = 0.6</code> の固定刻みでセルの角をかすめる斜め光線を飛ばしたとき、なぜ通過する壁セルを見逃すことがあるか。</li>
+      <li>DDA の各ステップで <code>tMaxX &lt; tMaxY</code> のとき、X・Y どちらのセル座標を進め、どの変数をどれだけ増やすか。</li>
+      <li>光線が水平（<code>dy = 0</code>）なとき、Y 方向の増分（<code>tDeltaY</code> / <code>tMaxY</code>）をどう扱わないとゼロ除算や無限ループになるか。</li>
+    </ol>
+    <details>
+      <summary>正解の要点を見る</summary>
+      <p style="margin:0.5em 0 0">1. 壁セル内を通る長さが刻み幅 0.6 より短くなり、隣り合う 2 つの標本点の隙間に収まるため。<br>2. X 座標を進行方向へ 1 進め、<code>tMaxX</code> だけを <code>tDeltaX</code> 増やす。<br>3. <code>1 / dy</code> を計算せず <code>tMaxY</code> と <code>tDeltaY</code> を正の無限大（<code>Infinity</code>）にし、比較で選ばれないようにする。</p>
+    </details>
+  </div>
+
+  <h2>2. 回帰確認 R3：Node.js イベントループ（v3 vs Phase 2 の Z・Y）</h2>
+  <p>Phase 2 で好評だった無スキル版（試作 Z）の空間構成を取り戻しつつ、v2 版（試作 Y）で起きた 1 カラム退行と丸数字 106 回反復を解消できたかを直接見比べる枠です。</p>
+
+  <div class="grid">
+    <div class="card highlight">
+      <div>
+        <div class="card-title">新版 R3-V3（Opus 5.5 単一族）</div>
+        <div class="card-meta">24.5 分（v2 比 -7.6 分）/ 18,834 字 / 1060px 広幅・冒頭並列コード＋色チップ出力復活 / 丸数字 0 回 / 中立 NF=0, W=0 / 盲検 A1〜C=0, F1〜F3=0。</div>
+      </div>
+      <div class="card-actions">
+        <a class="btn btn-primary" href="exp/r3-eventloop-v3/index.html">新版 R3-V3 を開く</a>
+        <a class="btn btn-sm" href="exp/r3-eventloop-v3/draft-before-repair.html">修復前ドラフト</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div>
+        <div class="card-title">比較：Phase 2 試作 Z（無スキル A・Opus）</div>
+        <div class="card-meta">13.7 分 / 27,931 字 / 空間設計と円環図が好評だった基準作。一方で中立 NF=10, W=17, 盲検 F1=1, F2=1。</div>
+      </div>
+      <div class="card-actions">
+        <a class="btn" href="../v2/exp/h3-eventloop-a/index.html">試作 Z を開く</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div>
+        <div class="card-title">比較：Phase 2 試作 Y（凍結 V2・Opus）</div>
+        <div class="card-meta">32.1 分 / 17,579 字 / 中立 NF=0, W=0 だが固定 44rem 1 カラム退行と丸数字 106 回反復が発生。盲検 F1=0, F2=2。</div>
+      </div>
+      <div class="card-actions">
+        <a class="btn" href="../v2/exp/h3-eventloop-v2/index.html">試作 Y を開く</a>
+      </div>
+    </div>
+  </div>
+
+  <section class="reveal-only" id="scoreboard">
+    <h2>3. 種明かし：Scoreboard 1（共通中立 DOM・盲検認知・第三者実機監査）</h2>
+    <p>全 4 実験は完走率 100% です。事実監査と認知監査はいずれも Opus・Sol から独立した第三のモデル族（Gemini 4 Hydrogen）が匿名ファイル名で実施しました。</p>
+
+    <div class="scroll-strip">
+      <table>
+        <thead>
+          <tr>
+            <th>実験 ID</th>
+            <th>盲検記号</th>
+            <th>モデル・群</th>
+            <th class="n">時間</th>
+            <th class="n">文字数 / SVG</th>
+            <th class="n">中立 NF / W</th>
+            <th class="n">盲検認知 A1/A2/B/C</th>
+            <th>第三者事実監査 F1/F2/F3/F4</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>h5-dda-v3</code></td>
+            <td><strong>試作 α</strong></td>
+            <td>Opus 5.5 / V3</td>
+            <td class="n">34.7 分</td>
+            <td class="n">18,422 / 7</td>
+            <td class="n ok">0 / 1</td>
+            <td class="n ok">0 / 0 / 0 / 0</td>
+            <td><span class="warn">6</span> / 1 / 0 / 3（通常 9,860 テスト全勝・極端引数ガード漏れ）</td>
+          </tr>
+          <tr>
+            <td><code>h5-dda-sol-v3</code></td>
+            <td><strong>試作 β</strong></td>
+            <td>GPT-6.1 Sol / V3</td>
+            <td class="n">11.3 分</td>
+            <td class="n">14,271 / 3</td>
+            <td class="n ok">0 / 1</td>
+            <td class="n">1 / 0 / 0 / 0</td>
+            <td><span class="ok">1</span> / 1 / 0 / 3（3,024 テスト全勝・SVG1 点数ズレ 1 件）</td>
+          </tr>
+          <tr>
+            <td><code>h5-dda-a</code></td>
+            <td><strong>試作 γ</strong></td>
+            <td>Opus 5.5 / 無スキル A</td>
+            <td class="n">15.8 分</td>
+            <td class="n">19,762 / 9</td>
+            <td class="n bad">3 / 11</td>
+            <td class="n bad">4 / 0 / 0 / 0</td>
+            <td><span class="bad">5 / 2 / 1</span> / 3（JS 途中切断・軸平行クラッシュ・デモ破綻）</td>
+          </tr>
+          <tr>
+            <td><code>r3-eventloop-v3</code></td>
+            <td><strong>R3 回帰</strong></td>
+            <td>Opus 5.5 / V3</td>
+            <td class="n">24.5 分</td>
+            <td class="n">18,834 / 4</td>
+            <td class="n ok">0 / 0</td>
+            <td class="n ok">0 / 0 / 0 / 0</td>
+            <td class="ok">0 / 0 / 0 / 2（534 テスト全勝・全 SVG 0.05px 以内）</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>4. Scoreboard 2：修復前後アブレーション（脱落条件チェック）</h2>
+    <p>1 周の監査修復で有用な図が削られたり文章が水増しされたりしていないかを、修復直前の <code>draft-before-repair.html</code> と比較しました。</p>
+
+    <div class="scroll-strip">
+      <table>
+        <thead>
+          <tr>
+            <th>実験 ID</th>
+            <th class="n">文字数変化</th>
+            <th class="n">SVG 枚数変化</th>
+            <th class="n">中立 DOM 変化</th>
+            <th>同族隔離監査が実際に直した内容</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>h5-dda-v3</code></td>
+            <td class="n">17,423 → 18,422 (+5.7%)</td>
+            <td class="n ok">7 → 7（削除 0）</td>
+            <td class="n ok">NF 0→0 / W 1→1</td>
+            <td>別壁配置データ混入・デモ角度説明ズレ・Python NaN/Inf 拒否追加等 7 件修復＋L1 末尾に境界対応表を追加</td>
+          </tr>
+          <tr>
+            <td><code>h5-dda-sol-v3</code></td>
+            <td class="n">14,271 → 14,271 (+0.0%)</td>
+            <td class="n ok">3 → 3（削除 0）</td>
+            <td class="n ok">NF 0→0 / W 2→1</td>
+            <td>全体図 SVG 1 の壁右端ズレ（x=2.2 → 2.0）を独立座標検算で捕捉・修正＋狭幅文字警告を解消</td>
+          </tr>
+          <tr>
+            <td><code>r3-eventloop-v3</code></td>
+            <td class="n">17,564 → 18,834 (+7.2%)</td>
+            <td class="n ok">4 → 4（削除 0）</td>
+            <td class="n ok">NF 0→0 / W 0→0</td>
+            <td>CommonJS の then/await 内 nextTick 挙動の過大主張を実測反例で修正＋close 保証撤回・裸参照解消</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>5. 今回見えた課題と透明性メモ</h2>
+    <ul class="findings">
+      <li><strong>非 VLM 検査の次期強化点（SVG 線分×文字交差）</strong>：試作 β の拡大図 SVG 2 ではレイ・引出し線と文字 3 箇所が、R3 の SVG 4 では垂直破線と <code>10.6</code> が交差していることが座標解析で発見されました。現行 <code>check-visual.mjs</code> は文字どうしの重なりだけを見ており、線分対文字の交差判定を足すことで非 VLM のまま塞げます。</li>
+      <li><strong>IEEE-754 極端引数ガードの 1 パス監査限界</strong>：試作 α は通常光線 9,860 件・デモ 2,804 状態・全 SVG 座標で不一致ゼロを達成した一方、<code>tEnd=NaN</code>・<code>eps=NaN</code>・<code>1e308</code> 和オーバーフロー・<code>1e-309</code> 逆数オーバーフロー等の極端引数ガードが 6 件残りました。</li>
+      <li><strong>実験ランナー仕様の透明性開示</strong>：全 4 実験で <code>--no-context-files</code> と共通 <code>--system-prompt</code> を指定しましたが、<code>pi 1.6.1</code> がユーザー環境の <code>APPEND_SYSTEM.md</code> を追加読み込みしたため <code>run.log</code> や内部監査ログに口調ルールが混入しました。ただし成果物 HTML 4 本すべてへの口調混入は 0 件です。</li>
+    </ul>
+  </section>
+
+  <h2>6. 凍結済み v3 手順・検査器・設計記録</h2>
+  <div class="toolbar">
+    <a class="btn" href="skill/clear-explainer/SKILL.md">SKILL.md (v3)</a>
+    <a class="btn" href="skill/clear-explainer/references/writing-and-visual.md">writing-and-visual.md</a>
+    <a class="btn" href="skill/clear-explainer/references/audit.md">audit.md</a>
+    <a class="btn" href="skill/clear-explainer/scripts/check-visual.mjs">check-visual.mjs</a>
+    <a class="btn" href="review/preregistration-v4.md">事前登録 v4</a>
+    <a class="btn" href="review/freeze-log-v3.md">凍結記録</a>
+    <a class="btn" href="calibration-report-v3.md">較正レポート</a>
+  </div>
+</main>
+<script>
+(() => {
+  const btn = document.getElementById("toggleReveal");
+  const badge = document.getElementById("modeBadge");
+  btn.addEventListener("click", () => {
+    const on = document.body.classList.toggle("revealed");
+    badge.textContent = on ? "現在：種明かしモード（群名・全スコア表示）" : "現在：盲検モード（群名・モデル名非表示）";
+    btn.textContent = on ? "盲検モードに戻す" : "種明かし＆全スコアボードを表示";
+  });
+})();
+</script>
+</body>
+</html>

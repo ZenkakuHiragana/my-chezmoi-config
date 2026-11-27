@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>レイは点ではなくセルの境界へ進める — 2D DDA の仕組みと実装</title>
+<style>
+:root{--ink:#1c303c;--muted:#425c6b;--blue:#155a9b;--rust:#a43714;--line:#c9d5dc;--paper:#fff;--soft:#f1f5f7}*{box-sizing:border-box}html{background:#edf2f4;color:var(--ink);font-family:"Yu Gothic","Meiryo",sans-serif;font-size:16px;line-height:1.85}body{margin:0}main{max-width:1120px;margin:auto;background:var(--paper);padding:40px 60px 64px}h1{font-size:2.05rem;line-height:1.5;letter-spacing:.02em;margin:0 0 22px}h2{font-size:1.55rem;line-height:1.5;margin:0 0 20px;border-top:3px solid var(--ink);padding-top:20px}h3{font-size:1.15rem;line-height:1.6;margin:30px 0 12px}p{margin:14px 0}section{margin:0 0 55px}.lead{font-size:1.16rem}.answer{border-left:5px solid var(--blue);padding:8px 20px;background:#f0f6fc}.note{border-left:4px solid var(--rust);padding:10px 20px;background:#fff4ee}.muted,figcaption{color:var(--muted)}.split{display:grid;grid-template-columns:1fr 1fr;gap:22px}.split>*{min-width:0}figure{margin:20px 0;background:#f7fafb;border:1px solid var(--line);padding:16px}figure svg{display:block;width:100%;height:auto}svg text{font-family:"Yu Gothic","Meiryo",sans-serif;font-size:16px;fill:var(--ink)}figcaption{font-size:.95rem;line-height:1.7;margin-top:8px}code{font-family:Consolas,monospace;font-size:.94em;background:#eaf0f4;padding:.08em .22em;overflow-wrap:anywhere}pre{background:#132a38;color:#f4f7f9;padding:20px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;font-size:.88rem;border-radius:4px}pre code{background:none;color:inherit;padding:0;font-size:inherit}table{border-collapse:collapse;width:100%;margin:20px 0;font-size:.96rem}th,td{border-bottom:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}th{background:#eaf0f4}ul,ol{padding-left:1.6em}li{margin:8px 0}.formula{font-family:Consolas,monospace;background:var(--soft);padding:14px 18px;line-height:1.9;overflow-wrap:anywhere}.x{color:var(--blue)}.y{color:var(--rust)}a{color:#12568d;text-underline-offset:3px}summary{cursor:pointer;font-weight:bold;padding:12px;background:var(--soft)}details{margin:20px 0}footer{border-top:1px solid var(--line);font-size:.9rem;color:var(--muted);padding-top:20px}nav{font-size:.95rem;margin-top:20px}nav a{display:inline-block;margin-right:18px}@media(max-width:800px){main{padding:28px 26px}.split{grid-template-columns:1fr}h1{font-size:1.7rem}}@media(max-width:440px){main{padding:24px 18px}h1{font-size:1.5rem}h2{font-size:1.3rem}figure{padding:8px}pre{padding:14px;font-size:.83rem}th,td{padding:8px 6px}section{margin-bottom:42px}}
+</style></head><body><main>
+<section data-layer="L0" id="start">
+<h1>レイが壁をすり抜けるのは、<br>進む距離ではなく、検査する場所の問題です</h1>
+<p class="lead">1 セル幅の壁でも、レイが角の近くをかすめると、壁の中を進む距離はごく短くなります。一定間隔の点だけを調べる方法では、壁へ入ってから出るまでの間に、検査点が一つも置かれないことがあります。</p>
+<div class="answer"><p><strong>Amanatides–Woo の DDA は、次の格子境界まで進みます。</strong>縦境界と横境界のうち、先に到達するほうを毎回選び、入ったセルを調べます。壁の中に標本点が偶然置かれるのを待つ方法ではありません。</p></div>
+<p>ただし、「角に触れただけでも衝突か」はアルゴリズムの名前だけでは決まりません。ここでは、レイが少しの間でも所属するセルを調べる規約で説明します。</p>
+<nav aria-label="節への案内"><a href="#model">仕組みと具体例</a><a href="#edges">境界条件</a><a href="#implementation">実装</a><a href="#measure">実測と使い分け</a></nav>
+</section>
+<section data-layer="L1" id="model">
+<h2>点を等間隔に置く代わりに、境界を時刻順にたどります</h2>
+<p>セルの一辺を 1 とし、壁セル <code>(1,0)</code> は x が 1〜2、y が 0〜1 の正方形とします。y は上向きです。次のレイを使います。<code>t</code> は進み具合を表すパラメータで、まだ距離とは限りません。</p>
+<div class="formula">p(t) = (0.127, 0.126) + t (1, 1),　0 ≤ t &lt; 2<br>x(t) = 0.127 + t<br>y(t) = 0.126 + t</div>
+<p>レイは <strong>t = 0.873</strong> で縦線 x = 1 を越え、<strong>t = 0.874</strong> で横線 y = 1 を越えます。その間だけ壁セルに入ります。正方形が薄いのではなく、<strong>セル内を通る区間が短い</strong>のです。</p>
+<div class="split"><figure><svg viewBox="0 0 440 390" role="img" aria-label="固定刻みの標本とレイの軌跡"><rect x="192.27272727272725" y="207.72727272727275" width="152.72727272727275" height="127.27272727272725" fill="#f9d4c5"/><line x1="65.000" y1="335.000" x2="65.000" y2="55.000" stroke="#667884" stroke-width="1.3"/><line x1="65.000" y1="335.000" x2="345.000" y2="335.000" stroke="#667884" stroke-width="1.3"/><text x="65.0" y="360" text-anchor="middle">x=0</text><text x="55" y="340.0" text-anchor="end">0</text><line x1="192.273" y1="335.000" x2="192.273" y2="55.000" stroke="#667884" stroke-width="1.3"/><line x1="65.000" y1="207.727" x2="345.000" y2="207.727" stroke="#667884" stroke-width="1.3"/><text x="192.27272727272725" y="360" text-anchor="middle">x=1</text><text x="55" y="212.72727272727275" text-anchor="end">1</text><line x1="319.545" y1="335.000" x2="319.545" y2="55.000" stroke="#667884" stroke-width="1.3"/><line x1="65.000" y1="80.455" x2="345.000" y2="80.455" stroke="#667884" stroke-width="1.3"/><text x="319.5454545454545" y="360" text-anchor="middle">x=2</text><text x="55" y="85.45454545454547" text-anchor="end">2</text><line x1="81.164" y1="318.964" x2="345.000" y2="55.127" stroke="#155a9b" stroke-width="3"/><circle cx="81.16363636363636" cy="318.96363636363634" r="3.7" fill="#155a9b"/><circle cx="93.89090909090909" cy="306.23636363636365" r="3.7" fill="#155a9b"/><circle cx="106.61818181818182" cy="293.5090909090909" r="3.7" fill="#155a9b"/><circle cx="119.34545454545454" cy="280.78181818181815" r="3.7" fill="#155a9b"/><circle cx="132.07272727272726" cy="268.05454545454546" r="3.7" fill="#155a9b"/><circle cx="144.8" cy="255.3272727272727" r="3.7" fill="#155a9b"/><circle cx="157.52727272727273" cy="242.6" r="3.7" fill="#155a9b"/><circle cx="170.25454545454545" cy="229.87272727272727" r="3.7" fill="#155a9b"/><circle cx="182.9818181818182" cy="217.14545454545456" r="3.7" fill="#155a9b"/><circle cx="195.7090909090909" cy="204.4181818181818" r="3.7" fill="#155a9b"/><circle cx="208.43636363636364" cy="191.6909090909091" r="3.7" fill="#155a9b"/><circle cx="221.16363636363636" cy="178.96363636363637" r="3.7" fill="#155a9b"/><circle cx="233.89090909090908" cy="166.23636363636362" r="3.7" fill="#155a9b"/><circle cx="246.61818181818182" cy="153.5090909090909" r="3.7" fill="#155a9b"/><circle cx="259.3454545454546" cy="140.78181818181818" r="3.7" fill="#155a9b"/><circle cx="272.07272727272726" cy="128.05454545454543" r="3.7" fill="#155a9b"/><circle cx="284.8" cy="115.32727272727271" r="3.7" fill="#155a9b"/><circle cx="297.5272727272727" cy="102.60000000000002" r="3.7" fill="#155a9b"/><circle cx="310.25454545454545" cy="89.87272727272727" r="3.7" fill="#155a9b"/><circle cx="322.9818181818182" cy="77.14545454545453" r="3.7" fill="#155a9b"/><circle cx="335.7090909090909" cy="64.41818181818184" r="3.7" fill="#155a9b"/><text x="91.16363636363636" y="331.96363636363634">始点</text><text x="215" y="280" fill="#79301a">壁セル (1,0)</text><text x="70" y="25">青い点：0.1 刻みの検査位置</text><text x="20" y="50">y</text></svg><figcaption>全体図。青い点は 0.1 刻みの検査位置です。角付近の短い壁内区間は、この縮尺ではほとんど見えません。</figcaption></figure><figure><svg viewBox="0 0 440 390" role="img" aria-label="角付近の拡大図"><rect x="205.0" y="195.0" width="140.0" height="140.0" fill="#f9d4c5"/><line x1="205.000" y1="335.000" x2="205.000" y2="55.000" stroke="#667884" stroke-width="1.3"/><line x1="65.000" y1="195.000" x2="345.000" y2="195.000" stroke="#667884" stroke-width="1.3"/><text x="205.0" y="360" text-anchor="middle">x=1</text><text x="55" y="200.0" text-anchor="end">1</text><line x1="100.000" y1="335.000" x2="345.000" y2="90.000" stroke="#155a9b" stroke-width="3"/><line x1="205.000" y1="230.000" x2="240.000" y2="195.000" stroke="#a43714" stroke-width="7"/><circle cx="205.0" cy="230.0" r="5" fill="#a43714"/><path d="M 212.0 230.0 L 290 125" stroke="#a43714" fill="none"/><text x="278" y="120">縦境界へ入る</text><text x="278" y="142">t=0.873</text><circle cx="240.0" cy="195.0" r="5" fill="#a43714"/><path d="M 247.0 195.0 L 290 83" stroke="#a43714" fill="none"/><text x="278" y="78">横境界から出る</text><text x="278" y="100">t=0.874</text><text x="250" y="285" fill="#79301a">壁セル (1,0)</text></svg><figcaption>角の周辺を拡大しました。赤茶色の線分が壁内区間です。x・y ともに 0.996〜1.004 の範囲を表示しています。</figcaption></figure></div>
+<h3>固定刻みが失うのは、標本と標本の間の情報です</h3>
+<p>固定刻みレイマーチングは、刻み幅を <code>h</code> として <code>t = 0, h, 2h, …</code> の位置を調べます。<code>h = 0.01</code> なら 0.87 と 0.88 の間を調べません。この例では、壁内区間 0.873〜0.874 がその隙間へ丸ごと入ります。</p>
+<figure><svg viewBox="0 0 810 170" role="img" aria-label="標本時刻の間に壁の滞在区間が収まる図"><line x1="65" y1="75" x2="745" y2="75" stroke="#667884"/><rect x="359.6666666666667" y="55" width="22.66666666666663" height="40" fill="#a43714"/><circle cx="65.0" cy="75" r="5" fill="#155a9b"/><text x="65.0" y="123" text-anchor="middle">0.86</text><circle cx="291.66666666666663" cy="75" r="5" fill="#155a9b"/><text x="291.66666666666663" y="123" text-anchor="middle">0.87</text><circle cx="518.3333333333333" cy="75" r="5" fill="#155a9b"/><text x="518.3333333333333" y="123" text-anchor="middle">0.88</text><circle cx="745.0" cy="75" r="5" fill="#155a9b"/><text x="745.0" y="123" text-anchor="middle">0.89</text><text x="349.6666666666667" y="30" text-anchor="end">壁へ入る 0.873</text><text x="392.3333333333333" y="49">出る 0.874</text><text x="65" y="155">青い点：0.01 刻みの標本時刻 t</text></svg><figcaption>壁の中にいる時間幅は 0.001 です。刻みがこの幅より大きいと、始点と標本の位置関係によっては壁を見逃します。</figcaption></figure>
+<p>この検査を Python の有理数演算で実行すると、次の結果になります。検査数には t = 0 を含め、命中時または t = 2 の直前で終了します。</p>
+<table><thead><tr><th>刻み h</th><th>結果</th><th>セル検査数</th></tr></thead><tbody><tr><td>0.1</td><td>見逃し</td><td>20</td></tr><tr><td>0.01</td><td>見逃し</td><td>200</td></tr><tr><td>0.001</td><td>壁 (1,0)、t=0.873</td><td>874</td></tr></tbody></table>
+<p>刻みを小さくすると見逃しは減りますが、固定された正の刻み幅では、どのレイにも保証できません。角へいくらでも近づければ、セル内の滞在区間もいくらでも短くできるためです。空間的に薄い物体を点検査する場合も、同じ隙間の問題が起きます。</p>
+<h3>DDA が保持するのは「次の縦境界」と「次の横境界」です</h3>
+<p>DDA は Digital Differential Analyzer の略です。現在セルの整数座標を <code>(i,j)</code> とし、次の縦境界に着く時刻を <code>tMaxX</code>、次の横境界を <code>tMaxY</code> に保持します。<strong>これらは始点から測った絶対の t</strong> です。</p>
+<div class="formula"><span class="x">tMaxX = (次の縦境界の x − 始点 x) / dx</span><br><span class="y">tMaxY = (次の横境界の y − 始点 y) / dy</span><br>次の境界時刻 = min(tMaxX, tMaxY)</div>
+<p>ここで <code>dx, dy</code> は方向ベクトルの成分です。まず始点の所属セルを検査します。その後は、早いほうの境界だけを越えます。x 境界ならセルの x を進行方向へ 1 増減し、次の縦境界時刻だけを更新します。y 境界なら y 側だけです。同時なら両方を更新します。</p>
+<div class="formula"><span class="x">tDeltaX = 1 / |dx|</span>　縦境界間の t の差<br><span class="y">tDeltaY = 1 / |dy|</span>　横境界間の t の差<br>越えた軸だけ tMax ← tMax + tDelta</div>
+<p>片方の成分が 0 なら、その軸の次の境界時刻を無限大にします。その方向の境界には到達しないからです。両成分 0 はレイとして受け付けません。</p>
+<table><thead><tr><th>現在セル</th><th>進入時刻</th><th>次に起きること</th></tr></thead><tbody><tr><td>(0,0)</td><td>0</td><td>縦 0.873 が横 0.874 より早い</td></tr><tr><td>(1,0)</td><td>0.873</td><td>壁なので停止</td></tr><tr><td>(1,1)</td><td>0.874</td><td>壁がなければここへ進む</td></tr></tbody></table>
+<h3>なぜ飛ばさず、最初の壁で止まれるのでしょうか</h3>
+<p>セルが変わるのは、縦か横の格子境界を越えたときだけです。次の二つの境界時刻の小さいほうより前には、別の境界はありません。その時刻まで今のセルにとどまり、越えた直後のセルを検査する処理を繰り返せば、<strong>正の長さを持つ所属区間を一つも飛ばさず、進入順に検査</strong>できます。セル全体が壁なら、最初の壁セルの進入時刻が衝突時刻です。</p>
+<p>検査セル数を K とすると、初期化後は 1 セルにつき一定個数の比較と加算で進むため、算術演算回数は <strong>O(K)</strong>、走査状態の記憶量は <strong>O(1)</strong> です。単位方向ベクトルで距離 L 進むなら、境界数はおよそ <code>L(|dx|+|dy|)</code> です。固定刻みの検査数はおよそ <code>L/h</code> となり、刻みを 10 分の 1 にすれば約 10 倍に増えます。</p>
+<div class="note"><p><strong>この正確さには、接触の規約と数値演算の前提があります。</strong>ここでは <code>0 ≤ t &lt; T</code> の区間を扱い、始点や角に一瞬触れただけのセルは数えません。始点は進行直後に入る側へ割り当て、格子線に沿うときは座標を floor した側だけへ所属させます。角の同時交差では斜め先へ進みます。角や辺に触れる両側をすべて数える方式は別の規約です。</p><p>上の「飛ばさない」は正確な境界比較を前提とします。浮動小数点の丸めまで DDA が自動で解決するわけではありません。後の実装は有理数で時刻を比較し、入力の有理数に対してこの前提を満たします。有理数演算は数の桁数によって時間が変わるため、演算回数と実行時間は区別します。</p></div>
+<p>ここまでで、この例の DDA は 2 セルの検査で t = 0.873 の壁を見つけ、固定刻み 0.01 は見逃すと予測できます。実装へ進む前に、所属と接触の境界をもう少し具体化します。</p>
+</section>
+<section data-layer="L2" id="edges">
+<h2>境界で何を「通過」と呼ぶかを先に決めます</h2>
+<p>本資料の規約は、進行直後にレイが所属するセルを選びます。通常は <code>floor(x), floor(y)</code> です。ただし、整数の境界から負方向へ進む軸は、その整数から 1 を引きます。格子線上で静止している軸は floor のままです。</p>
+<table><thead><tr><th>条件と入力例</th><th>所属・処理</th><th>避ける落とし穴</th></tr></thead><tbody>
+<tr><td>境界始点、正方向<br>始点 (2,1.5)、方向 (1,0)</td><td>最初は (2,1)。次の x 境界は 3</td><td>境界上だからと、無条件に片側へ微小量を足さない</td></tr>
+<tr><td>境界始点、負方向<br>始点 (2,1.5)、方向 (−1,0)</td><td>最初は (1,1)。次の x 境界は 1、時刻 1</td><td>floor だけで最初に (2,1) を検査すると、後方の壁へ誤衝突しうる</td></tr>
+<tr><td>dx = 0 または dy = 0</td><td>その軸の step は 0、境界時刻は ∞</td><td>ゼロ除算や 0 × ∞ による NaN を作らない</td></tr>
+<tr><td>格子線に沿う<br>始点 (1,0.5)、方向 (0,1)</td><td>x = 1 側の列だけに所属</td><td>両側の壁への接触を検出したいなら、この規約では足りない</td></tr>
+<tr><td>格子点を通る<br>始点 (0.5,0.5)、方向 (1,1)</td><td>t = 0.5 で (0,0) → (1,1)</td><td>点でしか触れない (1,0) と (0,1) は検査しない</td></tr>
+<tr><td>始点セルが壁</td><td>t = 0 を返す</td><td>境界を越えてからだけ検査すると見落とす</td></tr>
+<tr><td>ちょうど t = T で新セルへ入る</td><td>その新セルは検査しない</td><td>本資料の終端は含まない。線分の両端を含める用途とは異なる</td></tr>
+</tbody></table>
+<h3>角の同時交差は、片軸優先にすると意味が変わります</h3>
+<p><code>if tMaxX &lt; tMaxY … else …</code> だけの実装では、同値時に片軸へ先に進み、続いて同じ時刻でもう片軸へ進みます。途中の横セルを壁判定すると、レイが点でしか触れていない壁にも当たります。原論文の走査ループにも片軸優先が使われています。本資料は正の長さの所属区間だけを扱うため、同値時は両軸を一度に更新します。</p>
+<p>一方、接触を逃したくない用途では <strong>supercover</strong>、つまり線が触れるセルをすべて列挙する規約を選べます。格子点では横の 2 セルも同時刻の候補にし、格子線上では両列・両行を調べ、始点接触も含むかを決めます。複数の壁へ同時に触れると「最初のセル」は一意とは限りません。同時候補の集合を返すか、優先順位を仕様化します。単に同値時の片軸優先を選ぶだけでは、すべての接触は拾えません。</p>
+<h3>浮動小数点では、ほぼ同時と本当の同時を混ぜないでください</h3>
+<p>数学上は同時でも、反復加算で時刻がずれることがあります。逆に「差が epsilon 未満なら同時」とまとめると、実際には存在する短いセル内区間を消してしまいます。今回の 0.001 の区間も、許容誤差の設定次第で消えます。始点を epsilon だけ押し出す方法も、その距離にある壁を飛ばしえます。</p>
+<p>実数入力を通常の浮動小数点で扱う実装では、必要精度と接触規約に合う誤差方針を別に定めます。大きな時刻で <code>tMax + tDelta == tMax</code> になる停滞、非有限値、極小方向の逆数のオーバーフローも点検が必要です。境界番号から時刻を再計算すると加算誤差の蓄積は抑えられますが、それだけで厳密比較になるわけではありません。</p>
+<p>負座標を使う一般化では、整数への切り捨てと floor を区別します。たとえば <code>int(−0.2) = 0</code>、<code>floor(−0.2) = −1</code> です。タイルの座標変換は、原点とセル幅で格子座標へ変換してから floor します。</p>
+</section>
+<section data-layer="L3" id="implementation">
+<h2>接触規約を固定した、安全性重視の Python 実装</h2>
+<p>以下は単位格子用の参照実装です。時刻と座標は <code>int</code> または <code>Fraction</code> に限定し、<code>float</code> と <code>bool</code> は拒否します。10 進数の入力は <code>Fraction("0.127")</code> のように文字列から作ります。<code>Fraction(0.127)</code> は、丸められた浮動小数点値そのものを有理数にするため、意味が違います。</p>
+<p>マップは x が 0〜W−1、y が 0〜H−1 です。最初に所属するセルが範囲内であることを要求し、マップ外へ出るか t = T に達すると終了します。外から撃つ場合は、まずレイとマップ矩形の区間交差を求め、入域時刻と終了時刻で切り詰めてください。このコードは外部始点を自動クリップしません。</p>
+<pre><code>from fractions import Fraction as F
+from math import floor, inf
+import json, random, time, statistics, platform
+
+def cells(W, H, origin, direction, T):
+    &quot;&quot;&quot;Yield (x,y,entry_t), for the ownership convention in the article.&quot;&quot;&quot;
+    if type(W) is not int or type(H) is not int or W &lt;= 0 or H &lt;= 0:
+        raise ValueError(&#x27;positive integer dimensions required&#x27;)
+    values = (*origin, *direction, T)
+    if len(origin) != 2 or len(direction) != 2:
+        raise ValueError(&#x27;two components required&#x27;)
+    if any(type(v) not in (int, F) for v in values):
+        raise TypeError(&#x27;use int or Fraction, not float/bool&#x27;)
+    ox, oy = map(F, origin)
+    dx, dy = map(F, direction)
+    T = F(T)
+    if T &lt;= 0 or (dx == 0 and dy == 0):
+        raise ValueError(&#x27;positive T and nonzero direction required&#x27;)
+    def axis(o, d):
+        i = floor(o)
+        if d &lt; 0 and o.denominator == 1:
+            i -= 1
+        step = (d &gt; 0) - (d &lt; 0)
+        if d == 0:
+            return i, step, inf, inf
+        edge = i + 1 if d &gt; 0 else i
+        return i, step, (edge - o) / d, 1 / abs(d)
+    x, sx, tx, ax = axis(ox, dx)
+    y, sy, ty, ay = axis(oy, dy)
+    if not (0 &lt;= x &lt; W and 0 &lt;= y &lt; H):
+        raise ValueError(&#x27;forward starting cell must be inside grid&#x27;)
+    t = F(0)
+    while 0 &lt;= x &lt; W and 0 &lt;= y &lt; H and t &lt; T:
+        yield x, y, t
+        t = min(tx, ty)
+        if t &gt;= T:
+            break
+        # Two independent tests: equality advances both axes.
+        if tx == t:
+            x += sx
+            tx += ax
+        if ty == t:
+            y += sy
+            ty += ay
+
+</code></pre>
+<p>生成される <code>(x, y, t)</code> を順に壁判定します。ジェネレータなので、入力検査も反復を開始した時点で実行されます。行優先配列を使う場合の参照順は通常 <code>grid[y][x]</code> です。</p>
+<pre><code>from fractions import Fraction as F
+
+walls = {(1, 0)}
+ray = cells(4, 4,
+            (F("0.127"), F("0.126")),
+            (1, 1), F(2))
+hit = None
+for x, y, t in ray:
+    if (x, y) in walls:
+        hit = (x, y, t)
+        break
+print(hit)
+# (1, 0, Fraction(873, 1000))</code></pre>
+<p>同値時の二つの <code>if</code> は意図的です。<code>elif</code> にすると片軸しか更新できません。無限大は平行軸の番兵としてだけ使い、有限の T 以上で更新を止めるため、無限大を座標計算へ持ち込みません。正規化は不要です。方向を 2 倍にすれば同じ位置の t は半分になり、距離が必要なら <code>t × √(dx²+dy²)</code> で求めます。</p>
+<p class="note">このまま O(K) で最初の衝突を返せるのは、<strong>壁セル全体が占有されている</strong>場合です。セルが単に三角形などの候補リストを持つ場合、非空セルが最初の衝突とは限りません。候補物体との交差を求め、その交差時刻が現在セルの区間内か、後続セルの候補より手前かを確認する必要があります。</p>
+</section>
+<section data-layer="L3" id="measure">
+<h2>実測では、精度を上げるための反復がどこで増えるかを見ます</h2>
+<p>空の 401 × 3 のマップで、始点 (0.25,1.25)、方向 (1,0)、<code>0 ≤ t &lt; 400</code> を走査しました。これは軸平行なので、距離も 400 です。壁判定や結果列の保存を除き、セルを求める処理を計測しています。いずれも Python の有理数を使い、ウォームアップ 1 回後の 5 回の中央値です。</p>
+<table><thead><tr><th>手法・刻み</th><th>セル検査数</th><th>時間 ms</th></tr></thead><tbody><tr><td>DDA</td><td>401</td><td>1.165</td></tr><tr><td>固定刻み 1</td><td>400</td><td>2.071</td></tr><tr><td>固定刻み 0.1</td><td>4,000</td><td>22.269</td></tr><tr><td>固定刻み 0.01</td><td>40,000</td><td>234.371</td></tr></tbody></table>
+<p>DDA は部分的に入る最初と最後のセルも含めて 401 セルを調べます。固定刻み 1 が 400 検査なのは、最後の新セルへ入る t = 399.75 の後、次の標本 t = 400 が終端から除外されるためです。この直線例でも、1 セル幅刻みが通過セルを網羅するわけではありません。</p>
+<p>ここで見るべき差は、固定刻みを 0.1 から 0.01 にすると、同じ経路でも検査数が 10 倍になることです。DDA の検査数は変わりません。時間はこの参照実装と処理系での値であり、製品用の浮動小数点実装や GPU の速度比を表すものではありません。</p>
+<h3>使い分けは「何を衝突とするか」から決めます</h3>
+<ul>
+<li><strong>格子セルが丸ごと壁で、最初の壁を取りたい：</strong>DDA が適しています。検査すべき出来事がセル境界に限られるため、細かい距離刻みは不要です。</li>
+<li><strong>霧や密度、明るさを一定間隔で積分・標本化したい：</strong>固定刻みには意味があります。ただし、その標本をセル衝突の完全な検出と取り違えないようにします。</li>
+<li><strong>固定刻みの近似で十分なゲーム演出など：</strong>許容できる見逃しを仕様にし、刻みとコストを選べます。最大移動量を 1 セル未満にするだけでは、角をかすめる入力への保証にはなりません。</li>
+<li><strong>セル内に別の形状がある：</strong>DDA で候補セルを絞り、その中で形状との交差判定を行います。境界を正しくたどることと、形状へ正しく当てることは別の仕事です。</li>
+</ul>
+<p>固定刻みの各標本間を線分として検査すれば、点の隙間による見逃しを防ぐ設計にもできます。その場合は、その線分が通るセルを列挙するなどの追加処理が必要となり、単純な点サンプリングとは別のアルゴリズムになります。</p>
+</section>
+<section data-layer="L4" id="reproduce">
+<h2>再現条件と参照先</h2>
+<p>実行環境は Python 3.15.2 です。乱数シードを固定した初回衝突の比較 1,328 件と、各セルの通過有無・進入時刻の比較 1,600 件で、全セルを直接調べる有理数の区間交差と一致しました。無効入力 6 件の拒否に加え、空の壁集合、始点の壁、終端の除外も確認するコードを含めています。有限個の一致は、すべての入力に対する証明の代わりではありません。</p>
+<p>比較相手は DDA の更新式を使わず、各セルについて x と y のレイ区間を独立に求め、共通区間の長さが正かを判定します。これは指定した所属規約を検算するための自作参照器です。本文のセル列・図・数値はこの実装例の計算結果であり、既存ゲームエンジンの内部を測定したものではありません。</p>
+<details><summary>実測・差分テストを再現する Python コード</summary><p>以下を作業用フォルダ内の <code>experiment.py</code> として保存し、次を実行します。同じフォルダへ結果の JSON を保存します。所要時間は環境に依存します。</p><pre><code>python experiment.py</code></pre><pre><code>from fractions import Fraction as F
+from math import floor, inf
+import json, random, time, statistics, platform
+
+def cells(W, H, origin, direction, T):
+    &quot;&quot;&quot;Yield (x,y,entry_t), for the ownership convention in the article.&quot;&quot;&quot;
+    if type(W) is not int or type(H) is not int or W &lt;= 0 or H &lt;= 0:
+        raise ValueError(&#x27;positive integer dimensions required&#x27;)
+    values = (*origin, *direction, T)
+    if len(origin) != 2 or len(direction) != 2:
+        raise ValueError(&#x27;two components required&#x27;)
+    if any(type(v) not in (int, F) for v in values):
+        raise TypeError(&#x27;use int or Fraction, not float/bool&#x27;)
+    ox, oy = map(F, origin)
+    dx, dy = map(F, direction)
+    T = F(T)
+    if T &lt;= 0 or (dx == 0 and dy == 0):
+        raise ValueError(&#x27;positive T and nonzero direction required&#x27;)
+    def axis(o, d):
+        i = floor(o)
+        if d &lt; 0 and o.denominator == 1:
+            i -= 1
+        step = (d &gt; 0) - (d &lt; 0)
+        if d == 0:
+            return i, step, inf, inf
+        edge = i + 1 if d &gt; 0 else i
+        return i, step, (edge - o) / d, 1 / abs(d)
+    x, sx, tx, ax = axis(ox, dx)
+    y, sy, ty, ay = axis(oy, dy)
+    if not (0 &lt;= x &lt; W and 0 &lt;= y &lt; H):
+        raise ValueError(&#x27;forward starting cell must be inside grid&#x27;)
+    t = F(0)
+    while 0 &lt;= x &lt; W and 0 &lt;= y &lt; H and t &lt; T:
+        yield x, y, t
+        t = min(tx, ty)
+        if t &gt;= T:
+            break
+        # Two independent tests: equality advances both axes.
+        if tx == t:
+            x += sx
+            tx += ax
+        if ty == t:
+            y += sy
+            ty += ay
+
+def cast(W,H,o,d,T,walls):
+    trace=[]
+    for x,y,t in cells(W,H,o,d,T):
+        trace.append((x,y,t))
+        if (x,y) in walls:
+            return ((x,y),t),trace
+    return None,trace
+
+def oracle(W,H,o,d,T,walls):
+    # Independent all-cell ray/slab interval intersection; no DDA recurrence.
+    hits=[]
+    for x,y in walls:
+        lo,hi=F(0),F(T)
+        for a,v,i in zip(o,d,(x,y)):
+            if v == 0:
+                if floor(a) != i: hi=lo; break
+            else:
+                u,w=(F(i)-a)/v,(F(i+1)-a)/v
+                lo=max(lo,min(u,w)); hi=min(hi,max(u,w))
+        if lo &lt; hi: hits.append((lo,(x,y)))
+    if not hits: return None
+    t,c=min(hits)
+    return c,t
+
+def march(W,H,o,d,T,h,walls):
+    trace=[]; k=0
+    while k*h &lt; T:
+        t=k*h
+        x,y=(floor(o[j]+t*d[j]) for j in range(2))
+        if not (0&lt;=x&lt;W and 0&lt;=y&lt;H): break
+        trace.append((x,y,t))
+        if (x,y) in walls: return ((x,y),t),trace
+        k+=1
+    return None,trace
+
+def encode(v):
+    if isinstance(v,F): return str(v)
+    raise TypeError(type(v).__name__)
+
+def run():
+    o=(F(127,1000),F(126,1000)); d=(F(1),F(1)); walls={(1,0)}
+    hit,tr=cast(4,4,o,d,F(2),walls)
+    full=list(cells(4,4,o,d,F(2)))
+    sample=[]
+    for h in [F(1,10),F(1,100),F(1,1000)]:
+        hhit,ss=march(4,4,o,d,F(2),h,walls)
+        sample.append(dict(h=h,hit=hhit,checks=len(ss)))
+    tests=[]
+    cases=[(&#x27;horizontal&#x27;,(F(1,2),F(3,2)),(F(1),F(0))),
+           (&#x27;vertical&#x27;,(F(3,2),F(1,2)),(F(0),F(1))),
+           (&#x27;negative-boundary&#x27;,(F(2),F(3,2)),(F(-1),F(0))),
+           (&#x27;negative-y&#x27;,(F(3,2),F(2)),(F(0),F(-1))),
+           (&#x27;corner&#x27;,(F(1,2),F(1,2)),(F(1),F(1))),
+           (&#x27;grid-line&#x27;,(F(1),F(1,2)),(F(0),F(1))),
+           (&#x27;outer-boundary&#x27;,(F(4),F(3,2)),(F(-1),F(0))),
+           (&#x27;negative-both&#x27;,(F(2),F(2)),(F(-1),F(-1)))]
+    n=0
+    for name,co,cd in cases:
+        for wall in [(i,j) for i in range(4) for j in range(4)]:
+            a,_=cast(4,4,co,cd,F(3),{wall}); b=oracle(4,4,co,cd,F(3),{wall})
+            assert a==b,(name,wall,a,b); n+=1
+        tests.append(dict(name=name,trace=list(cells(4,4,co,cd,F(3)))))
+    rng=random.Random(20261126)
+    for _ in range(1200):
+        co=tuple(F(rng.randint(1,15),4) for _ in range(2))
+        cd=tuple(F(rng.randint(-5,5),rng.randint(1,4)) for _ in range(2))
+        if cd==(0,0): cd=(F(1),F(0))
+        ws={(i,j) for i in range(4) for j in range(4) if rng.random()&lt;.3}
+        T=F(rng.randint(1,12),4)
+        a,_=cast(4,4,co,cd,T,ws);b=oracle(4,4,co,cd,T,ws)
+        assert a==b,(co,cd,T,ws,a,b); n+=1
+    # Every cell individually: completeness of the traversal trace, not only first-hit.
+    complete=0
+    for _ in range(100):
+        co=tuple(F(rng.randint(1,15),4) for _ in range(2))
+        cd=(F(rng.choice([-3,-1,1,3])),F(rng.choice([-2,0,2])))
+        actual={(x,y):t for x,y,t in cells(4,4,co,cd,F(3))}
+        for i in range(4):
+            for j in range(4):
+                b=oracle(4,4,co,cd,F(3),{(i,j)})
+                assert ((i,j) in actual)==(b is not None)
+                if b: assert actual[i,j]==b[1]
+                complete+=1
+    invalid=[(0,4,(1,1),(1,0),1),(4,4,(1,1),(0,0),1),
+             (4,4,(1,1),(1,0),0),(4,4,(1.0,1),(1,0),1),
+             (4,4,(True,1),(1,0),1),(4,4,(-1,1),(1,0),1)]
+    for args in invalid:
+        try: list(cells(*args))
+        except (ValueError,TypeError): pass
+        else: raise AssertionError(args)
+    # One-condition interventions with known counterexamples.
+    corner=list(cells(4,4,(F(1,2),F(1,2)),(F(1),F(1)),F(2)))
+    # Original one-axis tie preference would inspect (0,1) at t=1/2.
+    assert oracle(4,4,(F(1,2),F(1,2)),(F(1),F(1)),F(2),{(0,1)}) is None
+    assert floor(F(-1,5))==-1 and int(F(-1,5))==0
+    assert list(cells(4,4,(F(1,2),F(1,2)),(F(1),F(0)),F(1,2)))==[(0,0,F(0))]
+    # initial occupied, empty walls, non-normalized directions
+    assert cast(4,4,(F(1,2),F(1,2)),(F(2),F(0)),1,{(0,0)})[0]==((0,0),0)
+    assert cast(4,4,(F(1,2),F(1,2)),(F(2),F(0)),1,set())[0] is None
+    perf=[]
+    co=(F(1,4),F(5,4)); cd=(F(1),F(0));T=F(400)
+    for label,h in [(&#x27;DDA&#x27;,None),(&#x27;fixed-1&#x27;,F(1)),(&#x27;fixed-0.1&#x27;,F(1,10)),(&#x27;fixed-0.01&#x27;,F(1,100))]:
+        def job():
+            if h is None: return sum(1 for _ in cells(401,3,co,cd,T))
+            # Count inspections without storing trace, same march sampling formula.
+            k=0
+            while k*h&lt;T:
+                x=floor(co[0]+k*h*cd[0]); y=floor(co[1]+k*h*cd[1]);k+=1
+            return k
+        job(); times=[]
+        for _ in range(5):
+            t0=time.perf_counter();count=job();times.append((time.perf_counter()-t0)*1000)
+        perf.append(dict(method=label,count=count,median_ms=round(statistics.median(times),3)))
+    out=dict(python=platform.python_version(),example=dict(origin=o,direction=d,hit=hit,trace=full,sampling=sample),boundary=tests,first_hit_tests=n,cell_tests=complete,invalid_tests=len(invalid),perf=perf)
+    open(&#x27;results.json&#x27;,&#x27;w&#x27;,encoding=&#x27;utf-8&#x27;).write(json.dumps(out,default=encode,ensure_ascii=False,indent=2))
+    print(json.dumps(out,default=encode,ensure_ascii=False,indent=2))
+if __name__==&#x27;__main__&#x27;: run()
+</code></pre></details>
+<p>アルゴリズムの一次資料は John Amanatides・Andrew Woo の <a href="https://www.cse.yorku.ca/~amana/research/grid.pdf">A Fast Voxel Traversal Algorithm for Ray Tracing</a>、特に “The New Traversal Algorithm” 節です。次の境界時刻の比較と増分更新、およびセル内の物体には追加交差判定が必要な点を参照しています。本資料の同時交差時の両軸更新と始点の所属規約は、この解説で明示した選択です。</p>
+<footer>範囲：単位正方格子・有限のレイ区間・静的な占有セルです。3D、任意形状の厳密交差、浮動小数点実装の完全な誤差保証は含みません。</footer>
+</section>
+</main></body></html>

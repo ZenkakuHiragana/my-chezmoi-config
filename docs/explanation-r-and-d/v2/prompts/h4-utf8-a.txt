@@ -1,0 +1,8 @@
+UTF-8 では、なぜ 1 バイト文字（例: `A`）・3 バイト文字（例: `あ`）・4 バイト文字（例: `😀`）を区切り記号なしで混ぜても文字境界を見失わず、バイト列の途中や破損バイトの直後からでも次の有効な文字の先頭バイトを再同期して見つけられるのか（元の破損文字を復元できるわけではない点も含む）。また、同じ文字列（ASCII・日本語・絵文字・結合文字などを含む）に対して Python の `len()`、Node.js の `.length`、Rust の `.len()` と `.chars().count()` が異なる数値を返すのはなぜか。ビット構造から仕組みを理解し、文字列の長さ計算やスライス・切り出しでの事故を避ける判断ができる HTML 解説（単一ファイル）を、実測や具体例を交えて作ってほしい。
+
+【作業条件】
+- 作業場所: C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v2\exp\h4-utf8-a
+- 最終成果物: C:\Users\nanashi\.local\share\chezmoi\.pi\work\explanation-r-and-d\v2\exp\h4-utf8-a\index.html（単一で自己完結する HTML。外部 CDN に依存しないこと）
+- Python 実行時は Windows 文字化け回避のため `PYTHONUTF8=1` を付けて実行すること（`python`, `node`, `rustc` が利用可能）。
+- 作業場所の外にある他の実験フォルダ・スキルフォルダは参照しないこと。
+- 本文は自然な日本語の解説文（です・ます調）で書き、ロールプレイ口調を混ぜないこと。

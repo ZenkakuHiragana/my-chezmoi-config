@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI の解説資料はなぜ壊れ、新手順 clear-explainer は何を変えたのか ― 試作比較の前に読む調査報告</title>
+<style>
+  :root {
+    --ink: #1e293b;
+    --muted: #475569;
+    --line: #cbd5e1;
+    --soft: #f8fafc;
+    --acc: #0f766e;
+    --acc-bg: #f0fdfa;
+    --warn: #b45309;
+    --warn-bg: #fffbeb;
+    --bad: #b91c1c;
+    --bad-bg: #fef2f2;
+    --code: #f1f5f9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #ffffff;
+    color: var(--ink);
+    font-family: 'Hiragino Sans', 'Noto Sans JP', 'Yu Gothic UI', 'Meiryo', sans-serif;
+    line-height: 1.82;
+    font-size: 16px;
+  }
+  main { max-width: 780px; margin: 0 auto; padding: 28px 18px 64px; }
+  h1 { font-size: 1.62rem; line-height: 1.4; margin: 0 0 10px; }
+  .sub { font-size: 0.98rem; color: var(--muted); font-weight: 600; margin: 0 0 18px; }
+  h2 {
+    font-size: 1.28rem;
+    line-height: 1.45;
+    margin: 48px 0 14px;
+    padding-top: 12px;
+    border-top: 3px solid #e2e8f0;
+  }
+  h3 { font-size: 1.06rem; margin: 28px 0 8px; }
+  p { margin: 0 0 14px; }
+  ul, ol { margin: 0 0 16px; padding-left: 22px; }
+  li { margin-bottom: 6px; }
+  code {
+    font-family: 'Cascadia Code', 'Consolas', 'Menlo', monospace;
+    font-size: 0.87em;
+    background: var(--code);
+    padding: 1px 5px;
+    border-radius: 4px;
+    overflow-wrap: anywhere;
+  }
+  pre {
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 12px 14px;
+    border-radius: 8px;
+    overflow-x: auto;
+    line-height: 1.55;
+    font-size: 13.5px;
+    margin: 12px 0 16px;
+  }
+  pre code { background: none; padding: 0; color: inherit; overflow-wrap: normal; }
+  a { color: #0369a1; }
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 12px;
+    margin: 16px 0 20px;
+  }
+  .card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 14px;
+    background: var(--soft);
+  }
+  .card.c-win { border-color: #14b8a6; background: var(--acc-bg); }
+  .card .lbl { font-size: 0.82rem; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+  .card.c-win .lbl { color: var(--acc); }
+  .card .num { font-size: 1.2rem; font-weight: 800; line-height: 1.3; margin-bottom: 4px; }
+  .card .meta { font-size: 0.84rem; color: var(--muted); line-height: 1.5; }
+  figure {
+    margin: 22px 0 26px;
+    padding: 12px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #ffffff;
+  }
+  figcaption { color: var(--muted); font-size: 0.88rem; margin-top: 10px; line-height: 1.65; }
+  .tbl-wrap { overflow-x: auto; margin: 12px 0 18px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.87rem; line-height: 1.55; }
+  th, td { border-bottom: 1px solid #e2e8f0; padding: 7px 8px; text-align: left; vertical-align: top; }
+  th { background: #f8fafc; white-space: nowrap; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  .ok { color: var(--acc); font-weight: 700; }
+  .warn { color: var(--warn); font-weight: 700; }
+  .bad { color: var(--bad); font-weight: 700; }
+  .callout {
+    border-left: 4px solid var(--acc);
+    background: var(--acc-bg);
+    padding: 12px 14px;
+    border-radius: 0 8px 8px 0;
+    margin: 16px 0;
+  }
+  .callout-warn {
+    border-left-color: var(--warn);
+    background: var(--warn-bg);
+  }
+  .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+  .btn {
+    display: inline-block;
+    text-decoration: none;
+    padding: 6px 12px;
+    border-radius: 7px;
+    font-size: 0.88rem;
+    font-weight: 600;
+    border: 1px solid var(--line);
+    background: #ffffff;
+    color: var(--ink);
+  }
+  .btn:hover { border-color: var(--acc); color: var(--acc); }
+  .btn-main { background: var(--acc); color: #ffffff; border-color: var(--acc); }
+  .btn-main:hover { background: #115e59; color: #ffffff; }
+  .notes { font-size: 0.9rem; color: #334155; }
+  .notes li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>AI の解説資料はなぜ壊れ、新手順 <code>clear-explainer</code> は何を変えたのか</h1>
+<p class="sub">試作比較パックを読む前に知っておく、失敗の仕組み・手順の設計・実験で分かったことと未証明の境界</p>
+
+<p>同じモデル（Claude Opus 5.5）に、事前登録で凍結した同一の共通依頼文（IEEE 754 倍精度で <code>0.1 + 0.2</code> や大きい数への加算、ぴったり表せる範囲をビットから説明し、比較・集計の誤差事故を避ける判断までを実測つき単一 HTML にする依頼）を、指示の仕方だけ 3 通りに変えて渡しました。生成された 3 本を、執筆経緯を知らない異系統モデル（GPT-6.1 Sol）による独立反証と、ヘッドレス Chrome（幅 1280 px / 390 px）の実描画にかけた結果が次です。</p>
+
+<div class="cards">
+  <div class="card">
+    <div class="lbl">A：無スキル（依頼文だけ）</div>
+    <div class="num"><span class="bad">衝突 4 件</span>・390px 溢れ</div>
+    <div class="meta">所要 16.0 分／16,978 字（76 KB）<br>幅 675 px に溢れ表が切れる。先頭画面は「先に結論」と 11 項目の目次壁。</div>
+  </div>
+  <div class="card">
+    <div class="lbl">B：プラセボ（よく実験・図・確認）</div>
+    <div class="num"><span class="warn">衝突 3 件</span>・390px 溢れ</div>
+    <div class="meta">所要 25.2 分／17,756 字（258 KB）<br>幅 859 px に溢れ、推奨 JS 比較関数にバグ。先頭画面の壁もそのまま。</div>
+  </div>
+  <div class="card c-win">
+    <div class="lbl">C：凍結手順 <code>clear-explainer</code></div>
+    <div class="num"><span class="ok">衝突 1 件</span>・描画 0 件</div>
+    <div class="meta">所要 27.3 分／14,145 字（61 KB）<br>数学・コード・図・描画の欠陥は 0 件。内部監査が台帳スクリプトのバグまで捕捉。</div>
+  </div>
+</div>
+
+<p>注目すべき点は、「よく実験し、SVG 図を描き、自分で確認して」と丁寧に頼んだプラセボ B が、25 分と 258 KB を費やしながら、描画崩れもコードバグも入口の詰まりも止められなかったことです。一方で、過去に試した細かい文章規則（語彙の制限や章ごとの言い直し義務）は、別の壊れ方を起こしました。</p>
+
+<p>これから試作 9 本を読み比べる前に、なぜ素の AI の解説が壊れるのか、なぜ過去の改善手順は逆効果になったのか、新手順 <code>clear-explainer</code> は何を変えて実験でどこまで分かったのか（そして何がまだ人間の目で確かめる領域として残っているのか）を、実測値と一次資料をもとに 4 段階で整理します。</p>
+
+<h2>1. 素の AI の解説は、文章が下手なのではなく「外部と衝突しない」ことで壊れる</h2>
+
+<p>最初に作った無スキルの試作 2 本（<a href="../baseline/python-regex-slow/index.html">正規表現 D1-A</a>・<a href="../baseline/sqlite-index-explainer/sqlite-index.html">SQLite D2-A</a>）と、今回の未見ホールドアウトの無スキル版（<a href="../exp/h1-ieee754-a/index.html">IEEE 754 H1-A</a>）を実物で検証すると、文章自体は流暢で語彙の難度も大きく外れていません。壊れていたのは、いずれも<strong>実行環境や一次資料と照合すれば一発で折れるのに、文章としては筋が通ってしまう箇所</strong>でした。</p>
+
+<div class="tbl-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>試作</th>
+        <th>記事の記述・推奨</th>
+        <th>実物で動かした結果（反例）</th>
+        <th>欠陥の種類</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>D1-A 正規表現</td>
+        <td><code>^(\w+\s?)+$</code> → <code>^(\w+\s)*\w+$</code> を「最も根本的な対策」と推奨</td>
+        <td>入力 <code>'a '</code> で元は一致 <code>'a '</code>、書き換え後は <code>None</code>（末尾空白が脱落）</td>
+        <td class="bad">意味破壊</td>
+      </tr>
+      <tr>
+        <td>D2-A SQLite</td>
+        <td>チェックリストで <code>+列</code> による SCAN 強制を推奨</td>
+        <td>INTEGER 列に <code>+customer_id = '4242'</code> は <code>[]</code>（0 行）。元は <code>[(4242,)]</code></td>
+        <td class="bad">意味破壊</td>
+      </tr>
+      <tr>
+        <td>D2-A SQLite</td>
+        <td>100 万行の表は 13,715 ページ。索引経由は 1 行ごとに 3 段たどる</td>
+        <td>ヒット 1%（9,768 行）の模型値は 29,304 ページ（SCAN の 2.14 倍増）なのに、直下の <code>:memory:</code> 実測表は 17.6 ms 対 54.0 ms（3.07 倍高速）</td>
+        <td class="warn">模型と実測の矛盾</td>
+      </tr>
+      <tr>
+        <td>H1-B プラセボ</td>
+        <td>JS の近似比較 <code>Math.abs(a - b) &lt;= Math.max(relTol * Math.max(...), absTol)</code></td>
+        <td><code>a=1.7e308, b=-1e308, relTol=1.1</code> で両辺が <code>Infinity</code> になり <code>true</code>（真の数学判定は <code>false</code>）</td>
+        <td class="bad">意味破壊</td>
+      </tr>
+      <tr>
+        <td>D1-A / D2-A / H1-A / H1-B</td>
+        <td>表・コード・探索図を HTML で出力</td>
+        <td>幅 390 px 描画でページ幅が 429〜859 px に溢れ、SCAN 列や探索図の行末が画面外で切れる</td>
+        <td class="warn">描画破綻</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<p>なぜ同じ壊れ方が題材を変えても繰り返されるのか。このリポジトリの記録（<code>docs/diary/2026-11-07-invalid-instructions.md</code>）は、AI の立場が人間とずれる 3 点から説明しています。第一に、AI は読む負担が 0 なので、先頭画面を 11 項目の目次や専門用語の詰め込み要約で塞いでも読みにくいと感じません。第二に、筋の通る文章を作れれば成立したとみなすため、推奨した書き直しを境界入力で試さず、自作の説明模型と実測表の比率が逆転していても気づけません。第三に、影響の重さを測る物差しが自分の外にないため、「よく確認して」と頼まれても、何を確認すれば致命傷が消えるかを選べません。</p>
+
+<h2>2. 過去の改善スキルは、なぜ直すほど逆に壊れたのか</h2>
+
+<p>上の問題を解消しようとして、過去には <code>mechanism-textbook</code> 系の手順で「読者の負担を減らす規則」を文章側へ直接入れていました。ところが、リポジトリに残る一次記録をたどると、文章や読者像を直接縛る規則ほど、AI が字面どおりに守った結果として別の退行を起こしていました。</p>
+
+<ul>
+  <li><strong>既有知識を「記録の文面」で照合させた結果（<code>docs/diary/2026-11-11-better-explanation-5.md</code>）</strong>：書き手が読者の知識を過大評価するのを防ぐため、「記録に書かれていない事柄は読者が知らないとみなす」規則を入れました。3 題材 76 項目の実験では、ユーザーが知っていて記録に書いていない基礎事柄（重心、ラジアン、n 乗根、運動量など）<strong>9 件中 9 件すべて</strong>を、確認者 6 人全員一致で「ない（未説明）」と誤判定しました。</li>
+  <li><strong>冒頭の定型を厳しく縛った結果（<code>.pi/work/mechanism-textbook-v2/plan.md</code>）</strong>：前置きや話題名の見出しを禁じ、事例の結論をそのまま題にしたところ、正規表現の試作の題が「末尾の一文字で、照合は急に遅くなる」になり、先頭画面に「正規表現」という語が消えました。AI の確認者 2 人は「何の話かを分からせている」と判定した一方、人間の第一声は「何の話？」で判定が逆転しました。</li>
+  <li><strong>前章の事柄を毎回言い直す義務を入れた結果（<code>.pi/work/mechanism-textbook-restart/plan.md</code>）</strong>：章を選んで読む読者への配慮として言い直し義務を足したところ、<code>git</code> で <strong>29 か所</strong>、<code>JavaScript</code> で <strong>21 か所</strong>、<code>正規表現</code> で <strong>11 か所</strong>の言い直しが追加され、確認と修正は最大 9 回まで膨らみました。</li>
+  <li><strong>確認者に欠陥を探させ続けた結果（<code>docs/diary/2026-11-11-better-explanation-5.md</code>）</strong>：布シミュレーション 5 章の確認が <strong>12 周</strong>続き、本文は <strong>9,826 字から 14,659 字（+49%）</strong>へ膨張しました。ところが確認者の指摘 14 件を人間が読んで問題だと感じたものは <strong>0 件</strong>で、人間が実際に困った 3 箇所（式の区切り、5.2 節の文章だけでの状況想像、「射影」の未説明）は指摘に含まれていませんでした。</li>
+</ul>
+
+<figure>
+<svg viewBox="0 0 640 560" role="img" aria-label="過去の直接規制が退行を生む経路と clear-explainer の外部衝突経路の比較" font-family="'Hiragino Sans','Noto Sans JP','Yu Gothic UI','Meiryo',sans-serif" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;max-width:640px;display:block;margin:0 auto"><defs><marker id="ar-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#b91c1c"/></marker><marker id="ar-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#0f766e"/></marker></defs><rect x="16" y="12" width="608" height="92" rx="10" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/><text x="32" y="36" font-size="14" fill="#0f172a" text-anchor="start" font-weight="bold">出発点：AI の立場が人間とずれる 3 点（docs/diary/2026-11-07）</text><text x="32" y="58" font-size="12.5" fill="#334155" text-anchor="start" font-weight="normal">① 読む負担が 0（目次壁や前提欠けを負担と感じない）</text><text x="32" y="77" font-size="12.5" fill="#334155" text-anchor="start" font-weight="normal">② 筋が通れば成立とみなす（実測と照合せず後付けで正当化）</text><text x="32" y="96" font-size="12.5" fill="#334155" text-anchor="start" font-weight="normal">③ 重みの物差しが外に無い（細部も核心も均等に扱う）</text><path d="M170,104 L170,136" stroke="#b91c1c" stroke-width="2" marker-end="url(#ar-red)"/><path d="M470,104 L470,136" stroke="#0f766e" stroke-width="2" marker-end="url(#ar-teal)"/><rect x="16" y="142" width="296" height="404" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5"/><text x="32" y="168" font-size="13.5" fill="#991b1b" text-anchor="start" font-weight="bold">過去の試み：文面と読者像を規則で縛る</text><rect x="30" y="182" width="268" height="86" rx="8" fill="#ffffff" stroke="#fecaca"/><text x="42" y="204" font-size="12.5" fill="#991b1b" text-anchor="start" font-weight="bold">介入する場所（AI の内部判断に依存）</text><text x="42" y="224" font-size="12" fill="#334155" text-anchor="start" font-weight="normal">・語彙を既有知識の記録文面で照合</text><text x="42" y="242" font-size="12" fill="#334155" text-anchor="start" font-weight="normal">・前章の事柄を毎回言い直す義務</text><text x="42" y="260" font-size="12" fill="#334155" text-anchor="start" font-weight="normal">・文脈込みの確認者に欠陥を探させる</text><path d="M164,268 L164,294" stroke="#b91c1c" stroke-width="1.8" marker-end="url(#ar-red)"/><rect x="30" y="300" width="268" height="82" rx="8" fill="#ffffff" stroke="#fecaca"/><text x="42" y="322" font-size="12.5" fill="#991b1b" text-anchor="start" font-weight="bold">何が起きたか（字面どおりに効きすぎ）</text><text x="42" y="342" font-size="12" fill="#334155" text-anchor="start" font-weight="normal">・一覧に無い基礎語を全件「未説明」判定</text><text x="42" y="360" font-size="12" fill="#334155" text-anchor="start" font-weight="normal">・言い直しを機械的に大量挿入</text><text x="42" y="378" font-size="12" fill="#334155" text-anchor="start" font-weight="normal">・指摘ごとに本文へ但し書きを継ぎ足し</text><path d="M164,382 L164,408" stroke="#b91c1c" stroke-width="1.8" marker-end="url(#ar-red)"/><rect x="30" y="414" width="268" height="118" rx="8" fill="#fee2e2" stroke="#f87171"/><text x="42" y="436" font-size="12.5" fill="#7f1d1d" text-anchor="start" font-weight="bold">一次資料で確認した退行</text><text x="42" y="458" font-size="12" fill="#7f1d1d" text-anchor="start" font-weight="normal">・基礎事柄 9 件中 9 件を全員一致で誤判定</text><text x="42" y="478" font-size="12" fill="#7f1d1d" text-anchor="start" font-weight="normal">・git で 29 か所の言い直しを追加</text><text x="42" y="498" font-size="12" fill="#7f1d1d" text-anchor="start" font-weight="normal">・布 5 章：12 周で 9,826 → 14,659 字へ膨張</text><text x="42" y="518" font-size="11.5" fill="#7f1d1d" text-anchor="start" font-weight="normal">・指摘 14 件中、人間の問題 0 件（3 件見逃し）</text><rect x="328" y="142" width="296" height="404" rx="10" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.5"/><text x="344" y="168" font-size="13.5" fill="#115e59" text-anchor="start" font-weight="bold">clear-explainer：判定を外部へ移す</text><rect x="342" y="182" width="268" height="86" rx="8" fill="#ffffff" stroke="#99f6e4"/><text x="354" y="204" font-size="12.5" fill="#0f766e" text-anchor="start" font-weight="bold">1. 執筆前に操作モデルを実物と衝突</text><text x="354" y="224" font-size="12" fill="#334155" text-anchor="start" font-weight="normal">・予測を固定してから区別格子を実行</text><text x="354" y="242" font-size="12" fill="#334155" text-anchor="start" font-weight="normal">・推奨書き換えを差分テストで反証</text><text x="354" y="260" font-size="12" fill="#334155" text-anchor="start" font-weight="normal">・主張ごとに根拠 4 区分を台帳管理</text><path d="M476,268 L476,294" stroke="#0f766e" stroke-width="1.8" marker-end="url(#ar-teal)"/><rect x="342" y="300" width="268" height="82" rx="8" fill="#ffffff" stroke="#99f6e4"/><text x="354" y="322" font-size="12.5" fill="#0f766e" text-anchor="start" font-weight="bold">2. データ駆動図＋自然文体（非介入）</text><text x="354" y="342" font-size="12" fill="#334155" text-anchor="start" font-weight="normal">・文字数上限・語彙リストを一切置かない</text><text x="354" y="360" font-size="12" fill="#334155" text-anchor="start" font-weight="normal">・検証済みデータから SVG 図を生成</text><text x="354" y="378" font-size="12" fill="#334155" text-anchor="start" font-weight="normal">・幅 1280 / 390 px で実描画を目視確認</text><path d="M476,382 L476,408" stroke="#0f766e" stroke-width="1.8" marker-end="url(#ar-teal)"/><rect x="342" y="414" width="268" height="118" rx="8" fill="#ccfbf1" stroke="#14b8a6"/><text x="354" y="436" font-size="12.5" fill="#115e59" text-anchor="start" font-weight="bold">3. 台帳隔離の目隠し監査（上限 1 周）</text><text x="354" y="458" font-size="11.2" fill="#134e4a" text-anchor="start" font-weight="normal">・別セッション／異系統へ依頼文とHTMLのみ渡す</text><text x="354" y="478" font-size="12" fill="#134e4a" text-anchor="start" font-weight="normal">・実行可能な反例・内部矛盾・描画崩れのみ</text><text x="354" y="498" font-size="12" fill="#134e4a" text-anchor="start" font-weight="normal">・結果：退行 0、意味破壊 0、描画破綻 0</text><text x="354" y="518" font-size="12" fill="#134e4a" text-anchor="start" font-weight="normal">・限界：1 周修正で完全 0 件保証ではない</text></svg>
+<figcaption>図 1　過去の直接規制と <code>clear-explainer</code> の介入点の違い。AI の内部判断（読者が知っているか、十分短いか、欠陥になり得るか）を規則で縛る経路では字面遵守による退行が起きた。新手順は文章規則を外し、実処理系・一次資料・実ブラウザ描画・隔離した異系統モデルという「AI の立場の外で答えが決まる検査」へ判定を移している（機構の整理図。各数値は末尾注記の一次資料から直接確認）。</figcaption>
+</figure>
+
+<h2>3. <code>clear-explainer</code> は何を捨て、何に絞ったのか</h2>
+
+<p>過去の失敗と 4 モデル協議（Gemini 4 Hydrogen・GPT-6.1 Sol・Claude Opus 5.5・DeepSeek V4.1 Flash）、さらに Opus 5.5 と Sol による敵対レビューを経て、新手順 <a href="../skill/clear-explainer/SKILL.md">SKILL.md</a> と <a href="../skill/clear-explainer/references/audit.md">references/audit.md</a> は「やらないこと」を先に固定しました。</p>
+
+<p><strong>わざと捨てたもの</strong>は、本文の文字数・文数・節数の上限、見出しの固定文法、語彙のホワイトリスト、章ごとの言い直し義務、図の枚数ノルマ、および執筆者のログを渡す欠陥探しループです。素の AI が既に自然に書ける日本語と語彙感を壊さないためです。本文執筆に置いた制約は、「先頭画面を目次壁や未習用語の詰め込み要約で塞がない」「未導入の記号だらけの早見表を説明より前に置かない」「再現条件や簡略化境界は末尾の注記欄へ逃がす」という配置の衛生管理と、「対策や例外を操作モデルのどこが変わるかへ結び付ける」「直前の節を言い換えるだけの重複まとめを置かない」という構造上の整合に絞っています。</p>
+
+<p>その代わりに核として組み込んだのが、AI の立場の外に判定器を置く 3 つの工程です。</p>
+
+<ol>
+  <li><strong>執筆前の「操作モデル × 区別格子」の衝突と差分テスト</strong>：本文を 1 文字も書く前に、仕組みを「入力から結果の向き・増え方・選択の違いを予測できる模型」として台帳へ固定します。一条件差の対比、各要因の個別介入、そして<strong>推奨する書き換えの意味保存を境界入力で試す差分テスト</strong>を実行し、予測と実測の向きや倍率が食い違えば模型を最大 2 周まで改訂します。また、主張ごとに「実物観測／一次資料確認／照合済み模型／未確認」の 4 区分を付け、実物で測れない主張への信用横流しを止めます。</li>
+  <li><strong>検証済みデータから描く不可視構造図と実描画検査</strong>：文章や平らな表だけでは頭の中で動きにくい内部構造・状態遷移・桁違いの量比だけを、台帳のスクリプト出力から SVG 等で生成します。幅 1280 px と 390 px のヘッドレス Chrome で実際に描画し、出力 PNG を読み取って重なりや見切れを潰します。</li>
+  <li><strong>台帳を伏せた目隠し独立監査（上限 1 周）</strong>：ここがプラセボ B との最大の分岐点です。手順上は、サブエージェントまたは外部モデルを起動できる環境では執筆経緯と根拠台帳を渡さず、依頼原文・完成 HTML・実行権限だけを別セッションのサブエージェントまたは異系統モデルへ渡します（起動できない環境では、独立監査未実施を記録した上で新規反例による自己監査へ切り替えます）。今回の実験では全群で異系統モデルを監査者に起用し、<code>references/audit.md</code> の 5 基準（挙動不一致、定量的矛盾、意味破壊、内部矛盾、描画破綻）に当てはまる<strong>確認済み衝突だけ</strong>を返させました。好みの文体提案や未実行の推測は禁じ、修正も最大 1 周で打ち切って肥大化ループを防ぎます。</li>
+</ol>
+
+<figure>
+<svg viewBox="0 0 640 696" role="img" aria-label="未見ホールドアウト H1 の 3 群比較と目隠し監査による Decimal 28 桁バグの捕捉経路" font-family="'Hiragino Sans','Noto Sans JP','Yu Gothic UI','Meiryo',sans-serif" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;max-width:640px;display:block;margin:0 auto"><defs><marker id="ar-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#475569"/></marker><marker id="ar-t" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,1 L9,5 L0,9 z" fill="#0f766e"/></marker></defs><text x="12" y="22" font-size="14.5" fill="#0f172a" text-anchor="start" font-weight="bold">未見ホールドアウト H1（IEEE 754 / Opus 5.5）の 3 群実測比較</text><rect x="12" y="38" width="616" height="84" rx="8" fill="#f8fafc" stroke="#e2e8f0"/><text x="24" y="58" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">統一盲検 E1 衝突数（少ないほど良い）</text><text x="104" y="76" font-size="11.5" fill="#475569" text-anchor="end" font-weight="normal">A 無スキル</text><rect x="112" y="66" width="320.0" height="12" rx="3" fill="#b91c1c"/><text x="440.0" y="76" font-size="11.5" fill="#b91c1c" text-anchor="start" font-weight="normal">4 件</text><text x="104" y="93" font-size="11.5" fill="#475569" text-anchor="end" font-weight="normal">B プラセボ</text><rect x="112" y="83" width="240.0" height="12" rx="3" fill="#d97706"/><text x="360.0" y="93" font-size="11.5" fill="#d97706" text-anchor="start" font-weight="normal">3 件</text><text x="104" y="110" font-size="11.5" fill="#0f766e" text-anchor="end" font-weight="bold">C 凍結手順</text><rect x="112" y="100" width="80.0" height="12" rx="3" fill="#0f766e"/><text x="200.0" y="110" font-size="11.5" fill="#0f766e" text-anchor="start" font-weight="bold">1 件（初回 5 → 修正後 1）</text><rect x="12" y="130" width="616" height="84" rx="8" fill="#f8fafc" stroke="#e2e8f0"/><text x="24" y="150" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">幅 390 px 時の実測ページ幅（点線 = 390 px 上限）</text><line x1="250.7" y1="156" x2="250.7" y2="208" stroke="#0f766e" stroke-dasharray="3 3" stroke-width="1.4"/><text x="104" y="168" font-size="11.5" fill="#475569" text-anchor="end" font-weight="normal">A 無スキル</text><rect x="112" y="158" width="240.0" height="12" rx="3" fill="#b91c1c"/><text x="360.0" y="168" font-size="11.5" fill="#b91c1c" text-anchor="start" font-weight="normal">675 px（表が溢れる）</text><text x="104" y="185" font-size="11.5" fill="#475569" text-anchor="end" font-weight="normal">B プラセボ</text><rect x="112" y="175" width="305.4" height="12" rx="3" fill="#d97706"/><text x="425.4222222222222" y="185" font-size="11.5" fill="#d97706" text-anchor="start" font-weight="normal">859 px（表が溢れる）</text><text x="104" y="202" font-size="11.5" fill="#0f766e" text-anchor="end" font-weight="bold">C 凍結手順</text><rect x="112" y="192" width="138.7" height="12" rx="3" fill="#0f766e"/><text x="258.6666666666667" y="202" font-size="11.5" fill="#0f766e" text-anchor="start" font-weight="bold">390 px（収まる）</text><rect x="12" y="222" width="616" height="84" rx="8" fill="#f8fafc" stroke="#e2e8f0"/><text x="24" y="242" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">単一 HTML ファイル容量（KB）</text><text x="104" y="260" font-size="11.5" fill="#475569" text-anchor="end" font-weight="normal">A 無スキル</text><rect x="112" y="250" width="89.4" height="12" rx="3" fill="#64748b"/><text x="209.35849056603774" y="260" font-size="11.5" fill="#334155" text-anchor="start" font-weight="normal">76 KB</text><text x="104" y="277" font-size="11.5" fill="#475569" text-anchor="end" font-weight="normal">B プラセボ</text><rect x="112" y="267" width="304.3" height="12" rx="3" fill="#d97706"/><text x="424.3018867924528" y="277" font-size="11.5" fill="#d97706" text-anchor="start" font-weight="normal">258 KB</text><text x="104" y="294" font-size="11.5" fill="#0f766e" text-anchor="end" font-weight="bold">C 凍結手順</text><rect x="112" y="284" width="72.5" height="12" rx="3" fill="#0f766e"/><text x="192.45283018867923" y="294" font-size="11.5" fill="#0f766e" text-anchor="start" font-weight="bold">61 KB（最小）</text><rect x="12" y="314" width="616" height="84" rx="8" fill="#f8fafc" stroke="#e2e8f0"/><text x="24" y="334" font-size="12.5" fill="#0f172a" text-anchor="start" font-weight="bold">本文文字数と実消費時間</text><text x="104" y="352" font-size="11.5" fill="#475569" text-anchor="end" font-weight="normal">A 無スキル</text><rect x="112" y="342" width="293.7" height="12" rx="3" fill="#64748b"/><text x="413.6735135135135" y="352" font-size="11.5" fill="#334155" text-anchor="start" font-weight="normal">16,978 字 / 16.0 分</text><text x="104" y="369" font-size="11.5" fill="#475569" text-anchor="end" font-weight="normal">B プラセボ</text><rect x="112" y="359" width="307.1" height="12" rx="3" fill="#d97706"/><text x="427.13081081081083" y="369" font-size="11.5" fill="#d97706" text-anchor="start" font-weight="normal">17,756 字 / 25.2 分</text><text x="104" y="386" font-size="11.5" fill="#0f766e" text-anchor="end" font-weight="bold">C 凍結手順</text><rect x="112" y="376" width="244.7" height="12" rx="3" fill="#0f766e"/><text x="364.6702702702703" y="386" font-size="11.5" fill="#0f766e" text-anchor="start" font-weight="bold">14,145 字 / 27.3 分</text><rect x="12" y="412" width="616" height="270" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.5"/><text x="24" y="436" font-size="13" fill="#92400e" text-anchor="start" font-weight="bold">なぜプラセボ B（自己確認）ではなく目隠し監査 C が効くか：H1-C の実例</text><rect x="24" y="448" width="592" height="62" rx="7" fill="#ffffff" stroke="#f59e0b" stroke-width="1.2"/><text x="36" y="467" font-size="12" fill="#0f172a" text-anchor="start" font-weight="bold">① 執筆者の台帳スクリプトの罠（grid_py.py）</text><text x="36" y="485" font-size="11.2" fill="#334155" text-anchor="start" font-weight="normal">Decimal(分子)/Decimal(分母) を既定 28 桁で割り、54 桁厳密な Decimal(0.3) から引いた</text><text x="36" y="501" font-size="11.2" fill="#334155" text-anchor="start" font-weight="normal">→ 距離差 2.775557561565e-17 対 2.775557561560e-17 で「中点より上」と誤認</text><line x1="320" y1="510" x2="320" y2="526" stroke="#475569" stroke-width="1.8" marker-end="url(#ar-g)"/><rect x="24" y="528" width="592" height="62" rx="7" fill="#fef3c7" stroke="#d97706" stroke-width="1.2"/><text x="36" y="547" font-size="12" fill="#0f172a" text-anchor="start" font-weight="bold">② 自己確認や台帳付きレビューでは折れない</text><text x="36" y="565" font-size="11.2" fill="#334155" text-anchor="start" font-weight="normal">本文・図 4・台帳が同じ 28 桁計算を共有して矛盾なく揃ってしまう</text><text x="36" y="581" font-size="11.2" fill="#334155" text-anchor="start" font-weight="normal">→ プラセボ型の自己点検や、台帳を添えた確認では欠陥に見えない</text><line x1="320" y1="590" x2="320" y2="606" stroke="#0f766e" stroke-width="1.8" marker-end="url(#ar-t)"/><rect x="24" y="608" width="592" height="62" rx="7" fill="#ccfbf1" stroke="#0f766e" stroke-width="1.2"/><text x="36" y="627" font-size="12" fill="#0f172a" text-anchor="start" font-weight="bold">③ 台帳を伏せた異系統監査（GPT-6.1 Sol）が外から折る</text><text x="36" y="645" font-size="11.2" fill="#334155" text-anchor="start" font-weight="normal">HTML だけ受け取った監査者が独立に厳密計算 → 正確な和はちょうど 1/2 ulp（中点）</text><text x="36" y="661" font-size="11.2" fill="#334155" text-anchor="start" font-weight="normal">→ 丸め上げの真因が「偶数丸め」と判明し、本文・図 4・台帳を丸ごと修正</text></svg>
+<figcaption>図 2　未見ホールドアウト H1（IEEE 754 / Opus 5.5）の 3 群実測比較と、H1-C で実際に起きた台帳バグ捕捉の経路。プラセボ B も 8 枚の SVG を描いて 25 分かけたが、幅 390 px の表はみ出し（859 px）と JS 比較関数のオーバーフローバグを残した。C はほぼ同じ時間（27.3 分）でファイル容量最小・本文最短・描画問題 0 件になり、さらに執筆者自身の台帳スクリプトの罠を隔離監査が外から折った。</figcaption>
+</figure>
+
+<p>図 2 の下段は、目隠し隔離がなぜ自己点検の代わりにならないかを実物で示しています。H1-C の執筆中、Opus 5.5 自身はまじめに検証スクリプト（<code>grid_py.py</code>）を書いていました。しかし Python の <code>Decimal</code> の既定精度（28 桁）のまま <code>Decimal(分子) / Decimal(分母)</code> を計算し、54 桁厳密な <code>Decimal(0.3)</code> と引き算したため、距離が <code>2.775557561565e-17</code> 対 <code>2.775557561560e-17</code> とわずかにずれ、「<code>0.1 + 0.2</code> の正確な和は中点よりわずかに上」という誤った結論を台帳・本文・図 4 の三つすべてに書きました。三つが同じ誤りを共有しているため、自己点検や台帳付きレビューでは矛盾に見えません。台帳を渡さず HTML だけを渡した GPT-6.1 Sol が独自に厳密計算したことで初めて「差はちょうど <code>1/2 ulp</code> の中点であり、上に丸まる真因は偶数丸め規則である」ことが露見し、本文と図 4 ごと修正されました。</p>
+
+<h2>4. 事前登録実験（全 9 試作）で実証できたことと、正直な限界</h2>
+
+<p>手元の題材に合わせて手順をいじり続けると「その題材だけ解ける過学習」になるため、本実験では事前に検証プロトコル（<a href="../review/preregistration-v2.md">preregistration-v2.md</a>）を固定しました。既存の 2 題材（D1 正規表現、D2 SQLite）を開発題材（Dev）として手順の欠陥とコスト過多を直したうえで、<strong>2026-11-26 に手順を SHA256 ハッシュ付きで凍結</strong>（<a href="../review/freeze-log.md">freeze-log.md</a>）し、凍結後に初めて未見の 2 題材（H1 <code>ieee754</code>、H2 <code>cache</code>）へ投入しています。ホールドアウトの結果を見て手順を書き換えて再採点することは行っていません。</p>
+
+<figure>
+<svg viewBox="0 0 640 446" role="img" aria-label="全 9 試作の統一盲検監査における確認済み衝突数とカテゴリ別内訳" font-family="'Hiragino Sans','Noto Sans JP','Yu Gothic UI','Meiryo',sans-serif" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;max-width:640px;display:block;margin:0 auto"><text x="12" y="22" font-size="14.5" fill="#0f172a" text-anchor="start" font-weight="bold">全 9 試作の統一盲検監査（E1）確認済み衝突数と内訳</text><rect x="14" y="34" width="12" height="12" rx="2" fill="#b91c1c"/><text x="31" y="44" font-size="11.5" fill="#334155" text-anchor="start" font-weight="normal">意味破壊</text><rect x="106" y="34" width="12" height="12" rx="2" fill="#d97706"/><text x="123" y="44" font-size="11.5" fill="#334155" text-anchor="start" font-weight="normal">390px 描画破綻</text><rect x="232" y="34" width="12" height="12" rx="2" fill="#7c3aed"/><text x="249" y="44" font-size="11.5" fill="#334155" text-anchor="start" font-weight="normal">内部矛盾</text><rect x="324" y="34" width="12" height="12" rx="2" fill="#475569"/><text x="341" y="44" font-size="11.5" fill="#334155" text-anchor="start" font-weight="normal">挙動・仕様・精緻エッジ</text><line x1="212" y1="58" x2="212" y2="394" stroke="#e2e8f0" stroke-width="1"/><text x="212" y="412" font-size="11.5" fill="#64748b" text-anchor="middle" font-weight="normal">0 件</text><line x1="268" y1="58" x2="268" y2="394" stroke="#e2e8f0" stroke-width="1"/><text x="268" y="412" font-size="11.5" fill="#64748b" text-anchor="middle" font-weight="normal">2 件</text><line x1="324" y1="58" x2="324" y2="394" stroke="#e2e8f0" stroke-width="1"/><text x="324" y="412" font-size="11.5" fill="#64748b" text-anchor="middle" font-weight="normal">4 件</text><line x1="380" y1="58" x2="380" y2="394" stroke="#e2e8f0" stroke-width="1"/><text x="380" y="412" font-size="11.5" fill="#64748b" text-anchor="middle" font-weight="normal">6 件</text><line x1="436" y1="58" x2="436" y2="394" stroke="#e2e8f0" stroke-width="1"/><text x="436" y="412" font-size="11.5" fill="#64748b" text-anchor="middle" font-weight="normal">8 件</text><text x="204" y="82" font-size="11.5" fill="#1e293b" text-anchor="end" font-weight="normal">D1 regex / 既存 A ※</text><rect x="212.0" y="69" width="54.5" height="18" rx="3" fill="#b91c1c"/><text x="239.25" y="82" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">2</text><rect x="268.0" y="69" width="26.5" height="18" rx="3" fill="#d97706"/><text x="281.25" y="82" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">1</text><rect x="296.0" y="69" width="26.5" height="18" rx="3" fill="#475569"/><text x="309.25" y="82" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">1</text><text x="332" y="82" font-size="11" fill="#475569" text-anchor="start" font-weight="normal">※較正版</text><rect x="10" y="97" width="620" height="28" rx="4" fill="#f0fdfa"/><text x="204" y="115" font-size="11.5" fill="#0f766e" text-anchor="end" font-weight="bold">D1 regex / Opus C (凍結前)</text><rect x="212.0" y="102" width="26.5" height="18" rx="3" fill="#475569"/><text x="225.25" y="115" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">1</text><text x="248" y="115" font-size="11" fill="#475569" text-anchor="start" font-weight="normal">初回 5 → 残 1 (Queue 詰まり)</text><line x1="12" y1="127" x2="628" y2="127" stroke="#cbd5e1" stroke-dasharray="3 3"/><text x="204" y="154" font-size="11.5" fill="#1e293b" text-anchor="end" font-weight="normal">D2 sqlite / 既存 A ※</text><rect x="212.0" y="141" width="54.5" height="18" rx="3" fill="#b91c1c"/><text x="239.25" y="154" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">2</text><rect x="268.0" y="141" width="26.5" height="18" rx="3" fill="#d97706"/><text x="281.25" y="154" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">1</text><rect x="296.0" y="141" width="138.5" height="18" rx="3" fill="#475569"/><text x="365.25" y="154" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">5</text><text x="444" y="154" font-size="11" fill="#475569" text-anchor="start" font-weight="normal">※較正版 8 (+1%模型逆転)</text><rect x="10" y="169" width="620" height="28" rx="4" fill="#f0fdfa"/><text x="204" y="187" font-size="11.5" fill="#0f766e" text-anchor="end" font-weight="bold">D2 sqlite / Opus C (凍結前)</text><rect x="212.0" y="174" width="110.5" height="18" rx="3" fill="#475569"/><text x="267.25" y="187" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">4</text><text x="332" y="187" font-size="11" fill="#475569" text-anchor="start" font-weight="normal">初回 7 → 残 4 (精緻エッジ)</text><line x1="12" y1="199" x2="628" y2="199" stroke="#cbd5e1" stroke-dasharray="3 3"/><text x="204" y="226" font-size="11.5" fill="#1e293b" text-anchor="end" font-weight="normal">H1 ieee754 / Opus A (無スキル)</text><rect x="212.0" y="213" width="26.5" height="18" rx="3" fill="#d97706"/><text x="225.25" y="226" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">1</text><rect x="240.0" y="213" width="26.5" height="18" rx="3" fill="#7c3aed"/><text x="253.25" y="226" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">1</text><rect x="268.0" y="213" width="54.5" height="18" rx="3" fill="#475569"/><text x="295.25" y="226" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">2</text><text x="332" y="226" font-size="11" fill="#475569" text-anchor="start" font-weight="normal">内部矛盾・isclose・JS・溢れ</text><text x="204" y="259" font-size="11.5" fill="#1e293b" text-anchor="end" font-weight="normal">H1 ieee754 / Opus B (プラセボ)</text><rect x="212.0" y="246" width="26.5" height="18" rx="3" fill="#b91c1c"/><text x="225.25" y="259" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">1</text><rect x="240.0" y="246" width="26.5" height="18" rx="3" fill="#d97706"/><text x="253.25" y="259" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">1</text><rect x="268.0" y="246" width="26.5" height="18" rx="3" fill="#7c3aed"/><text x="281.25" y="259" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">1</text><text x="304" y="259" font-size="11" fill="#475569" text-anchor="start" font-weight="normal">内部矛盾・isClose・859px溢れ</text><rect x="10" y="274" width="620" height="28" rx="4" fill="#f0fdfa"/><text x="204" y="292" font-size="11.5" fill="#0f766e" text-anchor="end" font-weight="bold">H1 ieee754 / Opus C (凍結済)</text><rect x="212.0" y="279" width="26.5" height="18" rx="3" fill="#475569"/><text x="225.25" y="292" font-size="11" fill="#ffffff" text-anchor="middle" font-weight="bold">1</text><text x="248" y="292" font-size="11" fill="#475569" text-anchor="start" font-weight="normal">初回 5 → 残 1 (Math.sumPrecise)</text><line x1="12" y1="304" x2="628" y2="304" stroke="#cbd5e1" stroke-dasharray="3 3"/><text x="204" y="331" font-size="11.5" fill="#1e293b" text-anchor="end" font-weight="normal">H2 cache / Sol A (無スキル)</text><circle cx="218" cy="327" r="4.5" fill="#0f766e"/><text x="230" y="331" font-size="11" fill="#0f766e" text-anchor="start" font-weight="bold">0 件（Sol の天井効果）</text><rect x="10" y="346" width="620" height="28" rx="4" fill="#f0fdfa"/><text x="204" y="364" font-size="11.5" fill="#0f766e" text-anchor="end" font-weight="bold">H2 cache / Sol C (凍結済)</text><circle cx="218" cy="360" r="4.5" fill="#0f766e"/><text x="230" y="364" font-size="11" fill="#0f766e" text-anchor="start" font-weight="bold">初回 0 → 残 0（4,005 テスト通過）</text><text x="12" y="436" font-size="11" fill="#64748b" text-anchor="start" font-weight="normal">注：複数条件にまたがる件は「意味破壊＞描画破綻＞挙動・仕様不一致＞内部矛盾」で 1 件 1 区分に集計。</text></svg>
+<figcaption>図 3　全 9 試作の統一盲検監査（E1）における確認済み衝突数と一次区分別の内訳。D1-A・D2-A のみ凍結前の較正版監査（D2-A は加えて 1% 模型比率逆転を確認済み）。他 7 群はすべて凍結済み <code>references/audit.md</code> と執筆の異系統モデルによる統一盲検評価。複数条件にまたがる件は「意味破壊＞描画破綻＞挙動・仕様不一致＞内部矛盾」の優先順で 1 件 1 区分に集計し、合計は各監査報告の件数と一致する。</figcaption>
+</figure>
+
+<div class="tbl-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>試作</th>
+        <th>種別</th>
+        <th>執筆モデル</th>
+        <th>条件</th>
+        <th class="n">時間</th>
+        <th class="n">本文文字数</th>
+        <th class="n">HTML</th>
+        <th class="n">図 (<code>figure</code>/<code>svg</code>)</th>
+        <th class="n">390px 描画</th>
+        <th class="n">E1 衝突</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>D1-A <code>regex</code></td><td>Dev</td><td>既存無スキル</td><td>A</td>
+        <td class="n">—</td><td class="n">3,201</td><td class="n">11 KB</td><td class="n">0 / 0</td>
+        <td class="n bad">溢れ 436px</td><td class="n bad">4 件※</td>
+      </tr>
+      <tr>
+        <td>D1-C <code>regex</code></td><td>Dev</td><td>Opus 5.5</td><td>C (凍結前)</td>
+        <td class="n">44.2 分</td><td class="n">16,842</td><td class="n">63 KB</td><td class="n">3 / 1</td>
+        <td class="n ok">0 件</td><td class="n warn">1 件 (初回5)</td>
+      </tr>
+      <tr>
+        <td>D2-A <code>sqlite</code></td><td>Dev</td><td>既存無スキル</td><td>A</td>
+        <td class="n">—</td><td class="n">13,871</td><td class="n">37 KB</td><td class="n">0 / 0</td>
+        <td class="n bad">溢れ 429px</td><td class="n bad">8 件※ (+1)</td>
+      </tr>
+      <tr>
+        <td>D2-C <code>sqlite</code></td><td>Dev</td><td>Opus 5.5</td><td>C (凍結前)</td>
+        <td class="n">49.4 分</td><td class="n">17,131</td><td class="n">90 KB</td><td class="n">4 / 4</td>
+        <td class="n ok">0 件</td><td class="n warn">4 件 (初回7)</td>
+      </tr>
+      <tr>
+        <td><strong>H1-A <code>ieee754</code></strong></td><td><strong>Holdout</strong></td><td>Opus 5.5</td><td>A (無スキル)</td>
+        <td class="n">16.0 分</td><td class="n">16,978</td><td class="n">76 KB</td><td class="n">0 / 2</td>
+        <td class="n bad">溢れ 675px</td><td class="n bad">4 件</td>
+      </tr>
+      <tr>
+        <td><strong>H1-B <code>ieee754</code></strong></td><td><strong>Holdout</strong></td><td>Opus 5.5</td><td>B (プラセボ)</td>
+        <td class="n">25.2 分</td><td class="n">17,756</td><td class="n">258 KB</td><td class="n">8 / 8</td>
+        <td class="n bad">溢れ 859px</td><td class="n bad">3 件</td>
+      </tr>
+      <tr>
+        <td><strong>H1-C <code>ieee754</code></strong></td><td><strong>Holdout</strong></td><td>Opus 5.5</td><td><strong>C (凍結済)</strong></td>
+        <td class="n"><strong>27.3 分</strong></td><td class="n"><strong>14,145</strong></td><td class="n"><strong>61 KB</strong></td><td class="n">6 / 4</td>
+        <td class="n ok">0 件</td><td class="n warn">1 件 (初回5)</td>
+      </tr>
+      <tr>
+        <td><strong>H2-A <code>cache</code></strong></td><td><strong>Holdout</strong></td><td>GPT-6.1 Sol</td><td>A (無スキル)</td>
+        <td class="n">15.3 分</td><td class="n">22,851</td><td class="n">71 KB</td><td class="n">0 / 0 (JS)</td>
+        <td class="n ok">0 件</td><td class="n ok">0 件</td>
+      </tr>
+      <tr>
+        <td><strong>H2-C <code>cache</code></strong></td><td><strong>Holdout</strong></td><td>GPT-6.1 Sol</td><td><strong>C (凍結済)</strong></td>
+        <td class="n"><strong>20.2 分</strong></td><td class="n"><strong>13,930</strong></td><td class="n"><strong>48 KB</strong></td><td class="n">4 / 4</td>
+        <td class="n ok">0 件</td><td class="n ok">0 件 (初回0)</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<h3>コスト削減と文章肥大の抑止</h3>
+
+<p>Dev 段階で最大の懸念だったのは、D1-C が 44.2 分、D2-C が 49.4 分かかり、D2-C が 100 万行の SQLite データベースを 20 個以上複製して作業容量 3,358 MB を消費した点でした。そこで凍結時に <code>SKILL.md</code> の区別格子へ「計測の規模と反復回数は、因果の差と増え方が雑音を超えてはっきり見える最小限にとどめ、同じデータの不要な複製や過大な待ち時間を広げない」という 1 文を加えました。結果、ホールドアウトの所要時間は 27.3 分（作業 8.0 MB）と 20.2 分（作業 3.5 MB）へ半減し、文章量も過去スキルの +49% 肥大化とは逆に、無スキル A より 17〜39% 引き締まりました。</p>
+
+<figure>
+<svg viewBox="0 0 640 440" role="img" aria-label="凍結前後の所要時間・作業容量と、ホールドアウトでの本文文字数の比較" font-family="'Hiragino Sans','Noto Sans JP','Yu Gothic UI','Meiryo',sans-serif" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;max-width:640px;display:block;margin:0 auto"><text x="12" y="22" font-size="13.5" fill="#0f172a" text-anchor="start" font-weight="bold">上段：所要時間（分）と作業容量 — 凍結時の最小規模制約で半減</text><text x="177" y="51" font-size="11.5" fill="#334155" text-anchor="end" font-weight="normal">D1-C (凍結前 / Opus)</text><rect x="185" y="40" width="222.3" height="14" rx="3" fill="#94a3b8"/><text x="415.258064516129" y="51" font-size="11.5" fill="#334155" text-anchor="start" font-weight="normal">44.2 分（作業 10.3 MB）</text><text x="177" y="74" font-size="11.5" fill="#334155" text-anchor="end" font-weight="normal">D2-C (凍結前 / Opus)</text><rect x="185" y="63" width="248.5" height="14" rx="3" fill="#b45309"/><text x="441.50967741935483" y="74" font-size="11.5" fill="#b45309" text-anchor="start" font-weight="bold">49.4 分（DB複製 3,358 MB）</text><text x="177" y="97" font-size="11.5" fill="#334155" text-anchor="end" font-weight="normal">H1-A (無スキル / Opus)</text><rect x="185" y="86" width="80.6" height="14" rx="3" fill="#64748b"/><text x="273.6" y="97" font-size="11.5" fill="#334155" text-anchor="start" font-weight="normal">16.0 分</text><text x="177" y="120" font-size="11.5" fill="#334155" text-anchor="end" font-weight="normal">H1-B (プラセボ / Opus)</text><rect x="185" y="109" width="126.6" height="14" rx="3" fill="#d97706"/><text x="319.56129032258065" y="120" font-size="11.5" fill="#334155" text-anchor="start" font-weight="normal">25.2 分</text><text x="177" y="143" font-size="11.5" fill="#0f766e" text-anchor="end" font-weight="bold">H1-C (凍結済 / Opus)</text><rect x="185" y="132" width="137.4" height="14" rx="3" fill="#0f766e"/><text x="330.3806451612903" y="143" font-size="11.5" fill="#0f766e" text-anchor="start" font-weight="bold">27.3 分（作業 8.0 MB）</text><text x="177" y="166" font-size="11.5" fill="#334155" text-anchor="end" font-weight="normal">H2-A (無スキル / Sol)</text><rect x="185" y="155" width="77.0" height="14" rx="3" fill="#64748b"/><text x="269.9935483870968" y="166" font-size="11.5" fill="#334155" text-anchor="start" font-weight="normal">15.3 分</text><text x="177" y="189" font-size="11.5" fill="#0f766e" text-anchor="end" font-weight="bold">H2-C (凍結済 / Sol)</text><rect x="185" y="178" width="101.8" height="14" rx="3" fill="#0f766e"/><text x="294.81935483870967" y="189" font-size="11.5" fill="#0f766e" text-anchor="start" font-weight="bold">20.2 分（作業 3.5 MB）</text><line x1="12" y1="207" x2="628" y2="207" stroke="#cbd5e1"/><text x="12" y="229" font-size="13.5" fill="#0f172a" text-anchor="start" font-weight="bold">下段：本文文字数 — 過去スキルの 12 周肥大化と違い、ホールドアウトでは引き締まった</text><text x="177" y="258" font-size="11.5" fill="#991b1b" text-anchor="end" font-weight="bold">過去スキル 布5章 (初稿→12周)</text><rect x="185" y="247" width="106.4" height="14" rx="3" fill="#fca5a5"/><rect x="291.4" y="247" width="52.4" height="14" rx="3" fill="#b91c1c"/><text x="351.80583333333334" y="258" font-size="11.5" fill="#b91c1c" text-anchor="start" font-weight="bold">9,826 → 14,659 字（+49% 肥大）</text><text x="177" y="282" font-size="11.5" fill="#334155" text-anchor="end" font-weight="normal">H1-A (無スキル / Opus)</text><rect x="185" y="271" width="183.9" height="14" rx="3" fill="#64748b"/><text x="376.92833333333334" y="282" font-size="11.5" fill="#334155" text-anchor="start" font-weight="normal">16,978 字</text><text x="177" y="306" font-size="11.5" fill="#334155" text-anchor="end" font-weight="normal">H1-B (プラセボ / Opus)</text><rect x="185" y="295" width="192.4" height="14" rx="3" fill="#d97706"/><text x="385.3566666666667" y="306" font-size="11.5" fill="#334155" text-anchor="start" font-weight="normal">17,756 字</text><text x="177" y="330" font-size="11.5" fill="#0f766e" text-anchor="end" font-weight="bold">H1-C (凍結済 / Opus)</text><rect x="185" y="319" width="153.2" height="14" rx="3" fill="#0f766e"/><text x="346.23749999999995" y="330" font-size="11.5" fill="#0f766e" text-anchor="start" font-weight="bold">14,145 字（A 比 -17%）</text><text x="177" y="354" font-size="11.5" fill="#334155" text-anchor="end" font-weight="normal">H2-A (無スキル / Sol)</text><rect x="185" y="343" width="247.6" height="14" rx="3" fill="#64748b"/><text x="440.5525" y="354" font-size="11.5" fill="#334155" text-anchor="start" font-weight="normal">22,851 字</text><text x="177" y="378" font-size="11.5" fill="#0f766e" text-anchor="end" font-weight="bold">H2-C (凍結済 / Sol)</text><rect x="185" y="367" width="150.9" height="14" rx="3" fill="#0f766e"/><text x="343.9083333333333" y="378" font-size="11.5" fill="#0f766e" text-anchor="start" font-weight="bold">13,930 字（A 比 -39%）</text></svg>
+<figcaption>図 4　上段：所要時間と作業容量の変化（D2-C の 3,358 MB 複製から、凍結後は 3.5〜8.0 MB へ激減）。下段：本文文字数の比較。過去スキルの布 5 章は 12 周の修正で 9,826 字から 14,659 字へ膨張したが、<code>clear-explainer</code> では H1・H2 とも無スキル A より短くなった。</figcaption>
+</figure>
+
+<h3>自動検証で見えた 4 つの正直な限界</h3>
+
+<div class="callout callout-warn">
+  <p style="margin-bottom:8px;"><strong>この実験は「常に 0 欠陥・常に圧勝」を示したわけではありません。</strong>試作を読む前に、次の 4 つの限界を押さえておく必要があります。</p>
+  <ul style="margin-bottom:0;">
+    <li><strong>GPT-6.1 Sol での天井効果（H2 <code>cache</code>）</strong>：Sol は無スキル A の段階でも <code>gcc -O2 -S</code> のアセンブリ確認・143 通りの転置差分テスト・レスポンシブ描画を自発的に完遂し、衝突 0 件を達成しました。H2 での手順 C の差は欠陥削減ではなく、+5 分の所要時間で本文を 39% 圧縮し、静的 SVG 4 枚と根拠区分を添えた点です。対話型 UI の H2-A と静的図解の H2-C のどちらが理解しやすいかは、人間の判断に委ねられます。</li>
+    <li><strong>上限 1 周修正は完全 0 件保証ではない</strong>：修正後の再盲検では、4 本中 3 本に少数ながら衝突が残りました。D1-C の 1 件は 10 万文字の不正パターンで <code>multiprocessing.Queue</code> のパイプが詰まり <code>PatternError</code> が <code>TimeoutError</code> になるバグ、H1-C の 1 件は「JS に標準の補償加算がない」という ECMA-262 <code>Math.sumPrecise</code> との仕様不一致、D2-C の 4 件は SQLite 索引 B-tree の内部ページ格納仕様・全行同値＋<code>ANALYZE</code> での SCAN・行値比較・長い部分索引という精緻エッジでした。一方で、意味破壊と描画破綻は 4 本すべてで 0 件でした。</li>
+    <li><strong>Sol 執筆 HTML への口調混入</strong>：環境のグローバル設定（会話用のフランクな口調）が <code>--no-context-files</code> でも一部作用し、Sol が執筆した H2-A と H2-C には「じゃないよ」等のくだけた文末が混入しています（Opus 5.5 の D1/D2/H1 はすべて常体・敬体でクリーンです）。正式採用する場合は「成果物本文の文体は対象読者向けの常体または敬体に統一する」と 1 行補う余地があります。</li>
+    <li><strong>人間の読み心地は自動検査で測れない</strong>：自動検査が実証したのは「反証に耐える正確さ」「描画破綻の無さ」「退行の抑止」までです。読んだときに頭の中で仕組みが動く感覚や、文章のテンポ・長さがちょうどよいかどうかは、人間の目で試作を比べるしか確かめられません。</li>
+  </ul>
+</div>
+
+<h2>5. これから試作を読み比べるときの 10 分ガイドと採否の判断軸</h2>
+
+<p>全 9 試作を頭から読む必要はありません。次の 3 ペアをざっと見比べると、この手順の効き目と限界がいちばん短時間で判断できます。一覧ハブは <a href="../comparison-index.html">comparison-index.html</a> にまとめてあります。</p>
+
+<ol>
+  <li><strong>未見ホールドアウト H1（IEEE 754 / Opus 5.5）— 手順が効いた代表例</strong><br>
+    1 画面目の入りやすさ（A・B の結論箱＋11 項目目次壁 vs C の具体コード即入）と、C の図 2（ulp 階段）・図 4（<code>0.1 + 0.2</code> ちょうど中点）を見てください。
+    <div class="btn-row">
+      <a class="btn" href="../exp/h1-ieee754-a/index.html" target="_blank">H1-A 無スキル（衝突4）</a>
+      <a class="btn" href="../exp/h1-ieee754-b/index.html" target="_blank">H1-B プラセボ（衝突3）</a>
+      <a class="btn btn-main" href="../exp/h1-ieee754-c/index.html" target="_blank">H1-C 凍結手順（衝突1）</a>
+    </div>
+  </li>
+  <li><strong>未見ホールドアウト H2（CPU キャッシュ / GPT-6.1 Sol）— 衝突 0 件どうしの読み味対比</strong><br>
+    どちらも自動検査 0 件です。対話型シミュレータ付きの H2-A（22,851 字）と、静的 SVG 4 枚で引き締めた H2-C（13,930 字）で、どちらの設計が頭に入りやすいか見比べてください。
+    <div class="btn-row">
+      <a class="btn" href="../exp/h2-cache-a/index.html" target="_blank">H2-A 無スキル（衝突0・対話型）</a>
+      <a class="btn btn-main" href="../exp/h2-cache-c/index.html" target="_blank">H2-C 凍結手順（衝突0・静的図4枚）</a>
+    </div>
+  </li>
+  <li><strong>既存題材 D1・D2 — 最初の無スキル試作からの変化</strong><br>
+    元の試作で図が 0 枚だった箇所が、D1-C ではバックトラック 15 通り図と <code>search</code> 三角形図に、D2-C では 45 ページ内訳 B-tree 図と複合索引列順図に変わっています。
+    <div class="btn-row">
+      <a class="btn" href="../baseline/python-regex-slow/index.html" target="_blank">D1-A 既存正規表現</a>
+      <a class="btn btn-main" href="../exp/d1-regex-c/index.html" target="_blank">D1-C 正規表現（手順）</a>
+      <a class="btn" href="../baseline/sqlite-index-explainer/sqlite-index.html" target="_blank">D2-A 既存 SQLite</a>
+      <a class="btn btn-main" href="../exp/d2-sqlite-c/index.html" target="_blank">D2-C SQLite（手順）</a>
+    </div>
+  </li>
+</ol>
+
+<h3>試作を見た後に決める、手順の扱いと副作用</h3>
+
+<p>まだリポジトリの追跡対象（<code>dot_agents/exact_skills/</code>）は変更していません。試作を読み終えた段階で、次の 3 案から選べます。</p>
+
+<div class="tbl-wrap">
+  <table>
+    <thead>
+      <tr>
+        <th>選択肢</th>
+        <th>得られること</th>
+        <th>受け入れる副作用・注意点</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>案 1：既存 <code>mechanism-textbook</code> を <code>clear-explainer</code> ベースへ刷新</strong></td>
+        <td>解説資料スキルの入口を一本化でき、旧版の退行リスクを解消できる</td>
+        <td>生成に 20〜27 分と別セッション／異系統モデル監査の実行コストがかかる。短い解説や即答用途には重いため、適用範囲の境界維持が必須</td>
+      </tr>
+      <tr>
+        <td><strong>案 2：新規スキル <code>clear-explainer</code> として別名追加</strong></td>
+        <td>既存の <code>mechanism-textbook</code> を残したまま安全に実戦投入できる</td>
+        <td>似た役割のスキルが 2 つ並び、起動時の使い分け判断が曖昧になりやすい</td>
+      </tr>
+      <tr>
+        <td><strong>案 3：人間評価の所見を足して再調整</strong></td>
+        <td>たとえば Sol の口調統一制約や、対話型デモの扱いなど、人間が読んで見つけた好みを織り込める</td>
+        <td>改訂後は今回使った H1・H2 では再採点せず、新たな未見題材での確認が必要になる</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<p>凍結済み手順の本文と全監査ログもここから直接参照できます。</p>
+<div class="btn-row">
+  <a class="btn btn-main" href="../skill/clear-explainer/SKILL.md" target="_blank">凍結済み SKILL.md</a>
+  <a class="btn btn-main" href="../skill/clear-explainer/references/audit.md" target="_blank">凍結済み references/audit.md</a>
+  <a class="btn" href="../review/preregistration-v2.md" target="_blank">事前登録プロトコル v2</a>
+  <a class="btn" href="../review/freeze-log.md" target="_blank">凍結記録（SHA256）</a>
+  <a class="btn" href="../comparison-index.html" target="_blank">試作比較ハブを開く</a>
+</div>
+
+<h2>注記</h2>
+<div class="notes">
+  <h3>検証環境・再現条件・凍結ハッシュ</h3>
+  <ul>
+    <li>実行環境：Windows 11（AMD Ryzen 7 3800X）、Python 3.15.2、SQLite 3.53.1、Node.js v26.7.0、MinGW GCC 15.2.0、Chrome 157（ヘッドレス描画確認は <code>dot_agents/exact_skills/mechanism-textbook/scripts/check-page.mjs --width 1280,390</code>）。</li>
+    <li>凍結対象ファイル（2026-11-26 凍結）：<code>SKILL.md</code>（SHA256: <code>4152DC58B47AC8441673294E4B533F075C39F8FF20E4E15C436CB4752C3786ED</code>、<code>check_pystyle.py</code> 違反 0）、<code>references/audit.md</code>（SHA256: <code>02D5EB9FB29EDF97B55901C72F4567C8A3CB07539810520D5817B808B480E0F6</code>）。</li>
+    <li>本文文字数は <code>&lt;script&gt;</code>・<code>&lt;style&gt;</code>・<code>&lt;svg&gt;</code> を除いた HTML テキストを空白正規化して計測。所要時間は各 <code>timing.txt</code> の壁時計秒数（<code>elapsed_sec</code>）。作業容量は各 <code>exp/*/</code> フォルダ全体のサイズ。</li>
+    <li>図 3 の衝突件数分類は、複数条件にまたがる指摘の重複計上を避けるため「意味破壊＞描画破綻＞挙動・仕様・モデル不一致＞内部矛盾」の優先順で 1 件 1 区分とした。</li>
+  </ul>
+  <h3>簡略化と未確認の範囲</h3>
+  <ul>
+    <li>本ページが実証した範囲は、外部オラクルで検証可能な事実・モデル整合・意味保存・描画破綻・退行指標・所要時間に限られる。人間の読者にとっての理解しやすさ・納得感・読み心地は未確認であり、試作の人間確認を要する。</li>
+    <li>未見ホールドアウトは 2 題材（数値表現・CPU キャッシュ）かつ 2 モデル系統（Claude Opus 5.5・GPT-6.1 Sol）であり、非決定的・定性的な題材や他モデルへの一般化率は未確認。</li>
+    <li>D1-A・D2-A の衝突数（4 件・8 件）は凍結前の較正版 <code>references/audit.md</code> での検出数。他 7 群はすべて凍結版 <code>references/audit.md</code> で統一盲検監査した。</li>
+    <li>一時ファイル補足：<code>.pi/work/explanation-r-and-d/exp/d2-sqlite-c/data/</code> に Dev 段階の SQLite DB 約 3.3 GB が残存している（再現不要なら削除可）。</li>
+  </ul>
+  <h3>参照した一次資料・監査ログ</h3>
+  <ul>
+    <li>過去失敗の一次資料：<a href="../../diary/2026-11-07-invalid-instructions.md">docs/diary/2026-11-07-invalid-instructions.md</a>、<a href="../../diary/2026-11-08-review-loop.md">docs/diary/2026-11-08-review-loop.md</a>、<a href="../../diary/2026-11-11-better-explanation-5.md">docs/diary/2026-11-11-better-explanation-5.md</a>、<a href="../baseline/mechanism-textbook-v2/plan.md">.pi/work/mechanism-textbook-v2/plan.md</a>、<a href="../baseline/mechanism-textbook-restart/plan.md">.pi/work/mechanism-textbook-restart/plan.md</a></li>
+    <li>本実験の統一盲検・較正ログ：<a href="../calibration/audit-baseline-regex.md">D1-A</a> / <a href="../eval/audit-d1-regex-c.md">D1-C</a> / <a href="../calibration/audit-baseline-sqlite.md">D2-A</a> / <a href="../eval/audit-d2-sqlite-c.md">D2-C</a> / <a href="../eval/audit-h1-ieee754-a.md">H1-A</a> / <a href="../eval/audit-h1-ieee754-b.md">H1-B</a> / <a href="../eval/audit-h1-ieee754-c.md">H1-C</a> / <a href="../eval/audit-h2-cache-a.md">H2-A</a> / <a href="../eval/audit-h2-cache-c.md">H2-C</a></li>
+    <li>H1-C 台帳バグの一次箇所：<code>.pi/work/explanation-r-and-d/exp/h1-ieee754-c/work/grid_py.py</code>（L36–37）、<code>01-ledger.md</code>（L144–152）。</li>
+  </ul>
+</div>
+
+</main>
+</body>
+</html>
