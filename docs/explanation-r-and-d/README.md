@@ -13,3 +13,14 @@
   - 第 2 世代：[v2/comparison-v2.html](v2/comparison-v2.html)（[報告書](v2/dogfood-report-v2/index.html)）
   - 第 3 世代：[v3/comparison-v3.html](v3/comparison-v3.html)（[評価レポート](v3/review/eval-report-v3.md)）
   - 第 4 世代：[v4/comparison-v4.html](v4/comparison-v4.html)（[評価レポート](v4/review/eval-report-v4.md) ／ [人間実読の原文記録](v4/review/human-coldread-v4.md)）
+
+## 2026-12-02 に足したもの
+
+[良い説明とは何なのか Part 8](../diary/2026-12-02-better-explanation-8.md) が参照する記録と、その記録を読むのに要るものだけを足した。
+
+- 読者の状態をモデルにして、ページをたどって事象を検出する案の記録：[model/reader-model.md](model/reader-model.md)
+- その手順の案の最後の版：[model/walk-procedure-v2.md](model/walk-procedure-v2.md)
+- 別の文脈によるレビュー 3 件：[A](model/review/A.md)、[B](model/review/B.md)、[C](model/review/C.md)
+- 文献を原典で確かめた結果：[L1](model/refs-check/result-L1.md)、[L2](model/refs-check/result-L2.md)、[L3](model/refs-check/result-L3.md)
+
+たどらせた結果の生の記録、手順の案の前の版、画面の画像は入れていない。記録の中に出てくるパスは、作業したときの場所（`.pi/work/explanation-r-and-d/`）のままである。
