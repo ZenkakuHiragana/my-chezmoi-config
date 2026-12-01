@@ -153,17 +153,11 @@ kill_run_processes() {
     done
 }
 
-# 5 秒おきに次のことを確かめる。
-#   - このスクリプトが居なくなった。呼び出し元の中断でスクリプトごと止められた場合。
-#   - このスクリプトの親が居なくなった。Windows では、呼び出し元の中断で親の bash だけが止まり、
-#     このスクリプトは走り続けることがある。
-#   - 制限時間を過ぎた。
-# 前の 2 つでは、子と、子が起動したプロセスを止め、このスクリプトに TERM を送る。
-# 制限時間では、このスクリプトに USR1 を送って止めさせる。
+# このスクリプトが居なくなったら子と子が起動したプロセスを止め、制限時間を過ぎたらこのスクリプトに USR1 を送る。
 # 呼び出し元の中断は trap で受けられない止め方で行われるので、別のプロセスから見張る。
+# Windows の Git Bash で呼び出し元に止められたときの後始末は、呼び出し元の Pi が読み込んだ pi-fix-git-bash に任せる。
 watch() {
-    while kill -0 "$wrapper_pid" 2> /dev/null \
-        && { [ "$caller_pid" = 1 ] || kill -0 "$caller_pid" 2> /dev/null; }; do
+    while kill -0 "$wrapper_pid" 2> /dev/null; do
         if [ "$SECONDS" -ge "$timeout" ]; then
             kill -USR1 "$wrapper_pid"
             return
@@ -171,8 +165,6 @@ watch() {
         sleep 5
     done
     kill_run_processes
-    # スクリプトが走り続けている場合は、まだ子を起動していないこともあるので、スクリプトにも止めさせる。
-    kill -TERM "$wrapper_pid" 2> /dev/null
 }
 
 # 集計器へ終了記録を渡し、集計器の終了を待って、その終了コードで終える。
@@ -214,10 +206,10 @@ collector_pid=$!
 trap timed_out USR1
 trap interrupted INT TERM HUP
 
-# 見張りは子より先に起動する。子を起動した直後に中断されても、見張りが子を止められる。
+# 見張りは子より先に起動する。子を起動した直後にこのスクリプトだけが止められても、見張りが子を止められる。
 # 呼び出し元の中断に巻き込まれないよう、使える環境では別のセッションで起動する。
 # 見張りには集計器への書き込み側を渡さない。渡すと、見張りが残る間は集計器に入力の終わりが届かない。
-watch_script="$(declare -f kill_run_processes watch); run_id='$run_id'; wrapper_pid=$$; caller_pid=$PPID; timeout=$timeout; watch"
+watch_script="$(declare -f kill_run_processes watch); run_id='$run_id'; wrapper_pid=$$; timeout=$timeout; watch"
 if command -v setsid > /dev/null 2>&1; then
     setsid bash -c "$watch_script" < /dev/null > /dev/null 2>&1 {collector_fd}>&- &
 else
