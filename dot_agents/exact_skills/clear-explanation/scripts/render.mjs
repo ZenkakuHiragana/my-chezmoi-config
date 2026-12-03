@@ -68,7 +68,7 @@ const BLOCKS = String.raw`(() => {
   return { blocks: out, pageHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight) };
 })()`;
 const { blocks, pageHeight } = await evaluate(BLOCKS);
-const lines = ['# 読む順の要素一覧', '', '画面の幅 ' + width + 'px、高さ ' + height + 'px。ページ全体の高さ ' + pageHeight + 'px。', '各行は「番号 [上端–下端 px] 種類: 中身」。縦位置はページの先頭からの距離。', '上端と下端の差が画面の高さ（' + height + 'px）以内に収まる要素どうしは、スクロールせずに同時に見える。', ''];
+const lines = ['# 読む順の要素一覧', '', '画面の幅 ' + width + 'px、高さ ' + height + 'px。ページ全体の高さ ' + pageHeight + 'px。', '各行は「番号 [上端–下端 px] 種類: 中身」。縦位置はページの先頭からの距離。', '座標は記録時の値。固定・追従する表示や重なりを含む見え方は、該当位置にスクロールして確かめる。', ''];
 let n = 0;
 for (const b of blocks) { n++; lines.push('E' + String(n).padStart(3, '0') + ' [' + b.top + '–' + b.bottom + ']' + (b.hidden ? ' (閉じた折りたたみの中、または非表示)' : '') + (b.fig ? ' (図' + b.fig + 'の枠内)' : '') + ' ' + b.tag + ': ' + b.text); }
 writeFileSync(join(out, 'blocks.md'), lines.join('\n') + '\n');

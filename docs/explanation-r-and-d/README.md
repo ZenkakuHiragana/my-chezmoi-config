@@ -24,3 +24,7 @@
 - 文献を原典で確かめた結果：[L1](model/refs-check/result-L1.md)、[L2](model/refs-check/result-L2.md)、[L3](model/refs-check/result-L3.md)
 
 たどらせた結果の生の記録、手順の案の前の版、画面の画像は入れていない。記録の中に出てくるパスは、作業したときの場所（`.pi/work/explanation-r-and-d/`）のままである。
+
+## 説明スキルの検証に再利用するもの
+
+- [集計の対照と、保存済みの図・掲載コードを使う確認例](clear-explanation-cases.md)
