@@ -5,5 +5,5 @@ mcpServers:
     url: https://mcp.exa.ai/mcp
   knowledge-finder:
     command: node
-    timeout: 10000
+    timeout: 60000
     enabled: true
