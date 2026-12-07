@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// ページを実際のブラウザで開き、(1) 読む順の要素一覧（ページ上の縦位置つき）、(2) 縦に区切った画面の画像、(3) 描画の問題の一覧（横のはみ出し、スクリプトの実行時エラー、読み込みのエラー、表示できない画像）を保存する。
+// ページを実際のブラウザで開き、(1) 読む順の要素一覧（ページ上の縦位置つき）、(2) 縦に区切った画面の画像、(3) 描画の問題の一覧（横のはみ出し、列が潰れて文字が縦に並んだ表のセル、スクリプトの実行時エラー、読み込みのエラー、表示できない画像）を保存する。
 // 使い方: node render.mjs <ページのパス> <保存先> [幅=1280] [高さ=900] [描画の前にページで実行する JavaScript（デモを操作した後の状態を撮るとき）]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -73,8 +73,40 @@ let n = 0;
 for (const b of blocks) { n++; lines.push('E' + String(n).padStart(3, '0') + ' [' + b.top + '–' + b.bottom + ']' + (b.hidden ? ' (閉じた折りたたみの中、または非表示)' : '') + (b.fig ? ' (図' + b.fig + 'の枠内)' : '') + ' ' + b.tag + ': ' + b.text); }
 writeFileSync(join(out, 'blocks.md'), lines.join('\n') + '\n');
 const geo = await evaluate("(() => { const vw = document.documentElement.clientWidth; const sw = document.documentElement.scrollWidth; const over = []; if (sw > vw) { for (const el of document.body.querySelectorAll('*')) { const r = el.getBoundingClientRect(); if (r.width > 0 && r.right > vw + 1) { over.push(el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/).join('.') : '')); if (over.length >= 8) break; } } } const broken = [...document.images].filter((i) => i.complete && i.naturalWidth === 0).map((i) => i.getAttribute('src')); return { vw, sw, over, broken }; })()");
+const CRUSHED = String.raw`(() => {
+  // 中身の幅が文字 3 つ分に満たない表のセルで、中身が 3 行以上に折り返され、1 行あたり 2 文字以下しか入っていないものを、列が潰れたセルとして集める。
+  const tables = [...document.querySelectorAll('table')];
+  const out = [];
+  for (const cell of document.querySelectorAll('td,th')) {
+    const b = cell.getBoundingClientRect();
+    const d = cell.closest('details');
+    if (b.width === 0 || b.height === 0 || (d && !d.open)) continue;
+    const chars = [...(cell.innerText || '').replace(/\s+/g, '')].length;
+    if (chars === 0) continue;
+    const cs = getComputedStyle(cell);
+    const fs = parseFloat(cs.fontSize);
+    const contentWidth = cell.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    // 行数は、文字が描かれた箱の縦の中心を上から並べ、文字の大きさの半分を超えて離れた所で区切って数える。中の要素の箱は行をまたぐので使わない。
+    const mids = [];
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const range = document.createRange(); range.selectNodeContents(node);
+      for (const r of range.getClientRects()) if (r.width > 0 && r.height > 0) mids.push((r.top + r.bottom) / 2);
+    }
+    mids.sort((a, b) => a - b);
+    let lines = mids.length ? 1 : 0;
+    for (let i = 1; i < mids.length; i++) if (mids[i] - mids[i - 1] > fs / 2) lines++;
+    if (contentWidth >= fs * 3 || lines < 3 || chars / lines > 2) continue;
+    const table = cell.closest('table');
+    if (!table) continue;
+    out.push({ table: tables.indexOf(table) + 1, top: Math.round(table.getBoundingClientRect().top + scrollY), row: cell.parentElement.rowIndex + 1, nth: cell.cellIndex + 1, width: Math.round(contentWidth), lines, text: (cell.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 20) });
+  }
+  return out;
+})()`;
+const crushed = await evaluate(CRUSHED);
 const problems = [];
 if (geo.sw > geo.vw) problems.push('横のはみ出し: ページの幅 ' + geo.sw + 'px が画面の幅 ' + geo.vw + 'px を超えている。はみ出している要素: ' + geo.over.join(', '));
+for (const c of crushed) problems.push('列が潰れた表のセル: ' + c.table + ' 番目の表（縦位置 ' + c.top + 'px）の ' + c.row + ' 行目の ' + c.nth + ' 番目のセル「' + c.text + '」が、中身の幅 ' + c.width + 'px に ' + c.lines + ' 行で折り返されている');
 for (const e of errors) problems.push(e);
 for (const src of geo.broken) problems.push('表示できない画像: ' + src);
 writeFileSync(join(out, 'problems.md'), '# 描画の問題の一覧\n\n画面の幅 ' + width + 'px。\n\n' + (problems.length ? problems.map((p) => '- ' + p).join('\n') : '問題なし') + '\n');
