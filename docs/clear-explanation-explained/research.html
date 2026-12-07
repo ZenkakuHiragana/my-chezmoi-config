@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>参照している研究 | clear-explanation はなぜこう書かれているか</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="layout">
+  <nav class="side" aria-label="ページと目次">
+    <a class="site" href="index.html">clear-explanation はなぜこう書かれているか</a>
+    <ol class="pages">
+        <li><a href="index.html">全体像</a></li>
+        <li><a href="history.html">経緯</a></li>
+        <li><a href="knowledge.html">知識で書く理由</a></li>
+        <li><a href="python.html">Python 風の書き方</a></li>
+        <li><a href="clauses.html">条文の裏付け</a></li>
+        <li><a href="research.html" aria-current="page">参照している研究</a></li>
+    </ol>
+    <div class="toc"><ol></ol></div>
+  </nav>
+  <main>
+<h1>参照している研究は何を示したのか</h1>
+<p class="lead">cognition.md と layout.md の各節の末尾には、その節の考え方の元になった研究の名前が挙がっている。名前だけでは中身が分からないので、このページでは、それぞれの研究が何を示したのか、スキルがそれをどう使っているのか、研究の範囲を超えて使っている所はどこかを説明する。</p>
+<h2 id="how" data-short="このページの読み方">このページの読み方</h2>
+<ul>
+<li>研究の名前は節ごとにまとめて挙がっており、どの文がどの研究に基づくかは書かれていない。ここでの対応は、内容を照らし合わせて付けたものである。</li>
+<li>多くの文献は、新しい実験の報告ではなく、理論や既存の研究のまとめ（レビュー）である。実験の数値は、その文献が報告したものを写している。</li>
+<li>スキルの例（水槽のポンプ、図の凡例など）は、スキルが自分で作った例であり、研究で試された材料ではない。研究の知見をスキルの場面に当てはめた所は「研究の範囲との関係」に書いた。</li>
+<li>「確かめた範囲」は、このページを作るときに中身を何で確かめたかである。原典の本文を読んだもの、著者の要旨までのもの、日記や紹介文などの別の資料によるものがある。</li>
+</ul>
+<p>研究は、cognition.md の節の順に並べ、最後に layout.md の研究を置く。範囲を超えて使っている所は、<a href="#beyond">最後の節</a>にまとめた。</p>
+
+<h2 id="start" data-short="読み始めの手がかり">読者は何を手がかりに読み始めるか</h2>
+<div class="work"><h3>情報採餌理論</h3><p class="biblio">Peter Pirolli &amp; Stuart Card (1999). Information Foraging. <i>Psychological Review</i> 106(4), 643–675.</p><dl>
+<dt>何を示したか</dt><dd>人が情報を探すふるまいを、動物の採餌になぞらえて説明する理論。人は題や見出しなどの手がかり（情報の匂い）から、そこで得られそうな情報の価値と、たどり着く手間を見積もって、どこを読むかを選ぶ。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 15 行。読者は中身を読む前に、題や見出しから読む価値とたどり着く手間を見積もる。「何の資料か」と「自分の疑問がここで解けそうか」は別の判断である。</dd>
+<dt>研究の範囲との関係</dt><dd>Web の探索などについての理論を、一つの資料の中の見出しや読む深さに当てはめている。資料の読者を直接測った結果ではない。</dd>
+<dt>確かめた範囲</dt><dd>作者の日記の記述（要旨と著者の公開原稿を確かめたとある）。今回は原稿を取得できなかった。</dd>
+</dl></div>
+<div class="work"><h3>処理流暢性</h3><p class="biblio">Adam L. Alter &amp; Daniel M. Oppenheimer (2009). Uniting the Tribes of Fluency to Form a Metacognitive Nation. <i>Personality and Social Psychology Review</i> 13(3), 219–235.</p><dl>
+<dt>何を示したか</dt><dd>情報を処理するときの主観的な楽さ（流暢性）が、さまざまな判断に影響するという研究をまとめたレビュー。たとえば、処理しやすい刺激は本当らしいと判断されやすい。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 17 行。なじみのある言葉が続くと読みやすく感じるが、それだけで因果のつながりが分かったとは言えない。</dd>
+<dt>研究の範囲との関係</dt><dd>すらすら読めることと因果の理解の成績の差を、この論文が直接測ったわけではない。</dd>
+<dt>確かめた範囲</dt><dd>原著の要旨。</dd>
+</dl></div>
+<div class="work"><h3>説明の深さの錯覚</h3><p class="biblio">Leonid Rozenblit &amp; Frank Keil (2002). The Misunderstood Limits of Folk Science: An Illusion of Explanatory Depth. <i>Cognitive Science</i> 26(5), 521–562.</p><dl>
+<dt>何を示したか</dt><dd>人は身近な装置の仕組みを分かっているつもりでいるが、仕組みを順に説明させると、自分の理解の評定が下がる。12 の研究の最初では、大学院生 16 人が装置の理解を 7 段階で評定し、仕組みを説明した後に評定し直すと下がった。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 17 行。身近な機械を知っているつもりでも、動きを順に説明してみて初めて、ある部品が次の部品をどう動かすのか分からないと気づくことがある。</dd>
+<dt>研究の範囲との関係</dt><dd>評定が下がるのは自己認識の変化であり、説明文による学習の失敗を測った結果ではない。「答えだけを先に渡しても、その目的は果たせない」は、この研究からの当てはめである。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文。</dd>
+</dl></div>
+<div class="work"><h3>文脈と理解・記憶</h3><p class="biblio">John D. Bransford &amp; Marcia K. Johnson (1972). Contextual Prerequisites for Understanding: Some Investigations of Comprehension and Recall. <i>Journal of Verbal Learning and Verbal Behavior</i> 11(6), 717–726.</p><dl>
+<dt>何を示したか</dt><dd>何の話か分かりにくい文章を読ませ、文脈（絵や題）を読む前に渡すか後に渡すかを変えて、理解の自己評定と内容の再生を比べた。題を使った実験では、題なしの群の評定と再生が 2.44 と 3.22、題を後で知った群が 3.82 と 3.18、先に知った群が 4.00 と 5.54 だった。後から題を知ると評定は上がったが、再生は先に知った群に及ばなかった。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 25 行。読んだ後で文脈を知ると理解の評定は上がる場合があったが、最初から文脈と結び付けて読んだときと同じだけ思い出せたわけではない。</dd>
+<dt>研究の範囲との関係</dt><dd>「効いているのは必要なときに手がかりを使えることであって、冒頭に概観を置くという形式ではない」「詳しい予告のほうが本題を遠ざける」は、この実験から別の構成や読者に広げた設計上の解釈である。</dd>
+<dt>確かめた範囲</dt><dd>このリポジトリの過去の確認記録（原著の本文の該当ページを確認したもの）。</dd>
+</dl></div>
+<div class="work"><h3>談話の中の問い</h3><p class="biblio">Craige Roberts (2012). Information Structure in Discourse: Towards an Integrated Formal Theory of Pragmatics. <i>Semantics and Pragmatics</i> 5, article 6.（1996 年の草稿の再刊）</p><dl>
+<dt>何を示したか</dt><dd>会話を、参加者が共有する前提と「いま検討中の問い」の積み重ねとして形式的に表す理論。発話は、その問いに部分的に答えるか、答えるための下位の問いを立てるときに、関連があるとされる。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 23 行。問いは疑問文とは限らない。直前の説明で何かが決められなくなっただけで、比べる理由が生まれる。</dd>
+<dt>研究の範囲との関係</dt><dd>会話の形式理論を、資料の図の読み方に当てはめている。図で見る場所が実際に変わることを、この理論が示したわけではない。</dd>
+<dt>確かめた範囲</dt><dd>このリポジトリの過去の確認記録（原典の該当節を確認したもの）。</dd>
+</dl></div>
+
+<h2 id="next" data-short="前の理解から次の理解へ">読者は前の理解から次の理解へどう進むか</h2>
+<div class="work"><h3>構築・統合モデル</h3><p class="biblio">Walter Kintsch (1988). The Role of Knowledge in Discourse Comprehension: A Construction-Integration Model. <i>Psychological Review</i> 95(2), 163–182.</p><dl>
+<dt>何を示したか</dt><dd>文章の理解を、文の言い回し、文が述べる事柄どうしのつながり（テキストベース）、それを背景知識と結び付けて得られる「対象がどうなっているか」の理解（状況モデル）に分けて説明するモデル。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 35 行。ポンプの目印の高さを暗唱できても、目印の間では直前の状態が続くと理解したとは限らない。文章の論理が一貫しているだけでは、読者が状況を組み立てられる根拠として足りない。</dd>
+<dt>研究の範囲との関係</dt><dd>ポンプの例はスキルの当てはめで、この論文が試した材料ではない。</dd>
+<dt>確かめた範囲</dt><dd>1988 年の論文の本文は取得できなかった。同じモデルを扱った 1990 年の論文（下の「文章記憶の三つの水準」）の本文で、三つの区別を確かめた。</dd>
+</dl></div>
+<div class="work"><h3>構造の構築</h3><p class="biblio">Morton Ann Gernsbacher (1990). <i>Language Comprehension as Structure Building</i>. Lawrence Erlbaum.</p><dl>
+<dt>何を示したか</dt><dd>読み手は最初の情報で理解の土台を作り、続く情報が同じ構造に収まればそこに足し、収まらなければ新しい下位の構造に切り替える、という理論。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 37 行。最初につかんだ状況を土台に、続きが同じ場面に収まれば理解を伸ばし、収まらなければ新しい場面を組み立てる。</dd>
+<dt>研究の範囲との関係</dt><dd>技術的な図の比較への当てはめは、研究の範囲の外である。</dd>
+<dt>確かめた範囲</dt><dd>出版社の紹介と作者の日記（二次資料による要約）。本の中の個々の実験は確かめていない。</dd>
+</dl></div>
+<div class="work"><h3>状況モデルの次元</h3><p class="biblio">Rolf A. Zwaan &amp; Gabriel A. Radvansky (1998). Situation Models in Language Comprehension and Memory. <i>Psychological Bulletin</i> 123(2), 162–185.</p><dl>
+<dt>何を示したか</dt><dd>状況モデルの研究をまとめたレビュー。読み手は、時間、空間、因果、登場する対象、目的といった次元で、いまの状況の理解を一文ずつ更新し、連続性が切れた所で読む速さが落ちる。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 37 行。物語では、対象・時刻・場所・因果・目的の連続性が出来事を結び付ける手がかりになる。技術的な説明でも、何を引き継げて何が変わったかを読者が特定できるかが大事である。</dd>
+<dt>研究の範囲との関係</dt><dd>主に物語の研究であり、技術的な説明への当てはめはスキルが明示的に広げたものである。</dd>
+<dt>確かめた範囲</dt><dd>作者の日記の記述（本文を確認したとある）。個々の実験の数値は確かめていない。</dd>
+</dl></div>
+<div class="work"><h3>既知の情報と新しい情報</h3><p class="biblio">Susan E. Haviland &amp; Herbert H. Clark (1974). What's New? Acquiring New Information as a Process in Comprehension. <i>Journal of Verbal Learning and Verbal Behavior</i> 13(5), 512–521.</p><dl>
+<dt>何を示したか</dt><dd>前の文と後の文の組を読ませ、後の文を理解するまでの時間を測った。後の文の既知の部分が前の文に直接出ていると 835 ミリ秒、推論でつなぐ必要があると 1016 ミリ秒かかった。著者らは、読み手は文の既知の部分に当たるものを記憶から探し、そこに新しい部分を付け加える、と説明した。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 45、47 行。読者は、何が共有済みで何が新しく述べられたのかを解釈する。結び付く手がかりがすぐ見つからなければ、前を探すか、省かれた関係を推論で補う。</dd>
+<dt>研究の範囲との関係</dt><dd>英語の短い文の組での実験であり、長い日本語の資料での読み返しを測ったものではない。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文。</dd>
+</dl></div>
+<div class="work"><h3>文章の理解と産出のモデル</h3><p class="biblio">Walter Kintsch &amp; Teun A. van Dijk (1978). Toward a Model of Text Comprehension and Production. <i>Psychological Review</i> 85(5), 363–394.</p><dl>
+<dt>何を示したか</dt><dd>文章の内容（命題）を、容量の限られた作業記憶で少しずつ処理するモデル。新しい命題が記憶に残っているものとつながらなければ、前の情報を探し、それでもつながらなければ推論を始める。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 47 行。読者は前を探すか、省かれた関係を推論で補う。</dd>
+<dt>研究の範囲との関係</dt><dd>「一度も示していない関係は、戻っても分からない」は、スキル側の論理的な説明であり、このモデルの実験値ではない。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文と、このリポジトリの過去の確認記録。</dd>
+</dl></div>
+<div class="work"><h3>発話の生成</h3><p class="biblio">Willem J. M. Levelt (1989). <i>Speaking: From Intention to Articulation</i>. MIT Press.</p><dl>
+<dt>何を示したか</dt><dd>話し手が意図から発話に至るまでを扱う本。何をどの順に言うかを決める段階と、相手にとって何が既知かを踏まえて一つひとつの言い方を決める段階を分けて論じる。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md の「既知の情報、新しい情報、その間を埋める推論」の節に挙がる。この節は、言葉が短くても理解の手数が少ないとは限らないこと、動詞と助詞で関係を伝えることなどを述べている。</dd>
+<dt>研究の範囲との関係</dt><dd>どの文がこの本のどの議論に対応するかは確かめられない。英語などの発話研究が、日本語の名詞の連結の例を示したわけではない。</dd>
+<dt>確かめた範囲</dt><dd>出版社の書誌と、このリポジトリの記録（Web 検索の要約で照合し、原典は未読とある）。</dd>
+</dl></div>
+<div class="work"><h3>良い文章はいつも良いか</h3><p class="biblio">Danielle S. McNamara, Eileen Kintsch, Nancy Butler Songer &amp; Walter Kintsch (1996). Are Good Texts Always Better? Interactions of Text Coherence, Background Knowledge, and Levels of Understanding in Learning from Text. <i>Cognition and Instruction</i> 14(1), 1–43.</p><dl>
+<dt>何を示したか</dt><dd>生物学の文章を、つながりを丁寧に書いた版と省いた版に書き換え、読み手の背景知識と、測る理解の水準（再生、設問、分類）を変えて比べた。知識の少ない読み手はつながりの丁寧な文章で得をし、知識の多い読み手はつながりを省いた文章で得をした。ただし結果は、どの水準の理解を測るかによって変わった。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 57 行。同じ説明でも、習熟度によって助けにも妨げにもなる。何を測るかによって、詳しい説明が有利かどうかまで変わる。</dd>
+<dt>研究の範囲との関係</dt><dd>詳しい説明がいつも熟達者を妨げる、という一般法則ではない。</dd>
+<dt>確かめた範囲</dt><dd>原著の要旨。</dd>
+</dl></div>
+<div class="work"><h3>熟達者逆転効果</h3><p class="biblio">Slava Kalyuga, Paul Ayres, Paul Chandler &amp; John Sweller (2003). The Expertise Reversal Effect. <i>Educational Psychologist</i> 38(1), 23–31.</p><dl>
+<dt>何を示したか</dt><dd>初心者に有効な教え方が、熟達した学習者には効果がなくなったり逆効果になったりする、という現象をまとめたレビュー。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 57 行。分かりきった説明を何段も追わされると、かえってどこに新しい違いがあるのかを探すことになる。</dd>
+<dt>研究の範囲との関係</dt><dd>分野、課題、教え方の条件に左右される傾向であり、すべての初心者と熟達者に必ず成り立つわけではない。</dd>
+<dt>確かめた範囲</dt><dd>作者の日記の記述（要旨を確認したとある）。個々の研究は確かめていない。</dd>
+</dl></div>
+
+<h2 id="usable" data-short="次の理解に使えるもの">次の理解に使えるものは何によって変わるか</h2>
+<div class="work"><h3>読むときの眼球運動</h3><p class="biblio">Keith Rayner (1998). Eye Movements in Reading and Information Processing: 20 Years of Research. <i>Psychological Bulletin</i> 124(3), 372–422.</p><dl>
+<dt>何を示したか</dt><dd>読むことを中心に、視覚探索や場面の知覚も含めて、20 年分の眼球運動の研究をまとめたレビュー。細部をはっきり見られるのは視野の中心のごく狭い範囲であり、英語の横書きでは、一度の注視で情報を得られるのは注視点の左 3〜4 文字、右 14〜15 文字ほどである。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 67 行。同じ画面にあっても、人が細部を正確に見られるのは注視している狭い範囲である。layout.md 7 行でも使われている（<a href="#layout">後述</a>）。</dd>
+<dt>研究の範囲との関係</dt><dd>図と凡例の照合や、画面外へ移動する手間の例は、今の画面の資料への当てはめである。</dd>
+<dt>確かめた範囲</dt><dd>作者の日記の記述（本文を確認したとある）と原著の要旨。</dd>
+</dl></div>
+<div class="work"><h3>教材の形式と認知負荷</h3><p class="biblio">Paul Chandler &amp; John Sweller (1991). Cognitive Load Theory and the Format of Instruction. <i>Cognition and Instruction</i> 8(4), 293–332.</p><dl>
+<dt>何を示したか</dt><dd>電気や生物の教材で、図と説明文を離して置く版、一体にした版、図だけの版などを比べた 6 つの実験。図と文の両方を照らし合わせないと分からない教材では、離して置くと学習が落ちた（注意分割）。一方、図だけで分かる教材では、説明文を添えた群のほうが成績が低い問題があった（冗長性）。ただし、すべての問題で差が出たわけではない。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 69 行。注意分割が問題になるのは、離れた情報を一緒に使わなければ分からないときである。139 行の、図だけで解ける課題の一部で説明文を添えた群の成績が低かった、という記述にも当たる。</dd>
+<dt>研究の範囲との関係</dt><dd>図を縮めると線が重なる、画面外に出る、といった例は、スキルの当てはめである。</dd>
+<dt>確かめた範囲</dt><dd>このリポジトリの過去の確認記録（原典の本文の該当実験を確認したもの）。</dd>
+</dl></div>
+<div class="work"><h3>短期記憶の容量「約 4」</h3><p class="biblio">Nelson Cowan (2001). The Magical Number 4 in Short-Term Memory: A Reconsideration of Mental Storage Capacity. <i>Behavioral and Brain Sciences</i> 24(1), 87–114.</p><dl>
+<dt>何を示したか</dt><dd>短期記憶の容量についての既存の推定を見直したレビュー。要素をまとめ直したり、繰り返して覚えたりできないようにした課題で測ると、一度に保てるのは平均しておよそ 4 つのまとまり（チャンク）であり、成人の平均は 3〜5、個人差はおよそ 2〜6 とした。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 77 行。「約四つ」は、まとめたり繰り返したりする手がかりを制限した課題での推定であり、名詞が四つでも図や変数が四つでも同じ負担だという意味ではない。</dd>
+<dt>研究の範囲との関係</dt><dd>スキルは、研究の条件を正しく限定して使っている。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文。</dd>
+</dl></div>
+<div class="work"><h3>複雑な情報を取り込む</h3><p class="biblio">Edwina Pollock, Paul Chandler &amp; John Sweller (2002). Assimilating Complex Information. <i>Learning and Instruction</i> 12(1), 61–86.</p><dl>
+<dt>何を示したか</dt><dd>互いに関係し合う要素の多い教材で、まず要素を一つずつ学ばせてから組み合わせへ進める二段階の教え方と、最初から全部を示す教え方を比べた研究とされる。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 79 行。役立つのは、先に学んだ関係が後で使えるまとまりになるからであって、説明を部品ごとに切ったからではない。相互作用をすでに知る人には、最初から全体が見える例が近道になる。</dd>
+<dt>研究の範囲との関係</dt><dd>仕組みについての説明は認知負荷理論に基づく解釈である。既に知っている人に全体の例が近道になる、という部分は当てはめである。</dd>
+<dt>確かめた範囲</dt><dd>作者の日記による二次的な要約のみ。原典の本文と数値は確かめていない。</dd>
+</dl></div>
+<div class="work"><h3>関係の複雑さ</h3><p class="biblio">Graeme S. Halford, William H. Wilson &amp; Steven Phillips (1998). Processing Capacity Defined by Relational Complexity: Implications for Comparative, Developmental, and Cognitive Psychology. <i>Behavioral and Brain Sciences</i> 21(6), 803–831.</p><dl>
+<dt>何を示したか</dt><dd>処理の負担を、項目の数ではなく、同時に関係づけて扱わなければならない変数の数（関係の複雑さ）で定義する理論。並行して扱える関係はおよそ 4 項までが緩い限界で、それより複雑なものは分けて順に扱うか、次元をまとめて扱う。まとめると、一部の関係は取り出せなくなる。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 75 行。一度に扱いにくいかどうかは項目の数だけでは決まらない。少ない値でも、相互作用から結果を導くなら一緒に扱う必要がある。</dd>
+<dt>研究の範囲との関係</dt><dd>十個の独立した値と少数の値の例は、スキルの思考実験である。関係の数と、上の Cowan の記憶のまとまりを、単純に同じものとはみなせない。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文。</dd>
+</dl></div>
+<div class="work"><h3>文章記憶の三つの水準</h3><p class="biblio">Walter Kintsch, David Welsch, Franz Schmalhofer &amp; Susan Zimny (1990). Sentence Memory: A Theoretical Analysis. <i>Journal of Memory and Language</i> 29, 133–159.</p><dl>
+<dt>何を示したか</dt><dd>短い文章を読ませ、直後、40 分後、2 日後、4 日後に、原文、言い換え、推論した文などを見せて、読んだかどうかを判断させた。言い回しの記憶は直後のテストでしか見られなかったが、状況の記憶は時間がたっても高い水準に保たれた。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 85、87 行。文章の言い回しは見分けにくくなっても、そこで述べられた状況の違いは区別できる場合がある。理解した関係だけが残り、例の細部がすべて失われるわけではない。</dd>
+<dt>研究の範囲との関係</dt><dd>図の色や特定の値を覚えているかは、この文章の研究では試していない。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文。</dd>
+</dl></div>
+<div class="work"><h3>複数の表現からの学習</h3><p class="biblio">Wolfgang Schnotz &amp; Maria Bannert (2003). Construction and Interference in Learning from Multiple Representation. <i>Learning and Instruction</i> 13(2), 141–156.</p><dl>
+<dt>何を示したか</dt><dd>大学生 60 人を 3 群に分け、地球上の時差について、文章だけ、文章と帯状の図、文章と円形の図で学ばせ、時差の問題と地球を一周する問題を解かせた。図の構造は、頭の中に作られるモデルの構造に影響し、課題に合わない図はモデルの組み立てを妨げることがあった。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md の「前に分かったことといま正確に取り出せること」の節に挙がる。図から得るのは色や配置の写しだけではない、という記述に関わる。</dd>
+<dt>研究の範囲との関係</dt><dd>元の研究は時差と一周の問題であり、合流する経路や色を忘れた後の記憶は試していない。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文。</dd>
+</dl></div>
+
+<h2 id="repr" data-short="表現と読者の仕事">表現を変えると読者のどの仕事が変わるか</h2>
+<div class="work"><h3>図はなぜ一万語に値する（ことがある）か</h3><p class="biblio">Jill H. Larkin &amp; Herbert A. Simon (1987). Why a Diagram Is (Sometimes) Worth Ten Thousand Words. <i>Cognitive Science</i> 11, 65–99.</p><dl>
+<dt>何を示したか</dt><dd>同じ情報を、文のように順に並べた表現と、平面の位置で整理した図の表現とで持たせ、滑車や幾何の問題を解く手数を情報処理のモデルで分析した。違いは主に、情報を探す効率と、情報がどれだけ明示されているかにあった。図は一緒に使う情報を一か所に集められる。ただし著者自身、任意の図が言葉に勝つわけではない、と注意している。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 97 行。資料は読者が考えるときの外部の道具でもあり、表現によって、探す・見分ける・推論する手間が変わる。紙面上の一点が合流を示す手がかりになるのは、線が何を表すかを読者が知っているときである。</dd>
+<dt>研究の範囲との関係</dt><dd>人を対象にした実験ではなく、モデルによる分析である。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文。</dd>
+</dl></div>
+<div class="work"><h3>外部表現を使って考える</h3><p class="biblio">David Kirsh (2010). Thinking with External Representations. <i>AI &amp; Society</i> 25, 441–454.</p><dl>
+<dt>何を示したか</dt><dd>紙に書くことや図に補助線を引くことが思考をどう変えるかを論じた理論的な論考。外部表現は記憶と計算を肩代わりするだけでなく、参照し続けられる物を作り、表現を組み替えることで新しい手がかりを生む。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 99 行。途中結果を書き留めておけば、覚えていなくても後で参照できる。時間順の記録を対象別に並べ直すと、できる操作が変わる。</dd>
+<dt>研究の範囲との関係</dt><dd>新しい対照実験ではない。並べ替えの例はスキルの当てはめである。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文。</dd>
+</dl></div>
+<div class="work"><h3>外的認知</h3><p class="biblio">Mike Scaife &amp; Yvonne Rogers (1996). External Cognition: How Do Graphical Representations Work? <i>International Journal of Human-Computer Studies</i> 45, 185–213.</p><dl>
+<dt>何を示したか</dt><dd>図的表現がどう働くかを、計算の肩代わり、表現の組み替え、図による解釈の制約の三つに分けて分析した。新しい技術や対話的な表現が自動的に学習を良くする、という前提を批判している。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 99 行。記録は記憶を肩代わりし、並び順はできる操作を変え、目に見える関係は成り立つ解釈を絞る。</dd>
+<dt>研究の範囲との関係</dt><dd>スキルの個々の例を、この論文が測ったわけではない。</dd>
+<dt>確かめた範囲</dt><dd>著者の機関が公開している原稿。</dd>
+</dl></div>
+<div class="work"><h3>可視化の設計と検証の入れ子モデル</h3><p class="biblio">Tamara Munzner (2009). A Nested Model for Visualization Design and Validation. <i>IEEE Transactions on Visualization and Computer Graphics</i> 15(6), 921–928.</p><dl>
+<dt>何を示したか</dt><dd>可視化の設計を、利用者の領域の問題、操作とデータへの抽象化、見せ方と操作、アルゴリズムの四層に分けた枠組み。上の層で利用者の問題を取り違えると、下の層をいくら良くしても解決しない。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 99 行。どの仕事を変える意味があるかは、話題の名前よりも、読者が何を突き止めたいかで決まる。</dd>
+<dt>研究の範囲との関係</dt><dd>可視化の設計論を、説明資料に当てはめている。</dd>
+<dt>確かめた範囲</dt><dd>著者が公開している本文。</dd>
+</dl></div>
+<div class="work"><h3>認知的適合</h3><p class="biblio">Iris Vessey (1991). Cognitive Fit: A Theory-Based Analysis of the Graphs Versus Tables Literature. <i>Decision Sciences</i> 22(2), 219–240.</p><dl>
+<dt>何を示したか</dt><dd>グラフと表のどちらが良いかについての研究を再解釈した理論。表現が強調する情報（グラフなら空間的な関係、表なら個々の値）と課題が求める情報が合うと、速く正確になる。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 105 行。特定の値を知りたい人には数字がそのまま答えになり、増え方を知りたい人には線の傾きが見分けやすい。読みたい量が変われば、ある課題での精度の順位だけでは選べない。</dd>
+<dt>研究の範囲との関係</dt><dd>折れ線の具体例は、この論文の実験結果ではない。</dd>
+<dt>確かめた範囲</dt><dd>検索で表示された出版社の要旨のみ。本文は取得できなかった。</dd>
+</dl></div>
+<div class="work"><h3>グラフの知覚</h3><p class="biblio">William S. Cleveland &amp; Robert McGill (1984). Graphical Perception: Theory, Experimentation, and Application to the Development of Graphical Methods. <i>Journal of the American Statistical Association</i> 79(387), 531–554.</p><dl>
+<dt>何を示したか</dt><dd>量を読み取る基本的な課題（位置、長さ、角度、面積など）を精度の順に並べる仮説を立て、その一部を実験で確かめた。棒グラフと円グラフの実験では、位置の判断は長さの判断より 1.4〜2.5 倍、角度の判断より約 2 倍正確だった。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 105 行。共通の基準からの位置を比べる場合と、面積や角度の比を見積もる場合で、精度が異なる。</dd>
+<dt>研究の範囲との関係</dt><dd>実験で確かめたのは一部の比較であり、面積を含む順位全体は理論上の仮説である。著者は、正確な値を読むことだけが目的なら表のほうがよい、とも書いている。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文。</dd>
+</dl></div>
+<div class="work"><h3>複数表現の枠組み DeFT</h3><p class="biblio">Shaaron Ainsworth (2006). DeFT: A Conceptual Framework for Considering Learning with Multiple Representations. <i>Learning and Instruction</i> 16(3), 183–198.</p><dl>
+<dt>何を示したか</dt><dd>複数の表現で学ぶことについての研究をまとめた枠組み。複数の表現は、互いに補い合う、一方が他方の読み方を絞る、一緒になって深い理解を作る、という働きをする。一つずつの表現が読めることと、表現どうしの対応が付けられることは違う。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 115、137 行。同じ「位置」でも何を表すかは図によって違う。異なる情報を補い合うこともあれば、一方が他方の読み方を絞ることもある。</dd>
+<dt>研究の範囲との関係</dt><dd>著者自身、固定した原則ではなく、実験を導くための手がかりだとしている。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文。</dd>
+</dl></div>
+<div class="work"><h3>構造写像</h3><p class="biblio">Dedre Gentner &amp; Arthur B. Markman (1997). Structure Mapping in Analogy and Similarity. <i>American Psychologist</i> 52(1), 45–56.</p><dl>
+<dt>何を示したか</dt><dd>類推と類似を、関係の構造の対応付けとして説明する理論のレビュー。類推に欠かせないのは共通の関係であり、共通の対象ではない。表面の似た物どうしを誤って対応させることもある。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 119 行。具体から抽象へ進むことに価値があるのは、二つの表現で何が変わらないかを読者が見いだせるときである。</dd>
+<dt>研究の範囲との関係</dt><dd>具体から抽象への順序がいつも最適だと示したわけではない。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文。</dd>
+</dl></div>
+<div class="work"><h3>心的アニメーション</h3><p class="biblio">Mary Hegarty (1992). Mental Animation: Inferring Motion from Static Displays of Mechanical Systems. <i>Journal of Experimental Psychology: Learning, Memory, and Cognition</i> 18(5), 1084–1102.</p><dl>
+<dt>何を示したか</dt><dd>静止した滑車の図から動きを推論させ、反応時間と視線を分析した。人は部品を、因果の順に一つずつ頭の中で動かしていた。逆向きの推論もできるが、より難しかった。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 125 行。いくつもの部品の向きや位置を頭の中で更新しながら、前の状態も覚えておく仕事が残る。</dd>
+<dt>研究の範囲との関係</dt><dd>滑車の課題のモデルを、他の機械や学習の目的に当てはめている。</dd>
+<dt>確かめた範囲</dt><dd>原著の要旨。</dd>
+</dl></div>
+<div class="work"><h3>アニメーションは役に立つか</h3><p class="biblio">Barbara Tversky, Julie Bauer Morrison &amp; Mireille Bétrancourt (2002). Animation: Can It Facilitate? <i>International Journal of Human-Computer Studies</i> 57(4), 247–262.</p><dl>
+<dt>何を示したか</dt><dd>動く図と静止図を比べた研究を見直したレビュー。動く図が有利に見えた研究の多くでは、動く図のほうに途中の段階などの余分な情報が含まれていたり、操作や予測の活動が付いていたりした。情報の量をそろえた静止図と比べるべきだ、とした。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 127 行。動く表示では変化を直接見られるが、過ぎた状態は見返せない。正確に比べたいときは、止める、戻す、跡を残すことが役立つ場合がある。</dd>
+<dt>研究の範囲との関係</dt><dd>止める・戻すといった設計は、レビューの考察からの当てはめである。動く図に効果がまったくないと示したわけでもない。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文。</dd>
+</dl></div>
+<div class="work"><h3>直接操作のインターフェース</h3><p class="biblio">Edwin L. Hutchins, James D. Hollan &amp; Donald A. Norman (1985). Direct Manipulation Interfaces. <i>Human–Computer Interaction</i> 1, 311–338.</p><dl>
+<dt>何を示したか</dt><dd>利用者がしたいことと、インターフェースでそれをする方法の間の隔たりを、実行の隔たりと評価の隔たりに分けて分析した理論。直接さはインターフェースだけの性質ではなく、利用者の課題との関係で決まる。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 129 行。操作部品の役割、状態の表示、反応のタイミングは、操作と結果を結ぶ手がかりである。</dd>
+<dt>研究の範囲との関係</dt><dd>操作できれば正しく学べる、と示したわけではない。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文。</dd>
+</dl></div>
+
+<h2 id="words" data-short="言葉、図、操作">言葉、図、操作から読者に何が伝わるか</h2>
+<div class="work"><h3>文と図から機械を理解する</h3><p class="biblio">Mary Hegarty &amp; Marcel Adam Just (1993). Constructing Mental Models of Machines from Text and Diagrams. <i>Journal of Memory and Language</i> 32(6), 717–742.</p><dl>
+<dt>何を示したか</dt><dd>滑車の仕組みを、文だけ、図だけ、両方で学ばせ、理解と視線を比べた。部品の配置はどちらか一方で伝わったが、滑車がどう動くかの理解は、文と図を組み合わせたときに特に進んだ。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 139 行。図と文を見比べて初めて分かる関係もある。文の名前と図の印が対応していなければ、どちらも正しくてもその関係は読めない。</dd>
+<dt>研究の範囲との関係</dt><dd>機械の理解の実験であり、すべての文と図の組で両方が要るという結果ではない。</dd>
+<dt>確かめた範囲</dt><dd>検索で表示された出版社の要旨と、このリポジトリの過去の記録（二次資料）。本文は取得できなかった。</dd>
+</dl></div>
+<div class="work"><h3>強調の効果のメタ分析</h3><p class="biblio">Sascha Schneider, Maik Beege, Steve Nebel &amp; Günter Daniel Rey (2018). A Meta-Analysis of How Signaling Affects Learning with Media. <i>Educational Research Review</i> 23, 1–24.</p><dl>
+<dt>何を示したか</dt><dd>教材の中の強調（色付け、矢印、見出しなど）の効果を、103 の研究、約 1 万 2 千人分について統合した。強調は内容の再生と知識の応用に、小〜中程度の良い効果があった。効果は強調の形式や対象によって違った。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 145 行。見出しや太字は注意を引く。役に立つのは、その強調から本筋で使う関係が読み取れるときである。</dd>
+<dt>研究の範囲との関係</dt><dd>条件付きの書き方であり、この条件そのものをメタ分析が測ったわけではない。</dd>
+<dt>確かめた範囲</dt><dd>別の著者による研究紹介（二次資料）。原論文は取得できなかった。</dd>
+</dl></div>
+<div class="work"><h3>記法の「物理学」</h3><p class="biblio">Daniel L. Moody (2009). The “Physics” of Notations: Toward a Scientific Basis for Constructing Visual Notations in Software Engineering. <i>IEEE Transactions on Software Engineering</i> 35(6), 756–779.</p><dl>
+<dt>何を示したか</dt><dd>ソフトウェア工学の図の記法を設計するための 9 つの原則を、多分野の知見から提案した。記号どうしがはっきり見分けられることと、見た目から意味が推測できることは、別の原則である。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 147 行。見た目の差に気づくことと、何の違いを表しているかが分かることは別である。</dd>
+<dt>研究の範囲との関係</dt><dd>数式やコードの書体の例は、図の記法の原則からの当てはめである。</dd>
+<dt>確かめた範囲</dt><dd>原著の要旨と書誌、著者の別の講習資料。</dd>
+</dl></div>
+
+<h2 id="path" data-short="道筋全体">用事が済むまでの道筋全体で理解と負担を捉える</h2>
+<div class="work"><h3>関連性理論</h3><p class="biblio">Dan Sperber &amp; Deirdre Wilson (1986). <i>Relevance: Communication and Cognition</i>. Blackwell.</p><dl>
+<dt>何を示したか</dt><dd>聞き手は、得られる認知効果が大きく、処理の労力が小さいほど、その発話を関連性が高いと受け取る、という理論。認知効果には、新しい情報を得ることのほか、それまでの想定を強めたり改めたりすることも含まれる。関連性の大小は比べられるが、数値では表せないとしている。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 161 行。読者は、示されたものにはいまの話で取り上げる理由があると見込んで読む。認知効果には、予測が変わることや、二つの見方のどちらが当てはまるか分かることも含まれる。</dd>
+<dt>研究の範囲との関係</dt><dd>資料の細部一つひとつの負担を数える公式ではない。</dd>
+<dt>確かめた範囲</dt><dd>本は取得できなかった。著者自身による 1987 年の要約論文の本文で確かめた。</dd>
+</dl></div>
+<div class="work"><h3>魅力的だが無関係な細部</h3><p class="biblio">Shannon F. Harp &amp; Richard E. Mayer (1998). How Seductive Details Do Their Damage: A Theory of Cognitive Interest in Science Learning. <i>Journal of Educational Psychology</i> 90(3), 414–434.</p><dl>
+<dt>何を示したか</dt><dd>雷の仕組みの説明に、面白いが本筋と関係のない文や絵を加えた 4 つの実験。加えた群は、主な内容の再生も、応用問題の解答も少なかった。強調や目的の提示では悪影響は消えなかったが、無関係な細部を最後に置くと軽くなった。著者は、無関係な細部が注意を奪うからではなく、読み手を不適切な知識の枠組みへ誘導して本筋の理解の組み立てを狂わせるからだ、と解釈した。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 161 行。興味を引く挿話や挿絵が本筋から注意をそらし、理解を損なった研究もある。</dd>
+<dt>研究の範囲との関係</dt><dd>スキルの「注意をそらし」という言い方は、著者が退けた解釈（注意を奪う）に近く、著者の解釈（知識の枠組みへの誘導）とはずれている。理解を損なったという結果は一致している。</dd>
+<dt>確かめた範囲</dt><dd>検索で表示された出版社と ERIC の要旨。本文は取得できなかった。</dd>
+</dl></div>
+<div class="work"><h3>注釈と学習者の習熟度</h3><p class="biblio">Alexander S. Yeung, Putai Jin &amp; John Sweller (1998). Cognitive Load and Learner Expertise: Split-Attention and Redundancy Effects in Reading with Explanatory Notes. <i>Contemporary Educational Psychology</i> 23(1), 1–21.</p><dl>
+<dt>何を示したか</dt><dd>語の説明の注釈を、本文に組み込むか別に置くかなどで比べた 5 つの実験。小学 5 年生では、組み込んだほうが内容の理解は進んだが、語彙の習得は落ちた。成人では逆に、理解は落ちたが語彙の習得は進んだ。</dd>
+<dt>スキルでの使い方</dt><dd>cognition.md 159、161 行。補足を開かなくても理由がつながる読者には、読むかどうかを選べることが役立つ。短い注釈一つひとつの負担までを一律に量ることはできない。</dd>
+<dt>研究の範囲との関係</dt><dd>語の注釈の置き方の研究であり、HTML の折りたたみを試したものではない。</dd>
+<dt>確かめた範囲</dt><dd>原著の要旨。</dd>
+</dl></div>
+
+<h2 id="layout" data-short="layout.md の研究">layout.md の研究</h2>
+<p>layout.md の研究は、紙面を目で追うときの知覚についての節（7〜13 行）にまとめて挙がっている。この節には、確かめられた資料からは直接裏付けられない強い言い方がいくつかある。</p>
+<div class="work"><h3>読むときの眼球運動（layout.md での使い方）</h3><p class="biblio">Keith Rayner (1998)。書誌と中身は<a href="#usable">上の項</a>を参照。</p><dl>
+<dt>何を示したか</dt><dd>上の項と同じ。</dd>
+<dt>スキルでの使い方</dt><dd>layout.md 7 行。行末から次の行頭へ視線が飛び戻るとき、行の左端が一定の縦の線にそろっていれば、目は次の行頭の位置を予測して正確に戻れる。</dd>
+<dt>研究の範囲との関係</dt><dd>左端のそろいが行頭への戻りを正確にする、という具体的な主張は、確かめた要旨からは裏付けられない。</dd>
+<dt>確かめた範囲</dt><dd>原著の要旨。本文は取得できなかった。</dd>
+</dl></div>
+<div class="work"><h3>画面上の文字組みと読み</h3><p class="biblio">Mary C. Dyson (2004). How Physical Text Layout Affects Reading from Screen. <i>Behaviour &amp; Information Technology</i> 23(6), 377–393.</p><dl>
+<dt>何を示したか</dt><dd>行の長さ、段組、行間などが画面での読みにどう影響するかを調べた研究のレビュー。行の長さの研究の多くは、長い行のほうが速く読めたと報告している。印刷物については、行が長すぎると次の行頭へ戻りにくいとされるが、画面については、これまでの研究で上限は特定されていない、と著者は書いている。</dd>
+<dt>スキルでの使い方</dt><dd>layout.md 7 行。行長が長すぎると戻り先を見失いやすい。</dd>
+<dt>研究の範囲との関係</dt><dd>画面での長い行がいつも読みにくい、特定の文字数が最適だ、という根拠にはならない。日本語や今の端末への当てはめも、別に確かめる必要がある。</dd>
+<dt>確かめた範囲</dt><dd>原典の本文。</dd>
+</dl></div>
+<div class="work"><h3>グリッドシステム</h3><p class="biblio">Josef Müller-Brockmann (1981). <i>Grid Systems in Graphic Design</i>. Niggli.</p><dl>
+<dt>何を示したか</dt><dd>紙面を格子に分け、文章、写真、図の幅と位置をそろえるデザインの手引き。挿絵の大きさの違いが少ないほど、デザインは落ち着いた印象になる、と述べる。</dd>
+<dt>スキルでの使い方</dt><dd>layout.md 11 行。使う幅の種類を最小限に抑え、広げる要素は一つの共通の広い幅にそろえる。</dd>
+<dt>研究の範囲との関係</dt><dd>心理実験ではなく、デザインの規範である。幅を二種類だけにするのが最適だと示したわけではない。</dd>
+<dt>確かめた範囲</dt><dd>本の本文。</dd>
+</dl></div>
+<div class="work"><h3>情報の可視化と知覚</h3><p class="biblio">Colin Ware (2000). <i>Information Visualization: Perception for Design</i>. Morgan Kaufmann.</p><dl>
+<dt>何を示したか</dt><dd>知覚の研究を可視化の設計に使うための専門書。色、形、動きのような特徴は、注意を向ける前の段階で素早く処理され（前注意的処理）、ある対象を他から目立たせるのに使える。</dd>
+<dt>スキルでの使い方</dt><dd>layout.md 9 行。人は文字の意味を読む前に、周囲と異なる輪郭や位置のずれ、途切れた線などに自動で目を引かれる。</dd>
+<dt>研究の範囲との関係</dt><dd>特徴が素早く知覚されることと、紙面のわずかなずれに必ず目を引かれ、特別な意味があると誤認することは別である。後者はこの資料からは確かめられない。</dd>
+<dt>確かめた範囲</dt><dd>出版社の紹介と、第 2 版の目次と序文。指定の版のどの箇所が対応するかは確かめていない。</dd>
+</dl></div>
+<div class="work"><h3>数量情報の視覚的表示</h3><p class="biblio">Edward R. Tufte (1983). <i>The Visual Display of Quantitative Information</i>. Graphics Press.</p><dl>
+<dt>何を示したか</dt><dd>統計の図の設計についての理論と実践の本。データを表さないインクを減らすこと、小さな図を並べることなどを論じる。</dd>
+<dt>スキルでの使い方</dt><dd>layout.md 13 行。囲み枠や背景色を過剰に重ねるほど強い輪郭が増え、わずかな差までノイズとして目に付く。</dd>
+<dt>研究の範囲との関係</dt><dd>不要な表示を減らすという大まかな方向は合うが、統計の図の議論を、HTML のすべての枠の知覚効果に移すことはできない。</dd>
+<dt>確かめた範囲</dt><dd>著者による出版紹介（第 2 版）のみ。</dd>
+</dl></div>
+<div class="work"><h3>視覚科学</h3><p class="biblio">Stephen E. Palmer (1999). <i>Vision Science: Photons to Phenomenology</i>. MIT Press.</p><dl>
+<dt>何を示したか</dt><dd>視覚についての教科書。物は、近い、似ている、一緒に動く、といった手がかりでまとまって見える（知覚的群化）。</dd>
+<dt>スキルでの使い方</dt><dd>layout.md 13 行。同じまとまりの要素は、余白の近さと端のそろいだけでも十分に一組として読める。</dd>
+<dt>研究の範囲との関係</dt><dd>近さが手がかりになることと、近さとそろいだけで十分だということは別である。</dd>
+<dt>確かめた範囲</dt><dd>本は取得できなかった。同じ著者の群化についての別の論文の本文で、内容を補って確かめた。</dd>
+</dl></div>
+<div class="work"><h3>インターフェースの美しさのモデル</h3><p class="biblio">David Chek Ling Ngo, Lian Seng Teo &amp; John G. Byrne (2003). Modelling Interface Aesthetics. <i>Information Sciences</i> 152, 25–46.</p><dl>
+<dt>何を示したか</dt><dd>画面の美しさを 14 の尺度（バランス、統一感、複雑さなど）で計算するモデルを提案し、人の評定と比べた。</dd>
+<dt>スキルでの使い方</dt><dd>layout.md 9 行。整列の軸や幅の種類が増えるほど視覚的な複雑さが上がり、統一感が損なわれる。</dd>
+<dt>研究の範囲との関係</dt><dd>画面全体の評定と尺度を比べた研究であり、幅の種類だけを変えて測ったわけではない。</dd>
+<dt>確かめた範囲</dt><dd>機関のリポジトリの要旨と、本文の検索表示。</dd>
+</dl></div>
+<div class="work"><h3>Web サイトの第一印象</h3><p class="biblio">Alexandre N. Tuch ほか (2012). The Role of Visual Complexity and Prototypicality Regarding First Impression of Websites: Working Towards Understanding Aesthetic Judgments. <i>International Journal of Human-Computer Studies</i> 70(11), 794–811.</p><dl>
+<dt>何を示したか</dt><dd>実在の Web サイト 119 枚の画面を、ごく短い時間（17 ミリ秒〜1 秒）だけ見せて美しさを評定させた。複雑さが低く、典型的な見た目のサイトほど、魅力的と判断された。</dd>
+<dt>スキルでの使い方</dt><dd>layout.md 9 行。視覚的な複雑さが上がると統一感が損なわれる。</dd>
+<dt>研究の範囲との関係</dt><dd>一瞬見ただけの美しさの評定であり、読みや理解、誤認を測ったものではない。</dd>
+<dt>確かめた範囲</dt><dd>著者らの原稿。</dd>
+</dl></div>
+
+<h2 id="beyond" data-short="研究の範囲を超える所">研究の範囲を超えて使っている所</h2>
+<p>スキルの資料には、研究が示したことを、スキルの場面に当てはめた文が多くある。ほとんどは当てはめであることが文脈から分かるが、次の文は、確かめられた資料よりも強く言い切っている。</p>
+<ul>
+<li><strong>layout.md 7 行</strong>「行の左端が一定の縦の線にそろっていれば、目は次の行頭の位置を予測して正確に戻れる」「行長が長すぎると戻り先を見失いやすく」。Rayner の要旨からは裏付けられず、Dyson は画面での行長の上限は特定されていないとしている。</li>
+<li><strong>layout.md 9 行</strong>「読者の目はそこに何か特別な意味があると誤認して注意を奪われる」。前注意的処理や美しさの評定の研究は、ずれによる誤認を測っていない。</li>
+<li><strong>layout.md 13 行</strong>「余白の近さと端のそろいだけでも十分に一組として読める」。群化の手がかりになることと、それだけで十分なことは別である。</li>
+<li><strong>cognition.md 161 行</strong>「興味を引く挿話や挿絵が本筋から注意をそらし」。理解を損なったことは研究と一致するが、仕組みについては、研究者の解釈（不適切な知識の枠組みへの誘導）とずれている。</li>
+</ul>
+<p>ほかに、原典の本文まで確かめられなかった文献（Pirolli &amp; Card、Gernsbacher、Levelt、Pollock ほか、Vessey、Hegarty &amp; Just、Schneider ほか、Moody、Harp &amp; Mayer、Tufte、Palmer など）がある。これらの説明は、要旨や別の資料の範囲にとどまる。</p>
+  </main>
+</div>
+<script src="script.js"></script>
+</body>
+</html>

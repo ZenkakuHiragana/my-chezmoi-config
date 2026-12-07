@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Python 風の書き方 | clear-explanation はなぜこう書かれているか</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="layout">
+  <nav class="side" aria-label="ページと目次">
+    <a class="site" href="index.html">clear-explanation はなぜこう書かれているか</a>
+    <ol class="pages">
+        <li><a href="index.html">全体像</a></li>
+        <li><a href="history.html">経緯</a></li>
+        <li><a href="knowledge.html">知識で書く理由</a></li>
+        <li><a href="python.html" aria-current="page">Python 風の書き方</a></li>
+        <li><a href="clauses.html">条文の裏付け</a></li>
+        <li><a href="research.html">参照している研究</a></li>
+    </ol>
+    <div class="toc"><ol></ol></div>
+  </nav>
+  <main>
+<h1>なぜ Python 風に書くのか</h1>
+<p class="lead">SKILL.md は、冒頭の frontmatter の後、本文全体が Python に似たコードになっている。実行するプログラムではなく、手順の組み立てを表すための書き方である。このページでは、なぜこう書くのか、構文をどう読めばよいか、この書き方で何ができて何ができないかを説明する。</p>
+
+<h2 id="why" data-short="なぜこう書くのか">なぜこう書くのか</h2>
+<p>この書き方は、clear-explanation より前に、作者の別のスキルで始まった。2026-11-15、AI が確認役の指摘を受けて、頼まれていない仕組みを足す失敗が続いていた。実装の手順を書いたスキルの本文は、一週間で 78 行から 166 行に増えていた。AI が「その指示はもう書いてある」と言っても、本文が読めなければ確かめられない。</p>
+<blockquote><p>そろそろまたスキルの本文を読めなくなってきたから、自分が読んでも何が指示されていないのか分からなくなってきたんだよね。</p><span class="src">作者、2026-11-15</span></blockquote>
+<blockquote><p>結局文章で論理構造を表現するのがつらいのよ。</p><span class="src">作者、2026-11-15</span></blockquote>
+<p>自然文の手順では、「この条件のときだけ」「ここからここまで守る」「終わるまで繰り返す」といった組み立てが、文の中に埋もれる。そこで、組み立てだけを Python の構文で表し、中身は自然文のまま書くことにした。作者のリポジトリにある書き方の決まりは、こう定めている。</p>
+<div class="excerpt"><span class="label">Python 風の書き方の決まり（prompt-work スキルの references/python-style.md）</span><pre><code>Python の構文は、手順の順序、分岐、繰り返し、制約や前提の効く範囲、名前を使える範囲、判定の位置を表すために使う。実行するためのプログラムではない。
+各手順の中身と判定の基準は、文字列の中に自然文で書く。
+段階や手順の目的と理由は、コメントに書く。
+構文を使うのは、自然文として読んでも同じ意味になり、`if` の行だけを見てその判定を確かめられる範囲に限る。</code></pre></div>
+<p>clear-explanation を作るときも、作者はこの書き方を選んだ。</p>
+<blockquote><p>曖昧な部分を曖昧であるとして浮かび上がらせるのが Python 風の書き方で得られる利点なので、Python 風に書きたい。</p><span class="src">作者、2026-12-02</span></blockquote>
+
+<h2 id="reading" data-short="構文の読み方">構文の読み方</h2>
+<p>SKILL.md で使っている構文は次のとおりである。</p>
+<div class="table-wrap wide"><table class="syntax">
+<thead><tr><th>構文</th><th>意味</th><th>SKILL.md での例</th></tr></thead>
+<tbody>
+<tr><td><code>名前 = define("…")</code></td><td>用語や、作業の中で作る物の呼び名を宣言する。後の文ではこの名前で指す</td><td><code>目標のメモ = define("読者の出発点と読む目的、…")</code></td></tr>
+<tr><td><code>def 段階():</code> とその呼び出し</td><td>段階。関数名がその段階の名前になる。主な段階を先頭に置き、最後の行で呼ぶ</td><td><code>def 説明資料を作る():</code>、最終行の <code>説明資料を作る()</code></td></tr>
+<tr><td><code># …</code></td><td>段階の目的と、その手順を採る理由。消しても、行う手順と守る制約が変わらない文だけを書く</td><td><code># 資料を直しながら確かめると、見た画面と報告の対象がずれるから、…</code></td></tr>
+<tr><td><code>do("…")</code></td><td>行う手順。一つの <code>do</code> が一つのステップで、中身は 1 文</td><td><code>do("認知の資料（references/cognition.md）を全文読む。")</code></td></tr>
+<tr><td><code>if condition("…"):</code><br><code>else:</code></td><td>判定と分岐。一つの <code>condition</code> に判定は一つ。何を基準に判定するかは、その文の中に書く。<code>elif</code> は使わない</td><td><code>if condition("媒体が HTML に決まった"):</code></td></tr>
+<tr><td><code>and</code>、<code>or</code>、<code>not</code></td><td><code>condition</code> どうしをつなぐ</td><td><code>if condition("依頼者がその判断を作り手に委ねた") or not condition("依頼者に質問できる"):</code></td></tr>
+<tr><td><code>with constraint("…"):</code></td><td>守る制約。禁止、条件、基準、範囲、完了条件など、破りうるものを書く。囲んだ範囲の中で、中から呼んだ段階の実行中も含めて効く</td><td><code>with constraint("一つの提出候補を確かめている間は、その資料と目標のメモを保つ。"):</code></td></tr>
+<tr><td><code>with context("…"):</code></td><td>前提として使う情報。守る・破るの対象にならない前提や許可を書く</td><td><code>with context("読者がその時点で使える手がかりは、…"):</code></td></tr>
+<tr><td><code>while condition("…"):</code><br><code>break</code></td><td>同じ手順の繰り返しと、そこから抜けること</td><td><code>while condition("確認と設計判断をこれから行う新しい提出候補がある"):</code></td></tr>
+</tbody></table></div>
+<p>読み方の例として、資料を確かめて仕上げる段階を取り上げる。</p>
+<div class="excerpt wide"><span class="label">SKILL.md 77〜105 行</span><pre><code class="py"># 資料を直しながら確かめると、見た画面と報告の対象がずれるから、一つの版について観測を集めてから次の版を決める。
+def 資料を確かめて仕上げる():
+    do("独立した確認の依頼文（references/requests.md）を読む。")
+    do("目標のメモと読者に渡る版の組を、最初の提出候補として記録する。")
+    while condition("確認と設計判断をこれから行う新しい提出候補がある"):
+        with constraint("一つの提出候補を確かめている間は、その資料と目標のメモを保つ。"):
+            do("初回か、前に確認した提出候補からどこが変わったかに基づき、確認する範囲を定める。")
+            掲載内容と表示を確かめる()
+            do("実際の表示と操作から、その読者が必要な理解に至る推論を、確認する範囲についてたどる。")
+            別の文脈で確かめる()
+        do("得られた読み取りを実際の表示と、事実の観測を実物または一次資料と突き合わせる。")
+        do("その提出候補のどの関係が、何を根拠に成立したか、どこで食い違ったか、どこが未確認かを記録する。")
+        with (
+            context("""
+                資料の文言と表示が表す条件の外で得た観測は、その主張の反証にはならない。
+                どの条件かが資料から決まらない観測と、その条件のもとで事実と食い違った観測は異なる。
+            """),
+            constraint("再確認を受けてさらに変更する根拠は、変更が及んだ範囲で、事実との食い違い、表示上の支障、または目的の推論に必要な手がかりの欠落を実物で確かめたことに限る。"),
+        ):
+            do("確かめた事実と手がかりを使って、読者の用事を果たすために採る説明を、作り手が認知の資料の考え方に照らして決める。")
+        if condition("採ると決めた説明によって、現在の提出候補の内容が変わる"):
+            if condition("変更が目標のメモの必要な理解に及ぶ"):
+                do("依頼の目的と検証の記録に照らして、目標のメモに必要な理解を定め直す。")
+                読者に渡る版を作る()
+            else:
+                do("根拠のある理解を保つよう、変更が及ぶ前後の表現を一体として作り直す。")
+            do("変更後の目標のメモと資料の組を、新しい提出候補として記録する。")
+        else:
+            break</code></pre></div>
+<p>構文を手がかりにすると、次のことが読み取れる。</p>
+<ul>
+<li><code>while</code> の一回りが、一つの提出候補（ある時点の目標のメモと資料の組）についての確認である。内容が変われば新しい提出候補ができて、もう一回りする。変わらなければ <code>break</code> で抜ける。</li>
+<li>資料を保つ制約（<code>with constraint</code>）が囲んでいるのは、確かめる手順だけである。確かめている間は資料を動かさず、判断はその後でする。</li>
+<li>判断の手前にある <code>context</code> は、観測の扱い方の前提である。資料が述べる条件の外で得た観測は、反証にならない。</li>
+<li>同じ <code>with</code> に並んだ <code>constraint</code> は、直す根拠を三種類に絞っている。この制約が効くのは、作り手が採る説明を決める一つの手順だけである。</li>
+<li>変更が必要な理解に及ぶかどうかで、作り直す範囲が分かれる。及ぶなら資料全体を作り直し、及ばなければ前後の表現を作り直す。</li>
+</ul>
+<p>自然文で同じことを書くと、「確かめている間は資料を保つ」がどこまで効くのか、「直す根拠を絞る」がどの手順に効くのかが、読み手によって変わりうる。</p>
+
+<h2 id="visible" data-short="見えるようになったこと">見えるようになったこと</h2>
+<p>最初に試した 11/15 の記録には、次のことが書かれている。</p>
+<ul>
+<li>判定を <code>if</code> に切り出すと、判定がどこにあり、何を基準にしているかが見えた。基準の入っていない判定も見つかった。たとえば「設計に無い入力を、この作業で扱う」という判定には、扱うかどうかの決め方が書かれていなかった。</li>
+<li><code>with</code> が表すのは「ここからここまで」という範囲だけだった。制約として書いていた 50 文を分けると、範囲の中で効き続ける制限は 21 文で、残りは、きっかけのある規則と、判定の仕方だった（分け方は AI の判断による）。判定の仕方は、それが効く <code>condition</code> の文の中へ移した。</li>
+</ul>
+<p>その後、守る・破るの対象になるもの（<code>constraint</code>）と、ならないもの（<code>context</code>）を分け、用語は <code>define</code> で宣言する決まりができた。</p>
+
+<h2 id="limits" data-short="この書き方の限界">この書き方の限界</h2>
+<p>構文で示せるのは、手順の組み立てまでである。</p>
+<ul>
+<li><strong>判定の中身は自然文のまま。</strong> <code>condition</code> の中身は意味の判断であり、書き方によって判定が正しくなるわけではない。</li>
+<li><strong>判定できないときの向きは決まらない。</strong> 判定できないときに真と偽のどちらになるかは、書き方では決められない。<code>not condition(…)</code> は、判定できないときに先へ進む側へ倒れうる。</li>
+<li><strong>大きな判断は <code>do</code> の中にもある。</strong> 最初の試作では、一番大きい判断は <code>condition</code> ではなく <code>do</code> の中にあった。</li>
+<li><strong>書き換えは間違えやすい。</strong> 自然文から書き換えたとき、1 回目の照合で意味のずれが十数か所見つかった。別の試作の照合では、8 回目まで毎回違う指摘が出た。</li>
+<li><strong>効果を比べた記録は見つかっていない。</strong> 同じ内容の自然文の版と比べて、AI がよく従うか、人が読みやすいかを確かめる試験は、11/15〜16 の時点ではしておらず、その後に行ったという記録も見つからなかった。</li>
+<li><strong>形の検査は意味を見ない。</strong> リポジトリには書き方の形を調べるスクリプトがあり、今の SKILL.md は違反なしと判定される（<code>condition</code> 19、<code>constraint</code> 4、<code>context</code> 3、<code>do</code> 39、<code>define</code> 6）。ただし、意味が意図と合っているかは調べない。</li>
+</ul>
+<blockquote><p>判定が正しくなるわけではない。判定の基準は、文字列の中の自然文のまま残る。</p><span class="src">作者の日記、2026-11-15</span></blockquote>
+  </main>
+</div>
+<script src="script.js"></script>
+</body>
+</html>
