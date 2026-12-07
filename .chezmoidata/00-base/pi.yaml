@@ -5,6 +5,8 @@ pi:
       allow:
         - "~/.local/share/chezmoi/.opencode/local-failure-logs/**"
         - "~/.local/share/chezmoi/.pi/local-failure-logs/**"
+      # マシン固有の許可は 99-specific の allow_local に書く。テンプレートで allow とつなげる。
+      allow_local: []
       deny:
         "~/.ssh": "認証情報や秘密鍵の漏洩を防ぐため。"
         "~/.ssh/**": "認証情報や秘密鍵の漏洩を防ぐため。"
@@ -35,6 +37,8 @@ pi:
         - "/tmp/opencode/**"
         - "/tmp/pi/**"
         - "/dev/null"
+      # マシン固有の許可は 99-specific の allow_local に書く。テンプレートで allow とつなげる。
+      allow_local: []
       deny:
         ".git": "Git の管理情報や履歴を直接書き換えて破損させるのを防ぐため。"
         ".git/**": "Git の管理情報や履歴を直接書き換えて破損させるのを防ぐため。"

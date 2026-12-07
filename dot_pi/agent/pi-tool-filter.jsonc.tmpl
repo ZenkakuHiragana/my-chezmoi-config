@@ -15,12 +15,12 @@
 {
   // 共有設定とマシン固有設定を統合した read 規則。
   "read": {
-    "allow": {{ .pi.tool_filter.read.allow | toPrettyJson }},
+    "allow": {{ concat .pi.tool_filter.read.allow .pi.tool_filter.read.allow_local | toPrettyJson }},
     "deny": {{ .pi.tool_filter.read.deny | toPrettyJson }}
   },
   // 共有設定とマシン固有設定を統合した write 規則。
   "write": {
-    "allow": {{ .pi.tool_filter.write.allow | toPrettyJson }},
+    "allow": {{ concat .pi.tool_filter.write.allow .pi.tool_filter.write.allow_local | toPrettyJson }},
     "deny": {{ .pi.tool_filter.write.deny | toPrettyJson }},
     "outsideDefault": "{{ .pi.tool_filter.write.outsideDefault }}"
   },
