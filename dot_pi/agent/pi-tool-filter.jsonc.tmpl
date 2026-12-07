@@ -1,7 +1,15 @@
-{{- $bashDeny := list -}}
+{{- $bashDeny := dict -}}
+{{- $bashReasons := dict -}}
+{{- if hasKey .permissions "bash_reasons" -}}
+  {{- $bashReasons = .permissions.bash_reasons -}}
+{{- end -}}
 {{- range $pattern, $action := .permissions.bash -}}
   {{- if eq $action "deny" -}}
-    {{- $bashDeny = append $bashDeny $pattern -}}
+    {{- $reason := "" -}}
+    {{- if hasKey $bashReasons $pattern -}}
+      {{- $reason = index $bashReasons $pattern -}}
+    {{- end -}}
+    {{- $_ := set $bashDeny $pattern $reason -}}
   {{- end -}}
 {{- end -}}
 {

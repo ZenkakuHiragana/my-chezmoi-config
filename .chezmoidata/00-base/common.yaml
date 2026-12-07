@@ -331,3 +331,36 @@ permissions:
     grep * ~/? *: deny
     rg * / *: deny
     rg * ~/? *: deny
+  bash_reasons:
+    git add -A *: &reason_git_add_all "関係ない変更を巻き込んでコミットする事故を防ぐため。ファイルを個別に指定してステージすること。"
+    git add * -A *: *reason_git_add_all
+    git -C * add -A *: *reason_git_add_all
+    git -C * add * -A *: *reason_git_add_all
+    git push *: &reason_git_push "リモートへの外部書き込みを防ぐため。"
+    git -C * push *: *reason_git_push
+    git restore *: &reason_git_discard "未コミットの変更や作業ツリーのファイルを失うおそれがあるため。"
+    git reset --hard *: *reason_git_discard
+    git reset * --hard *: *reason_git_discard
+    git clean *: *reason_git_discard
+    git -C * restore *: *reason_git_discard
+    git -C * reset --hard *: *reason_git_discard
+    git -C * reset * --hard *: *reason_git_discard
+    git -C * clean *: *reason_git_discard
+    git filter-branch *: &reason_git_history "Git の履歴や復旧基盤を破壊するおそれがあるため。"
+    git branch -D *: *reason_git_history
+    git branch * -D *: *reason_git_history
+    git reflog expire *: *reason_git_history
+    git gc --prune=now *: *reason_git_history
+    git gc * --prune=now *: *reason_git_history
+    git -C * filter-branch *: *reason_git_history
+    git -C * branch -D *: *reason_git_history
+    git -C * branch * -D *: *reason_git_history
+    git -C * reflog expire *: *reason_git_history
+    git -C * gc --prune=now *: *reason_git_history
+    git -C * gc * --prune=now *: *reason_git_history
+    find / *: &reason_root_search "ルートやホーム全体への再帰探索は時間がかかりすぎるため。対象ディレクトリを絞って実行すること。"
+    find ~/? *: *reason_root_search
+    grep * / *: *reason_root_search
+    grep * ~/? *: *reason_root_search
+    rg * / *: *reason_root_search
+    rg * ~/? *: *reason_root_search
