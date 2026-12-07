@@ -1,6 +1,6 @@
 # clear-explanation はなぜこう書かれているか
 
-clear-explanation スキル（`dot_agents/exact_skills/clear-explanation/`）を手にした人に向けて、なぜこういう手順と書き方になっているのかを説明する資料。説明しているのは 2026-12-07 時点（コミット `dc54458`）のスキルである。
+clear-explanation スキル（`dot_agents/exact_skills/clear-explanation/`）を手にした人に向けて、なぜこういう手順と書き方になっているのかを説明する資料。説明しているのは 2026-12-08 時点（コミット `94f7f72`）のスキルである。
 
 `index.html` をブラウザで開いて読む。フォルダごとコピーすれば、ローカルサーバーや外部の資源なしで読める。
 
