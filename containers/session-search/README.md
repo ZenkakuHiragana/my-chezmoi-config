@@ -11,6 +11,7 @@
 | `compose.remote.yaml` | 追跡 | `embed-index` を別の PC への転送に差し替える上書き |
 | `compose.key.yaml` | 追跡 | Meilisearch にマスターキーをかける上書き |
 | `compose.mcp.yaml` | 追跡 | 会話索引を読み取りだけで使う MCP サーバー（`mcp`）を足す上書き |
+| `compose.oauth.yaml` | 追跡 | MCP サーバーの前に OAuth の門番（`oauth`）を置く上書き |
 | `mcp/` | 追跡 | MCP サーバーの実装（`search` と `fetch` の 2 ツール） |
 | `meilisearch-config.toml` | 追跡 | Meilisearch 本体の設定。compose がマウントする |
 | `meilisearch-settings.json` | 追跡 | 会話インデックスの設定（検索項目と埋め込み）の正本 |
@@ -32,7 +33,7 @@
 ```bash
 cd containers/session-search
 docker compose up -d
-docker compose down            # -v を付けると Ollama に登録したモデルが消える
+docker compose down            # -v を付けると Ollama に登録したモデルと、門番の登録・トークンが消える
 ```
 
 `docker compose up` のたびに、サービス `meilisearch-settings` が `meilisearch-settings.json` をインデックス（環境変数 `MEILISEARCH_INDEX`、既定 `conversations`）に当てて終わる。インデックスがなければ作る。`.env` に書いた `MEILISEARCH_INDEX` は compose にだけ効く。結果は `docker compose logs meilisearch-settings` で見られる。会話の取り込みは `scripts/import_meilisearch.md` を参照。
@@ -96,6 +97,24 @@ EMBED_INDEX_REMOTE=host.docker.internal:11435
 2. `.env` の `COMPOSE_FILE` に `compose.mcp.yaml` を並べて（`compose.yaml,compose.key.yaml,compose.mcp.yaml`。区切りは `COMPOSE_PATH_SEPARATOR=,`）、`docker compose up -d --build` する。
 
 エンドポイントは `http://127.0.0.1:8765/mcp`（POST だけ）。`mcp/` を変えたら `docker compose up -d --build mcp`。鍵を作り直したら `secrets/search_key.txt` を替えて `docker compose up -d --force-recreate mcp`。古い鍵は `GET /keys` で探して `DELETE /keys/<uid>` で消す（マスターキーで）。
+
+## OAuth の門番
+
+ChatGPT や Claude のように OAuth でつなぐクライアントのために、MCP サーバーの前に門番（[sigbit/mcp-auth-proxy](https://github.com/sigbit/mcp-auth-proxy)）を置く。クライアントは初めてつなぐときに自分を登録し（DCR）、ブラウザに出るログイン画面で本人がパスワードを入れて許可すると、トークンを受け取る。門番はトークンを確かめてから MCP サーバーへ流す。TLS は終端しないので、公開するときは前段（Tailscale Funnel など）で HTTPS にする。
+
+1. パスワードを作り、ハッシュを `.env` に書く。平文は `secrets/oauth_password.txt` に置き、ログインのときに見る。ログインの試行回数に制限は無いので、長いランダムな文字列にする。ログインの試行 1 回ごとに bcrypt の照合（コスト 12、4 コアの ARM64 の VM で約 0.26 秒）が走り、同時に来る数にも上限は無い。
+
+   ```bash
+   umask 077
+   python3 -c 'import secrets; print(secrets.token_urlsafe(32), end="")' > secrets/oauth_password.txt
+   docker run --rm -i httpd:2.4-alpine htpasswd -niBC 12 x < secrets/oauth_password.txt | cut -d: -f2 | tr -d '\n'
+   ```
+
+   出てきたハッシュを、`$` を含むので単引用符で囲んで `.env` に書く: `OAUTH_PASSWORD_HASH='$2y$12$...'`
+
+2. `.env` に `OAUTH_EXTERNAL_URL`（クライアントから見える URL。パスは付けない。例: `https://<マシン名>.<tailnet の名前>.ts.net`）を書き、`COMPOSE_FILE` に `compose.oauth.yaml` を並べて（`compose.yaml,compose.key.yaml,compose.mcp.yaml,compose.oauth.yaml`。区切りは `COMPOSE_PATH_SEPARATOR=,`）、`docker compose up -d` する。
+
+門番は `127.0.0.1:8766` で待ち受け、クライアントに渡す MCP の URL は `<OAUTH_EXTERNAL_URL>/mcp`。公開するときは前段を `8766` に向ける。`8765`（MCP サーバーそのもの）は認証が無いので、公開しない。`OAUTH_EXTERNAL_URL` はトークンの発行者になるので、変えたらクライアントはつなぎ直す。クライアントの登録とトークンは名前付きボリューム `oauth-data` にあり、消すとクライアントはつなぎ直す（登録からやり直す）。門番を外すときは、`COMPOSE_FILE` から `compose.oauth.yaml` を外す前に `docker compose rm -sf oauth` で止めて消す（外したあとの `up -d` や `down` では消えない）。
 
 ## 埋め込み設定を変えるとき
 

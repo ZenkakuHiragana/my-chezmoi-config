@@ -1,0 +1,27 @@
+# 会話索引の MCP サーバー（compose.mcp.yaml）の前に、OAuth 2.1 の門番を置く上書き。
+# ChatGPT や Claude のように OAuth でつなぐクライアントの入口になる。compose.key.yaml と compose.mcp.yaml と一緒に読ませる。
+# 読ませ方とパスワードの作り方は README の「OAuth の門番」を参照。
+services:
+  oauth:
+    image: ghcr.io/sigbit/mcp-auth-proxy:v2.11.1@sha256:2939ee28e7f71e096c4bd4795bcd9449c865dad9b8e7b1ec5f528c364af20265
+    restart: unless-stopped
+    depends_on:
+      - mcp
+    ports:
+      - "127.0.0.1:8766:80"
+    environment:
+      # プロキシを全コンテナへ注入する PC でも、後段の MCP サーバーへの通信をプロキシへ流さない。
+      NO_PROXY: mcp,localhost,127.0.0.1
+      no_proxy: mcp,localhost,127.0.0.1
+      EXTERNAL_URL: ${OAUTH_EXTERNAL_URL:?.env に OAUTH_EXTERNAL_URL（クライアントから見える https の URL。パスは付けない）を設定する}
+      # TLS は前段（Tailscale Funnel など）が終端する。
+      NO_AUTO_TLS: "true"
+      PASSWORD_HASH: ${OAUTH_PASSWORD_HASH:?.env に OAUTH_PASSWORD_HASH（bcrypt のハッシュ）を設定する}
+      CONSENT_TITLE: session-search（会話索引）
+    volumes:
+      - oauth-data:/data
+    command:
+      - http://mcp:8000
+
+volumes:
+  oauth-data:
