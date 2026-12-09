@@ -1,6 +1,6 @@
 # session-search
 
-会話ログ検索の Meilisearch と、その埋め込みを計算する Ollama 2 台の compose 一式。
+会話ログ検索の Meilisearch と、その埋め込みを計算する Ollama 2 台の compose 一式。読み取り専用の MCP サーバーを足す上書きもある。
 
 ## 構成
 
@@ -10,6 +10,8 @@
 | `compose.gpu.yaml` | 追跡 | `embed-index` に NVIDIA GPU を使わせる上書き |
 | `compose.remote.yaml` | 追跡 | `embed-index` を別の PC への転送に差し替える上書き |
 | `compose.key.yaml` | 追跡 | Meilisearch にマスターキーをかける上書き |
+| `compose.mcp.yaml` | 追跡 | 会話索引を読み取りだけで使う MCP サーバー（`mcp`）を足す上書き |
+| `mcp/` | 追跡 | MCP サーバーの実装（`search` と `fetch` の 2 ツール） |
 | `meilisearch-config.toml` | 追跡 | Meilisearch 本体の設定。compose がマウントする |
 | `meilisearch-settings.json` | 追跡 | 会話インデックスの設定（検索項目と埋め込み）の正本 |
 | `apply-settings.sh` | 追跡 | `meilisearch-settings` サービスが実行する、設定を当てるスクリプト |
@@ -75,6 +77,25 @@ EMBED_INDEX_REMOTE=host.docker.internal:11435
 1. `secrets/master_key.txt` に鍵を書く。
 2. `.env` の `COMPOSE_FILE` に `compose.key.yaml` を並べて（区切りは `COMPOSE_PATH_SEPARATOR=,`）`docker compose up -d` する。
 3. Pi、`session.sh`、取り込みを起動する環境で、`MEILISEARCH_API_KEY` に同じ鍵を設定する。
+
+## MCP サーバー
+
+会話索引を読み取りだけで使う MCP サーバー。ツールは `search` と `fetch` で、形は OpenAI の search/fetch 互換。鍵をかけた構成（`compose.key.yaml`）で使う。MCP の入口には認証が無いので、`127.0.0.1:8765` に届くものは鍵なしで会話を読める。Pi の会話には URL が無いので、`url` は ChatGPT の会話の結果にだけ付く（Pi の結果は引用のリンクにならない）。
+
+1. 読み取り専用の鍵を作る。コンテナは `node` ユーザーで動くのでファイルは読めるようにし、`secrets/` を他のユーザーから見えなくする。マスターキーはコマンドの引数に出さない。
+
+   ```bash
+   chmod 700 secrets
+   curl -s -X POST http://127.0.0.1:7700/keys -H @<(printf 'Authorization: Bearer %s' "$(cat secrets/master_key.txt)") -H 'Content-Type: application/json' \
+     -d '{"description":"session-search mcp (read-only)","actions":["search","documents.get","settings.get"],"indexes":["*"],"expiresAt":null}' \
+     | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"], end="")' > secrets/search_key.txt.new \
+     && mv secrets/search_key.txt.new secrets/search_key.txt
+   chmod 644 secrets/search_key.txt
+   ```
+
+2. `.env` の `COMPOSE_FILE` に `compose.mcp.yaml` を並べて（`compose.yaml,compose.key.yaml,compose.mcp.yaml`。区切りは `COMPOSE_PATH_SEPARATOR=,`）、`docker compose up -d --build` する。
+
+エンドポイントは `http://127.0.0.1:8765/mcp`（POST だけ）。`mcp/` を変えたら `docker compose up -d --build mcp`。鍵を作り直したら `secrets/search_key.txt` を替えて `docker compose up -d --force-recreate mcp`。古い鍵は `GET /keys` で探して `DELETE /keys/<uid>` で消す（マスターキーで）。
 
 ## 埋め込み設定を変えるとき
 

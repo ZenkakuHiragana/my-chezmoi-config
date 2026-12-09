@@ -1,6 +1,6 @@
 # 会話を Meilisearch に取り込む
 
-Pi のセッションと ChatGPT の会話を、Meilisearch の1つのインデックス（既定 `conversations`）へ取り込む。検索は `session.sh` で行う。
+Pi のセッションと ChatGPT の会話を、Meilisearch の1つのインデックス（既定 `conversations`）へ取り込む。検索は `session.sh` と、読み取り専用の MCP サーバー（`containers/session-search/README.md` の「MCP サーバー」）で行う。
 
 | 担当 | 場所 | 仕事 |
 |---|---|---|

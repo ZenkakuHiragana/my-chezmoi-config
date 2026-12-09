@@ -1,0 +1,23 @@
+# 会話索引を読み取りだけで使う MCP サーバーを足す上書き。鍵のある構成（compose.key.yaml）と一緒に読ませる。
+# 読ませ方と鍵の作り方は README の「MCP サーバー」を参照。
+services:
+  mcp:
+    build: ./mcp
+    restart: unless-stopped
+    depends_on:
+      - meilisearch
+    ports:
+      - "127.0.0.1:8765:8000"
+    environment:
+      # プロキシを全コンテナへ注入する PC でも、Meilisearch への通信をプロキシへ流さない。
+      NO_PROXY: meilisearch,localhost,127.0.0.1
+      no_proxy: meilisearch,localhost,127.0.0.1
+      MEILISEARCH_URL: http://meilisearch:7700
+      MEILISEARCH_INDEX: ${MEILISEARCH_INDEX:-conversations}
+      MEILISEARCH_API_KEY_FILE: /run/secrets/meili_search_key
+    secrets:
+      - meili_search_key
+
+secrets:
+  meili_search_key:
+    file: ./secrets/search_key.txt
