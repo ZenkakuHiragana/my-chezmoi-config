@@ -47,12 +47,12 @@ modelProfiles:
     claude: sonnet
     codex: gpt-6.1-sol
     opencode: opencode/deepseek-v4.1-flash
-    pi: openai/gpt-6.1-terra
+    pi: anthropic/claude-haiku-5-5
     agy: flash
   strong:
     default: opencode-go/deepseek-v4.1-flash
     claude: opus
     codex: gpt-6.1-sol
     opencode: opencode/deepseek-v4.1-flash
-    pi: openai/gpt-6.1-terra
+    pi: anthropic/claude-haiku-5-5
     agy: flash
