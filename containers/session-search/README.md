@@ -13,6 +13,7 @@
 | `meilisearch-config.toml` | 追跡 | Meilisearch 本体の設定。compose がマウントする |
 | `meilisearch-settings.json` | 追跡 | 会話インデックスの設定（検索項目と埋め込み）の正本 |
 | `apply-settings.sh` | 追跡 | `meilisearch-settings` サービスが実行する、設定を当てるスクリプト |
+| `embed-search-start.sh` | 追跡 | `embed-search` サービスの起動スクリプト。起動後に検索文用のモデルを読み込む |
 | `Modelfile` | 追跡 | Ruri の登録内容。重みは Hugging Face から取得する |
 | `.env.example` | 追跡 | ローカル設定の雛形（値なし） |
 | `.env` | **無視** | compose 補間用。変数名は `.env.example` を参照 |
@@ -40,7 +41,7 @@ docker compose down            # -v を付けると Ollama に登録したモデ
 MSYS_NO_PATHCONV=1 docker compose exec embed-search ollama create ruri-v3-310m:q8_0 -f /Modelfile
 ```
 
-`MSYS_NO_PATHCONV=1` は Git Bash のパス変換を止める。モデル名は `meilisearch-settings.json` の `request.model`（2 か所）と一致させる。
+`MSYS_NO_PATHCONV=1` は Git Bash のパス変換を止める。モデル名は `meilisearch-settings.json` の `request.model`（2 か所）と、`compose.yaml` の `embed-search` の `entrypoint` の最後の引数と一致させる。
 
 登録する前に `docker compose up` すると、インデックスに文書があれば `meilisearch-settings` は失敗して終わる。登録した後に `docker compose up meilisearch-settings` で当て直す。
 
@@ -84,7 +85,7 @@ EMBED_INDEX_REMOTE=host.docker.internal:11435
 ## 注意
 
 - `embed-index` はホストの `127.0.0.1:11434` に出る。ホストで別の Ollama が動いていると衝突する。
-- 起動後の最初の検索でモデルの読み込みが間に合わないと、Meilisearch は何も言わずに文字検索だけの結果を返すことがある。
+- `embed-search` の起動直後、モデルを読み込み終えるまでの数秒は、意味検索が失敗するか、Meilisearch が何も言わずに文字検索だけの結果を返すことがある。`embed-index` が文書の埋め込みを計算している間も、CPU を取り合うので同じことが起きる。
 - 上書きファイルには Docker Compose 2.30 以降が要る。
 
 `docker compose` の確認コマンドは `../README.md` を参照。

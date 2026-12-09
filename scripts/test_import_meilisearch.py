@@ -8,6 +8,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -363,6 +364,11 @@ class SettingsFileTests(unittest.TestCase):
         self.assertEqual(search['searchFragments'], {'query': {'value': '検索クエリ: {{q}}'}})
         self.assertEqual(indexing['indexingFragments'], {'doc': {
             'value': '検索文書: {{ doc.reply | truncate: 12000 }}\n\n{{ doc.question | truncate: 2000 }}'}})
+        # embed-search loads this model when it starts, so queries do not keep hitting a cold model after a restart.
+        compose = (path.parent / 'compose.yaml').read_text(encoding='utf-8')
+        loaded = re.findall(r'^\s*entrypoint: \["/bin/sh", "/embed-search-start\.sh", "([^"]+)"\]', compose, re.MULTILINE)
+        self.assertIn('- ./embed-search-start.sh:/embed-search-start.sh:ro', compose)
+        self.assertEqual(loaded, [search['request']['model']])
 
 
 class HttpClientTests(unittest.TestCase):

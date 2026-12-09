@@ -45,6 +45,8 @@ services:
   embed-search:
     image: &ollama-image ollama/ollama:0.40.16
     restart: unless-stopped
+    # 起動後に検索文用のモデルを読み込む（embed-search-start.sh 参照）。モデル名は meilisearch-settings.json の request.model と同じにする。
+    entrypoint: ["/bin/sh", "/embed-search-start.sh", "ruri-v3-310m:q8_0"]
     networks:
       default:
         aliases:
@@ -57,6 +59,7 @@ services:
     volumes:
       - ollama:/root/.ollama
       - ./Modelfile:/Modelfile:ro
+      - ./embed-search-start.sh:/embed-search-start.sh:ro
 
   # 文書の埋め込み（まとめて届く）を計算する Ollama。検索文と列を分けるために別に置く。
   # モデルは embed-search が登録したものを読むだけ。

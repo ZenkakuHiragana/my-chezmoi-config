@@ -29,7 +29,7 @@ Ruri v3 の使い方に合わせ、文書は「検索文書: 」、検索クエ�
 
 埋め込むのは返答の先頭12,000字と、質問の先頭2,000字。返答が長くても質問が埋め込みから消えないよう、別々に切り詰める。合計14,000字は、Ruri の上限8,192トークンに収めるための値である。測定したコードや記号の多い文章は1文字あたり約0.50〜0.54トークンで、14,000字なら約7,600トークンになる。base64 のようにこれより密な文字列が多いと上限を超えることがあり、その場合はその会話の文書がすべて失敗する。切り詰めは埋め込みだけで、文字検索は全文が対象になる。
 
-`indexingEmbedder` の `url`、`request`、`response` を変えると全文書の、`indexingFragments` を変えると出力が変わる文書の埋め込みを作り直す。CPU では数時間以上かかる。`searchEmbedder` は変えても作り直さない（`containers/session-search/README.md` の「埋め込み設定を変えるとき」）。別のモデルに替えるときは、両方の `request.model` と `dimensions`、両方の接頭辞、切り詰める字数をまとめて書き換える。
+`indexingEmbedder` の `url`、`request`、`response` を変えると全文書の、`indexingFragments` を変えると出力が変わる文書の埋め込みを作り直す。CPU では数時間以上かかる。`searchEmbedder` は変えても作り直さない（`containers/session-search/README.md` の「埋め込み設定を変えるとき」）。別のモデルに替えるときは、両方の `request.model` と `dimensions`、両方の接頭辞、切り詰める字数と、`containers/session-search/compose.yaml` の `embed-search` の `entrypoint` の最後の引数（起動時に読み込むモデル名）をまとめて書き換える。
 
 ## Pi
 
