@@ -1,5 +1,16 @@
 {
+  "$schema": "https://raw.githubusercontent.com/ZenkakuHiragana/pie-boy/refs/heads/master/config.schema.json",
   "quest": {
     "enabled": true
-  }
+  },
+  "terminals": {
+    "bash": {}
+  },
+  "pages": [
+    {
+      "tab": "TERM",
+      "label": "BASH",
+      "layout": "term:bash"
+    }
+  ]
 }
