@@ -7,4 +7,11 @@
 {{- range $key, $value := $managed -}}
 {{- $_ := set $existing $key $value -}}
 {{- end -}}
+{{- /* 会話検索の取り込みの拡張は、リポジトリの中（chezmoi が配置しない containers/）から直接読み込む。 */ -}}
+{{- /* extensions は Pi の設定画面も書く（自動で見つけた拡張の有効・無効など）ので、置き換えずに無ければ足す。 */ -}}
+{{- $sessionSearch := printf "%s/containers/session-search/client/pi" .chezmoi.sourceDir -}}
+{{- $extensions := list -}}
+{{- if hasKey $existing "extensions" -}}{{- $extensions = get $existing "extensions" -}}{{- end -}}
+{{- if not (has $sessionSearch $extensions) -}}{{- $extensions = append $extensions $sessionSearch -}}{{- end -}}
+{{- $_ := set $existing "extensions" $extensions -}}
 {{- $existing | toPrettyJson -}}

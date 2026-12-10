@@ -1,5 +1,5 @@
 // Pi のセッションファイルを会話検索の文書にする。Pi に依存しない。
-// 文書の形はここだけで決める。id と中身を変えると、Meilisearch が埋め込みを作り直す。
+// Pi の文書の形はここだけで決める（agy の文書は ../agy/documents.ts）。id と中身を変えると、Meilisearch が埋め込みを作り直す。
 
 import { readdirSync, readFileSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { join } from "node:path";

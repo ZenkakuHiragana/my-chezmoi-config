@@ -5,11 +5,11 @@ Pi のセッション、agy（Antigravity CLI）の会話、ChatGPT の会話を
 | 担当 | 場所 | 仕事 |
 |---|---|---|
 | インデックスの設定 | `containers/session-search/` の `meilisearch-settings.json` と compose のサービス `meilisearch-settings` | 検索項目と埋め込みの設定を当てる |
-| Pi | 拡張 `dot_pi/agent/extensions/pi-session-index/` | 応答が終わるたびに今のセッションを送る。`cli.ts` で全セッションをまとめて送る |
+| Pi | `containers/session-search/client/pi/`（拡張の `index.ts`・`cli.ts`）と、Pi の設定 `dot_pi/agent/modify_settings.json` の `extensions` | 応答が終わるたびに今のセッションを送る。`cli.ts` で全セッションをまとめて送る |
 | agy | `containers/session-search/client/agy/`（`hook.ts`・`cli.ts`）と、agy の全体設定のフック `dot_gemini/config/hooks.json.tmpl` | agy のループが終わるたび（`Stop`）にその会話を送る。`cli.ts` でメインの会話をまとめて送る |
 | ChatGPT | `scripts/import_chatgpt_meilisearch.py` | `chatgpt-local-backup-v0.4.0.user.js` が出力した ZIP、またはそれを展開したフォルダを送る |
 
-Meilisearch への接続（送信、タスクの待機と状態の照会）は `containers/session-search/client/lib/` にあり、agy の取り込みが使う。Pi の拡張は同じ内容の写し（`meilisearch.ts`）を持ち、MCP サーバー（`client/mcp/`）と `session.sh` は検索のための接続をそれぞれ自分で持つ。`containers/**` は chezmoi が配置しないので、`client/` の下のコードはリポジトリの中で直接動かす（コミット前の変更もすぐ効く）。
+Meilisearch への接続（送信、タスクの待機と状態の照会、`lib/meilisearch.ts`）と、まとめて送ったあとの報告（`lib/batches.ts`）は `containers/session-search/client/lib/` にあり、Pi と agy の取り込みが使う。MCP サーバー（`client/mcp/`）と `session.sh` は検索のための接続をそれぞれ自分で持つ。`containers/**` は chezmoi が配置しないので、`client/` の下のコードはリポジトリの中で直接動かす（コミット前の変更もすぐ効く）。Pi は設定の `extensions` で `client/pi/` を、agy は全体設定のフックで `client/agy/hook.ts` を指す。
 
 送る側は埋め込みを知らない。文書を送ると、Meilisearch が設定に従って Ollama に埋め込みを計算させる。
 
@@ -36,7 +36,7 @@ Ruri v3 の使い方に合わせ、文書は「検索文書: 」、検索クエ�
 
 ## Pi
 
-拡張 `pi-session-index` が、Pi の応答が終わるたび（`agent_settled`）に、今のセッションファイルの文書をすべて送る。内容の変わらない文書は埋め込みを作り直さない。
+Pi の拡張（`client/pi/`）が、Pi の応答が終わるたび（`agent_settled`）に、今のセッションファイルの文書をすべて送る。内容の変わらない文書は埋め込みを作り直さない。
 
 - 今のセッションファイルの場所を問わず送る。サブエージェントはセッションを保存せず、この拡張も読み込まない。
 - 作業は止めない。送信は裏で行い、失敗したらフッターの状態表示に「索引: 失敗 <理由>」を出す。次に成功すると消える。
@@ -46,12 +46,12 @@ Ruri v3 の使い方に合わせ、文書は「検索文書: 」、検索クエ�
 ### まとめて送る
 
 ```text
-node ~/.pi/agent/extensions/pi-session-index/cli.ts [セッション.jsonl ...]
+node containers/session-search/client/pi/cli.ts [セッション.jsonl ...]
 ```
 
 - 引数を省くと `<Pi のフォルダ>/sessions/<作業フォルダ>/<セッション>.jsonl` をすべて読む。Pi のフォルダは環境変数 `PI_CODING_AGENT_DIR`、なければ `~/.pi/agent`。引数には任意の場所のセッションファイルを指定できる。セッションの見出し行がないファイルは、失敗ではなくスキップとして数える。
 - セッションごとに送信し、失敗しても次を続ける。送信後、最後のタスクが終わるのを待って全タスクの状態を調べ、成功以外は失敗として報告する。未完了のタスクを待ち直すことはしない。
-- `sent <会話> task=<番号> docs=<件数>`、`wait task=<番号> sessions=<件数>`、`ok <会話> docs=<件数>` を標準出力に、失敗は `failed <会話> [task=<番号>]: <理由>` を標準エラーに出す。最後に要約の JSON（`conversations`、`documents`、`skipped`、`failed`）を出す。失敗がなければ終了コード 0、あれば 1。
+- `sent <会話> task=<番号> docs=<件数>`、`wait task=<番号> conversations=<件数>`、`ok <会話> docs=<件数>` を標準出力に、失敗は `failed <会話> [task=<番号>]: <理由>` を標準エラーに出す。最後に要約の JSON（`conversations`、`documents`、`skipped`、`failed`）を出す。失敗がなければ終了コード 0、あれば 1。
 
 ## agy
 
@@ -89,7 +89,7 @@ node containers/session-search/client/agy/cli.ts
 
 - 会話一覧の会話をすべて調べ、上の条件に当たる会話を送る。引数は取らない。
 - リポジトリの作業ディレクトリで実行する（どこからでも絶対パスで実行できる）。
-- 出力、報告、終了コードは Pi の `cli.ts` と同じ形（ラベルは会話 ID、`wait` 行の件数は `conversations=`）。会話一覧が読めなければ、その失敗を1件報告する。
+- 出力、報告、終了コードは Pi の `cli.ts` と同じ（どちらも `lib/batches.ts` が出す。ラベルは会話 ID）。会話一覧が読めなければ、その失敗を1件報告する。
 
 ## ChatGPT
 
@@ -129,7 +129,7 @@ Python 3.10 以上の標準ライブラリだけを使う。リポジトリの�
 
 ## 文書
 
-1文書は、ユーザー発言1つと、それに答える AI の本文を連結したもの。Pi の文書の形は拡張の `documents.ts` だけが、agy の文書の形は `client/agy/documents.ts` だけが決める。ツール出力、思考、ツール呼び出し、拡張機能が差し込んだ発言（Pi の `custom_message`）、agy のシステムの発言と圧縮の要約は含めない。
+1文書は、ユーザー発言1つと、それに答える AI の本文を連結したもの。Pi の文書の形は `client/pi/documents.ts` だけが、agy の文書の形は `client/agy/documents.ts` だけが決める。ツール出力、思考、ツール呼び出し、拡張機能が差し込んだ発言（Pi の `custom_message`）、agy のシステムの発言と圧縮の要約は含めない。
 
 | 項目 | 内容 |
 |---|---|
@@ -159,8 +159,7 @@ Python 3.10 以上の標準ライブラリだけを使う。リポジトリの�
 ```text
 python -B -m unittest discover -s scripts -p test_import_meilisearch.py -v
 python -B -m unittest discover -s scripts -p test_chatgpt_export.py -v
-node --test 'dot_pi/agent/extensions/pi-session-index/*.test.ts'
-node --test 'containers/session-search/client/lib/*.test.ts' 'containers/session-search/client/agy/*.test.ts'
+node --test 'containers/session-search/client/*/*.test.ts'
 ```
 
 外部サーバーには接続しない。一時ファイルは Windows では `~/AppData/Local/Temp/pi/`、それ以外では `/tmp/pi/` 以下に置く。

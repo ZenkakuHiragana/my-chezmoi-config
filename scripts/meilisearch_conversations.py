@@ -3,7 +3,7 @@
 
 送信と報告をここで決める。会話の読取りと文書化は import_chatgpt_meilisearch.py と
 chatgpt_export.py が担当する。インデックスの設定は containers/session-search/ の compose が当てる。
-Pi のセッションは拡張 pi-session-index が同じインデックスへ送る。
+Pi のセッションは Pi の取り込み（containers/session-search/client/pi）が同じインデックスへ送る。
 """
 
 from __future__ import annotations
@@ -100,7 +100,7 @@ CONNECTION_ERRORS = (URLError, ConnectionError, TimeoutError, HTTPException)
 
 
 def add_common_args(parser: argparse.ArgumentParser) -> None:
-    # 既定の接続先は session.sh と拡張 pi-session-index と同じ環境変数で決める。
+    # 既定の接続先は session.sh と、Pi・agy の取り込み（containers/session-search/client/lib/meilisearch.ts の targetFromEnv）と同じ環境変数で決める。
     parser.add_argument('--meili-url', default=os.environ.get('MEILISEARCH_URL') or DEFAULT_MEILI_URL,
                         help=f'Meilisearch の URL（既定は環境変数 MEILISEARCH_URL、なければ {DEFAULT_MEILI_URL}）')
     parser.add_argument('--index', default=os.environ.get('MEILISEARCH_INDEX') or DEFAULT_INDEX,

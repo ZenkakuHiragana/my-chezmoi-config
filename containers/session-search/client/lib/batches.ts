@@ -1,4 +1,4 @@
-// 会話ごとに文書を送り、最後に処理の結果をまとめて報告する。agy の一括送信が使う。
+// 会話ごとに文書を送り、最後に処理の結果をまとめて報告する。Pi と agy の一括送信が使う。
 import { addDocuments, TaskFailed, taskError, taskStatuses, waitTask, type Target } from "./meilisearch.ts";
 
 /** 1 会話分の送る文書、送らない会話、読めなかった会話。label は報告に出す名前。 */

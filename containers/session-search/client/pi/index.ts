@@ -1,7 +1,7 @@
 // 応答が終わるたびに、今のセッションの文書を会話検索の Meilisearch へ送る。
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { convertSession } from "./documents.ts";
-import { addDocuments, targetFromEnv, waitTask } from "./meilisearch.ts";
+import { addDocuments, targetFromEnv, waitTask } from "../lib/meilisearch.ts";
 
 const STATUS_KEY = "session-index";
 const SHUTDOWN_WAIT_MS = 3000;

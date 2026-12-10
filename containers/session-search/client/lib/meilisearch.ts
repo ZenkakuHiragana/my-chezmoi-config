@@ -1,5 +1,4 @@
-// 会話検索の Meilisearch への接続（送信、タスクの待機と状態の照会）。ハーネスには依存しない。今は agy の取り込みが使う。
-// Pi の拡張（dot_pi/agent/extensions/pi-session-index/meilisearch.ts）に同じ内容の写しがある。
+// 会話検索の Meilisearch への接続（送信、タスクの待機と状態の照会）。ハーネスには依存しない。Pi と agy の取り込みが使う。
 // 索引の設定（埋め込みを含む）は containers/session-search/ の compose が当てる。ここは文書を送り、タスクの状態を見るだけ。
 //
 // 要求は fetch ではなく node:http で送る。Windows の Node v26.7.0 では、fetch はイベントループが
