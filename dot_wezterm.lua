@@ -2,9 +2,6 @@ local wezterm = require("wezterm")
 local act = wezterm.action
 local config = wezterm.config_builder()
 
-config.default_gui_startup_args = { "connect", "unix" }
-config.unix_domains = { { name = "unix" } }
-
 -- フォント
 config.font = wezterm.font_with_fallback({
   "HackGen Console NF", -- 英文 Nerd Font
@@ -52,20 +49,6 @@ config.keys = {
     mods = "CTRL|SHIFT",
     action = wezterm.action.CloseCurrentPane({ confirm = true }),
   },
-  {
-    key = "d",
-    mods = "CTRL|SHIFT",
-    action = act.DetachDomain("CurrentPaneDomain"),
-  },
-  -- domainを選択してattach
-  {
-    key = "s",
-    mods = "CTRL|SHIFT|ALT",
-    action = act.ShowLauncherArgs({
-      flags = "FUZZY|DOMAINS",
-      title = "Select multiplexer domain",
-    }),
-  },
   -- Windows + herdr + Pi で Ctrl-J による改行ができないので、暫定回避
   {
     key = "j",
@@ -85,22 +68,5 @@ if wezterm.target_triple:find("windows") then
     }),
   }
 end
-
-wezterm.on("update-status", function(window, pane)
-  local domain = pane:get_domain_name()
-  local host = domain:match("^SSHMUX:(.+)$")
-
-  local label
-  if host then
-    label = " SSH: " .. host .. " "
-  else
-    label = " LOCAL "
-  end
-
-  window:set_right_status(wezterm.format({
-    { Attribute = { Intensity = "Bold" } },
-    { Text = label },
-  }))
-end)
 
 return config
