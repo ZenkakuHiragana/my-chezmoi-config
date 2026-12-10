@@ -19,7 +19,7 @@ agents:
     effort:
       default: xhigh
       claude: high
-      pi: xhigh
+      pi: medium
     settings:
       claude:
         color: purple
@@ -54,5 +54,5 @@ modelProfiles:
     claude: opus
     codex: gpt-6.1-sol
     opencode: opencode/deepseek-v4.1-flash
-    pi: anthropic/claude-haiku-5-5
+    pi: anthropic/claude-opus-5-5
     agy: flash
