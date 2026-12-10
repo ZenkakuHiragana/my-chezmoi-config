@@ -1,7 +1,8 @@
-"""Offline tests for session.sh. Run with: python -m unittest scripts.test_session
+"""Offline tests for session.sh (the search CLI cli.ts that ~/.pi/agent/scripts/session.sh runs).
+Run with: python -m unittest discover -s containers/session-search/client/search -p "test_session*.py"
 
 A fake Meilisearch (a local HTTP server) records each request and answers from a
-queue or query-keyed map of prepared responses. bash and node are the real commands.
+queue or query-keyed map of prepared responses. node (and bash for pipelines) are the real commands.
 """
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,8 +17,8 @@ import unittest
 from urllib.parse import parse_qs, unquote, urlsplit
 
 
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "dot_pi/agent/scripts/executable_session.sh"
+ROOT = Path(__file__).resolve().parents[4]
+SCRIPT = Path(__file__).resolve().parent / "cli.ts"
 CONV = "01a149fd-cca5-760f-b33a-e1ce473155c1"
 TARGET = f"pi_{CONV}_5d77358b"
 DAY = 1794528000000  # 2026-11-13 00:00 UTC
@@ -105,9 +106,10 @@ def closed_port_url():
 class SessionTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.bash = shutil.which("bash")
-        if not cls.bash or not shutil.which("node"):
-            raise unittest.SkipTest("bash and node are required")
+        cls.bash = shutil.which("bash")  # パイプの検査だけで使う
+        cls.node = shutil.which("node")
+        if not cls.node:
+            raise unittest.SkipTest("node is required")
 
     def setUp(self):
         self.fake = FakeMeilisearch()
@@ -127,7 +129,9 @@ class SessionTest(unittest.TestCase):
         }
 
     def run_cli(self, *args, stdin="", env=None, command=None):
-        argv = [self.bash, "-c", command] if command else [self.bash, SCRIPT.as_posix(), *args]
+        if command and not self.bash:
+            self.skipTest("bash is required for pipelines")
+        argv = [self.bash, "-c", command] if command else [self.node, SCRIPT.as_posix(), *args]
         result = subprocess.run(argv, env={**self.env, **(env or {})}, cwd=ROOT, input=stdin.encode("utf-8"),
                                 capture_output=True, timeout=30)
         return result.returncode, result.stdout.decode("utf-8"), result.stderr.decode("utf-8")
@@ -375,12 +379,13 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(self.bodies()[0]["filter"], [f'conversation_id = "{CONV}"'])
 
     def test_failures(self):
-        self.respond((404, {"message": f"Document `{TARGET}` not found."}))
+        self.respond((404, {"message": f"Document `{TARGET}` not found.", "code": "document_not_found"}))
         code, out, err = self.run_cli("search", "", "--conversation", TARGET)
-        self.assertEqual((code, out, err), (1, "", f"session.sh: HTTP 404: Document `{TARGET}` not found.\n"))
+        self.assertEqual((code, out, err), (1, "", f"session.sh: 見つかりません: {TARGET}\n"))
         url = closed_port_url()
         code, out, err = self.run_cli("search", "q", env={"MEILISEARCH_URL": url})
-        self.assertEqual((code, out, err), (1, "", f"session.sh: Meilisearch に接続できません: {url}\n"))
+        self.assertEqual((code, out), (1, ""))
+        self.assertTrue(err.startswith(f"session.sh: Meilisearch に接続できない ({url}): "), err)
 
     def test_show(self):
         self.respond(document(
@@ -409,11 +414,11 @@ class SessionTest(unittest.TestCase):
         search_output = (
             "pi_s_a  2026-11-13 00:00  pi  C:\\w\r\n  Q: pi_fake\n  A: chatgpt_fake\n"
             "chatgpt_c_b  2026-11-13 00:00  chatgpt\n  Q: x\n  A: y")  # CRLF and no final newline
-        self.respond((404, {"message": "Document `pi_s_a` not found."}), document("chatgpt_c_b"))
+        self.respond((404, {"message": "Document `pi_s_a` not found.", "code": "document_not_found"}), document("chatgpt_c_b"))
         code, out, err = self.run_cli("show", stdin=search_output)
         self.assertEqual(code, 1)  # one ID could not be read; the other is still shown
         self.assertTrue(out.startswith("===== chatgpt_c_b  "))
-        self.assertEqual(err, "session.sh: pi_s_a: HTTP 404: Document `pi_s_a` not found.\n")
+        self.assertEqual(err, "session.sh: 見つかりません: pi_s_a\n")
         self.assertEqual(
             [r[1] for r in self.fake.requests],
             ["/indexes/conversations/documents/pi_s_a", "/indexes/conversations/documents/chatgpt_c_b"])
@@ -433,15 +438,15 @@ class SessionTest(unittest.TestCase):
     def test_pipe_from_search_to_show(self):
         script = SCRIPT.as_posix()
         self.respond(found([hit("pi_s_a", "a")]), document("pi_s_a", reply="全文"))
-        code, out, err = self.run_cli(command=f"bash '{script}' search q --limit 1 | bash '{script}' show")
+        code, out, err = self.run_cli(command=f"node '{script}' search q --limit 1 | node '{script}' show")
         self.assertEqual((code, err), (0, ""))
         self.assertTrue(out.endswith("--- A\n全文\n"))
         self.respond((500, {"message": "internal"}))
-        code, out, err = self.run_cli(command=f"set -o pipefail; bash '{script}' search q --limit 1 | bash '{script}' show")
+        code, out, err = self.run_cli(command=f"set -o pipefail; node '{script}' search q --limit 1 | node '{script}' show")
         self.assertEqual((code, out), (1, ""))
         self.assertEqual(err.splitlines(), ["session.sh: HTTP 500: internal"])
         self.respond(found([]))
-        code, out, err = self.run_cli(command=f"bash '{script}' search q | bash '{script}' show")
+        code, out, err = self.run_cli(command=f"node '{script}' search q | node '{script}' show")
         self.assertEqual((code, out), (0, ""))
         self.assertIn("該当するやり取りはありません", err)
 
@@ -651,13 +656,13 @@ class SessionTest(unittest.TestCase):
     def test_search_pipe_to_show_all_and_pick(self):
         script = SCRIPT.as_posix()
         self.respond(found([hit("pi_a", "a"), hit("pi_b", "b")]), document("pi_a"), document("pi_b"))
-        code, out, err = self.run_cli(command=f"bash '{script}' search q | bash '{script}' show")
+        code, out, err = self.run_cli(command=f"node '{script}' search q | node '{script}' show")
         self.assertEqual((code, err), (0, ""))
         self.assertIn("===== pi_a", out)
         self.assertIn("===== pi_b", out)
         self.fake.requests.clear()
         self.respond(found([hit("pi_a", "a"), hit("pi_b", "b")]), document("pi_b"))
-        code, out, err = self.run_cli(command=f"bash '{script}' search q | bash '{script}' show --pick 2")
+        code, out, err = self.run_cli(command=f"node '{script}' search q | node '{script}' show --pick 2")
         self.assertEqual((code, err), (0, ""))
         self.assertNotIn("===== pi_a", out)
         self.assertIn("===== pi_b", out)

@@ -1,0 +1,9 @@
+# ビルドの範囲（client/）のうち、MCP サーバーのイメージに入れるものだけを戻す。後ろの行が勝つ。
+*
+!lib
+!mcp/package.json
+!mcp/package-lock.json
+!mcp/src
+**/node_modules
+**/tests
+**/*.test.ts

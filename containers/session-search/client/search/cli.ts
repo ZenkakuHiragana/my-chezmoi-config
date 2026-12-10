@@ -1,0 +1,188 @@
+// 会話検索の索引を検索・表示する CLI（session.sh）。Pi は ~/.pi/agent/scripts/session.sh（これを node で呼ぶだけの入口）から、agy は node で直接呼ぶ。
+// 検索の手順は ../lib/search.ts を MCP サーバーと共有する。ここは引数、出力の形、メッセージだけを決める。
+import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+import { targetFromEnv } from "../lib/meilisearch.ts";
+import { getDocument, InputError, NotFoundError, search, type Doc } from "../lib/search.ts";
+
+const help = String.raw`使い方:
+  session.sh search QUERY [QUERY ...] [オプション]
+  session.sh show [--full] [--pick N,N,...] [ID ...]
+  session.sh --help
+
+過去の会話を検索・表示する。
+
+search QUERY [QUERY ...]
+  QUERY に合うやり取りの ID、日時、出典、題名や作業フォルダ、
+  発言・返答の抜粋を表示する。
+  空白を含む QUERY は引用符で囲む。同じ引数は一つにまとめ、異なるクエリを独立検索する。
+  複数クエリは順位ごとに引数順で交互に拾い、同じ会話・コピーをまとめる。
+  --conversation 時は同じ ID だけをまとめる。検索語は「検索: [...]」に示す。
+  複数クエリでは各検索をサービス設定の取得上限まで取得してから統合する。
+  複数クエリの --limit と --offset は統合後の一覧に適用する。
+
+  --conversation ID   指定したやり取りと同じ会話に絞る。会話の ID（Pi の PI_SESSION_ID、agy の ANTIGRAVITY_CONVERSATION_ID などの UUID）も渡せる。
+                      QUERY に '' を渡すと、会話を古い順に表示する。
+  --since YYYY-MM-DD  この日以降に絞る（ローカル日付）。
+  --until YYYY-MM-DD  この日以前に絞る（指定した日を含む）。
+  --limit N           表示する最大件数（既定: 5）。
+  --offset N          先頭から飛ばす件数（既定: 0）。
+                      続きは、前回の --offset と --limit の和を指定する。
+                      「取得できる検索結果はここまでです」が末尾を示す。
+                      「重複する結果のみ」の範囲は飛ばして次へ進める。
+  --                  以降の引数を QUERY として扱う。
+
+  ID は検索結果の各項目の先頭に表示される値。
+  [番号] は今回表示された一覧内の位置（1始まり）。ページごとに1へ戻る。
+  --conversation にも show にも、この ID をそのまま渡せる。
+
+show [--full] [--pick N,N,...] [ID ...]
+  指定したやり取りの発言・返答と、元の記録の場所を表示する。
+  ID を省略すると、標準入力から検索結果または1行1件の ID を読む。
+  --full              長い本文を省略せずに表示する。
+  --pick N,N,...      標準入力の一覧から、指定した位置の項目だけを読む。
+                      例: --pick 2,5,8。指定順に表示し、重複番号は一度だけ読む。
+                      空行・字下げ行は数えない。表示番号ではなく項目順で選ぶ。
+                      ID 引数とは併用不可。範囲外は取得前にエラーにする。
+
+例:
+  session.sh search '検索語' --limit 3
+  session.sh show ID
+  session.sh search '' --conversation ID --offset 10 --limit 5
+  session.sh search '検索語' --limit 1 | session.sh show
+  mkdir -p /tmp/pi
+  session.sh search '認知負荷' '認知的負荷' --limit 15 | tee /tmp/pi/session-search.txt
+  # 保存した一覧を見て、存在する番号を選ぶ（例: 2番と5番）
+  session.sh show --pick 2,5 < /tmp/pi/session-search.txt
+
+-h, --help            この説明を表示する。サブコマンドの直後でも指定できる。
+
+環境変数:
+  MEILISEARCH_URL    Meilisearch の URL（既定: http://127.0.0.1:7700）。
+  MEILISEARCH_INDEX  インデックス名（既定: conversations）。
+  MEILISEARCH_API_KEY  Meilisearch の API キー。設定してあれば要求に付ける。
+  PI_SESSION_ID、ANTIGRAVITY_CONVERSATION_ID
+                      実行中の会話（Pi のセッション、agy の会話）の ID。Pi と agy が設定する。
+                      設定してあれば、--conversation を付けない検索の結果から除く。両方あれば両方除く。
+  意味検索に使う埋め込み設定は、インデックスの設定から読む。
+`;
+
+class UsageError extends Error {}
+const usage = (message: string): never => { throw new UsageError(message + "。--help を参照してください。"); };
+const report = (message: string) => process.stderr.write("session.sh: " + message + "\n");
+const oneLine = (text: string) => text.replace(/[\u0000-\u001f\u007f]+/g, " ");
+const target = targetFromEnv();
+
+function header(doc: Doc, position?: number): string {
+  let time = "日時不明";
+  if (typeof doc.timestamp === "number") {
+    const d = new Date(doc.timestamp);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    time = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate())
+      + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+  return [doc.id, ...(position === undefined ? [] : ["[" + position + "]"]), time, doc.source,
+    ...(doc.title ? ["「" + oneLine(doc.title) + "」"] : []),
+    ...[doc.project, doc.cwd].filter((value): value is string => !!value).map(oneLine)].join("  ");
+}
+
+function integer(text: string, min: number, option: string): number {
+  const n = Number(text);
+  if (!Number.isSafeInteger(n) || n < min) usage(option + " は " + min + " 以上の整数です");
+  return n;
+}
+
+const EMPTY_MESSAGES = {
+  duplicates: "この範囲は重複する結果のみです",
+  end: "取得できる検索結果はここまでです",
+  none: "該当するやり取りはありません",
+};
+
+type SearchOptions = { conversation?: string; since?: string; until?: string; limit: string; offset: string };
+
+async function searchCommand(options: SearchOptions, queries: string[]): Promise<void> {
+  const outcome = await search(target, {
+    queries, conversation: options.conversation, since: options.since, until: options.until,
+    limit: integer(options.limit, 1, "--limit"), offset: integer(options.offset, 0, "--offset"),
+    // 実行中の会話は文脈に既にあるので結果から除く。両方あるときはどちらが実行中の会話か区別できないので、両方除く。
+    exclude: [process.env.PI_SESSION_ID, process.env.ANTIGRAVITY_CONVERSATION_ID].filter((id): id is string => !!id),
+  });
+  process.stdout.write(outcome.entries.map(({ hit, queries: matched }, i) => header(hit, i + 1)
+    + (outcome.multiple ? "\n  検索: " + oneLine(JSON.stringify(matched)) : "")
+    + "\n  Q: " + oneLine(hit._formatted?.question ?? "")
+    + "\n  A: " + oneLine(hit._formatted?.reply ?? "") + "\n").join(""));
+  if (outcome.empty) report(EMPTY_MESSAGES[outcome.empty]);
+}
+
+async function showCommand(options: { full?: boolean; pick?: string }, args: string[]): Promise<void> {
+  if (options.pick !== undefined && args.length) usage("--pick と ID 引数は併用できません");
+  if (options.pick !== undefined && !/^[1-9]\d*(,[1-9]\d*)*$/.test(options.pick))
+    usage("--pick は1始まりの整数をカンマで区切って指定してください");
+  let ids = args.length ? args : readFileSync(0, "utf8").split(/\r?\n/)
+    .filter((line) => /^\S/.test(line)).map((line) => line.split(/\s/)[0]);
+  if (options.pick !== undefined) {
+    const positions = [...new Set(options.pick.split(",").map(Number))];
+    if (positions.some((position) => !Number.isSafeInteger(position) || position > ids.length))
+      usage("--pick の番号が標準入力の一覧（" + ids.length + "件）の範囲外です");
+    ids = positions.map((position) => ids[position - 1]);
+  }
+  const cut = (text: string, n: number) => {
+    if (options.full) return text;
+    const chars = Array.from(text);
+    return chars.length <= n ? text : chars.slice(0, n).join("")
+      + "\n…（以下 " + (chars.length - n) + " 字を省略。全文は --full）";
+  };
+  const fields = "id,source,message_id,timestamp,title,cwd,project,question,reply,source_path,source_member";
+  let separator = "";
+  for (const id of ids) {
+    try {
+      const doc = await getDocument(target, id, fields);
+      process.stdout.write(separator + [
+        "===== " + header(doc),
+        "元ログ: " + doc.source_path + (doc.source_member ? " の " + doc.source_member : "")
+          + "（発言 ID " + doc.message_id + "）",
+        "--- Q", cut(doc.question ?? "", 2000), "--- A", cut(doc.reply ?? "", 4000),
+      ].join("\n") + "\n");
+      separator = "\n";
+    } catch (error) {
+      // 「見つかりません」は id を含む。それ以外は、どの id で失敗したかを前に付ける。
+      report(error instanceof NotFoundError ? error.message : id + ": " + (error instanceof Error ? error.message : String(error)));
+      process.exitCode = 1;
+    }
+  }
+}
+
+async function main(): Promise<void> {
+  const [command, ...args] = process.argv.slice(2);
+  if (command === "--help" || command === "-h") {
+    process.stdout.write(help);
+    return;
+  }
+  const schema = command === "search" ? {
+    conversation: { type: "string" }, since: { type: "string" }, until: { type: "string" },
+    limit: { type: "string", default: "5" }, offset: { type: "string", default: "0" },
+  } as const : command === "show" ? { full: { type: "boolean" }, pick: { type: "string" } } as const : usage("search か show を指定してください");
+  let parsed;
+  try {
+    parsed = parseArgs({ args, options: { ...schema, help: { type: "boolean", short: "h" } }, allowPositionals: true });
+  } catch (error) {
+    usage((error as Error).message);
+  }
+  if (parsed!.values.help) {
+    process.stdout.write(help);
+    return;
+  }
+  for (const [name, value] of Object.entries(parsed!.values)) {
+    if (value === "") usage("--" + name + " に値が必要です");
+  }
+  if (command === "search") await searchCommand(parsed!.values as SearchOptions, parsed!.positionals);
+  else await showCommand(parsed!.values as { full?: boolean; pick?: string }, parsed!.positionals);
+}
+
+main().catch((error) => {
+  // 指定の誤りは終了コード 2 で --help を案内する。文書が無いことと、それ以外の失敗は 1。
+  if (error instanceof NotFoundError) report(error.message);
+  else if (error instanceof InputError) report(error.message + "。--help を参照してください。");
+  else report(error instanceof Error ? error.message : String(error));
+  process.exitCode = error instanceof UsageError || (error instanceof InputError && !(error instanceof NotFoundError)) ? 2 : 1;
+});

@@ -2,7 +2,10 @@
 # 読ませ方と鍵の作り方は README の「MCP サーバー」を参照。
 services:
   mcp:
-    build: ./client/mcp
+    # lib/（検索の手順、Meilisearch への接続）を一緒に入れるので、ビルドの範囲は client/。
+    build:
+      context: ./client
+      dockerfile: mcp/Dockerfile
     restart: unless-stopped
     depends_on:
       - meilisearch

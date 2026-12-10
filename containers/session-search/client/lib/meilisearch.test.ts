@@ -28,6 +28,19 @@ describe("waiting on a slow answer", () => {
   });
 });
 
+describe("answers that are not JSON", () => {
+  it("reports the status and the body on one line", async () => {
+    const server = createServer((_request, response) => response.writeHead(502, { "Content-Type": "text/html" }).end("<html>\n<h1>Bad Gateway</h1>\n</html>\n"));
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const target = { url: "http://127.0.0.1:" + (server.address() as { port: number }).port, index: "i" };
+      await assert.rejects(addDocuments(target, []), (error) => error instanceof MeiliError && error.message === "HTTP 502: <html> <h1>Bad Gateway</h1> </html>");
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+  });
+});
+
 describe("aborting", () => {
   it("throws the caller's abort reason", async () => {
     const hang = createServer(() => {}); await new Promise<void>((done) => hang.listen(0, "127.0.0.1", done));

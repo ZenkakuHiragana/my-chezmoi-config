@@ -13,13 +13,13 @@ class EmbedderTest(unittest.TestCase):
         self.addCleanup(self.fake.close)
         self.env = {k: v for k, v in os.environ.items() if k not in ('PI_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'MEILISEARCH_INDEX')}
         self.env.update(MEILISEARCH_URL=self.fake.url, TZ='UTC')
-        self.bash = shutil.which('bash')
-        if not self.bash or not shutil.which('node'):
-            self.skipTest('bash and node are required')
+        self.node = shutil.which('node')
+        if not self.node:
+            self.skipTest('node is required')
 
     def cli(self, *args, **env):
         return subprocess.run(
-            [self.bash, base.SCRIPT.as_posix(), *args], cwd=base.ROOT,
+            [self.node, base.SCRIPT.as_posix(), *args], cwd=base.ROOT,
             env={**self.env, **env}, capture_output=True, timeout=30)
 
     def searches(self):

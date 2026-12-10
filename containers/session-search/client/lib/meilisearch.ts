@@ -1,5 +1,6 @@
-// 会話検索の Meilisearch への接続（送信、タスクの待機と状態の照会）。ハーネスには依存しない。Pi と agy の取り込みが使う。
-// 索引の設定（埋め込みを含む）は containers/session-search/ の compose が当てる。ここは文書を送り、タスクの状態を見るだけ。
+// 会話検索の Meilisearch への接続。ハーネスには依存しない。
+// 要求を送る request と、文書の送信・タスクの待機と状態の照会を持つ。Pi と agy の取り込みと、検索の手順（search.ts）が使う。
+// 索引の設定（埋め込みを含む）は containers/session-search/ の compose が当てる。
 //
 // 要求は fetch ではなく node:http で送る。Windows の Node v26.7.0 では、fetch はイベントループが
 // しばらく待機した後の要求で約3秒止まる（node:http では起きない）。
@@ -23,12 +24,19 @@ export function targetFromEnv(env: NodeJS.ProcessEnv = process.env): Target {
   };
 }
 
-/** Meilisearch とのやり取りの失敗。 */
-export class MeiliError extends Error {}
+/** Meilisearch とのやり取りの失敗。code は Meilisearch が返したエラーコード（document_not_found など）。 */
+export class MeiliError extends Error {
+  readonly code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.code = code;
+  }
+}
 
 /** タスクが failed か canceled で終わった。その文書は追加されていない。 */
 export class TaskFailed extends MeiliError {}
 
+/** 要求 1 つを待つ上限。応答しない Meilisearch で、取り込みや検索が止まったままにならないようにする。 */
 const REQUEST_TIMEOUT_MS = 60_000;
 
 /** 要求を1つ送り、応答の状態コードと本文を返す。接続や受信に失敗したら、その例外で失敗する。 */
@@ -54,7 +62,14 @@ function send(url: URL, method: string, body: string | undefined, apiKey: string
   });
 }
 
-async function request(target: Target, method: string, path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
+/** 改行や連続する空白を 1 つの空白にする。エラーの文を 1 行に収める。 */
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/**
+ * Meilisearch の path（例: /tasks/1、/indexes/<名前>/search）へ要求を 1 つ送り、JSON の応答を返す。本文が空なら {}。
+ * 失敗は理由 1 行の MeiliError にする。呼び出し側の signal で中断したときは、その理由をそのまま投げる。
+ */
+export async function request(target: Target, method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<unknown> {
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   let status: number;
   let text: string;
@@ -64,6 +79,7 @@ async function request(target: Target, method: string, path: string, body: unkno
   } catch (error) {
     // node:http は理由を cause に包んだ AbortError を投げる。呼び出し側が渡した理由をそのまま返す。
     if (signal?.aborted) throw signal.reason;
+    if (timeout.aborted) throw new MeiliError("Meilisearch が " + REQUEST_TIMEOUT_MS / 1000 + " 秒以内に応答しない (" + target.url + ")");
     throw new MeiliError("Meilisearch に接続できない (" + target.url + "): " + String(error));
   }
   const ok = status >= 200 && status < 300;
@@ -71,12 +87,13 @@ async function request(target: Target, method: string, path: string, body: unkno
   try {
     value = text ? JSON.parse(text) : {};
   } catch {
-    if (!ok) throw new MeiliError("HTTP " + status + ": " + text.slice(0, 200));
-    throw new MeiliError("JSON でない応答: " + text.slice(0, 200));
+    if (!ok) throw new MeiliError("HTTP " + status + ": " + oneLine(text.slice(0, 200)));
+    throw new MeiliError("JSON でない応答: " + oneLine(text.slice(0, 200)));
   }
   if (!ok) {
-    const message = typeof value === "object" && value !== null && "message" in value ? String(value.message) : text;
-    throw new MeiliError("HTTP " + status + ": " + message);
+    const error = typeof value === "object" && value !== null ? value as { message?: unknown; code?: unknown } : {};
+    throw new MeiliError("HTTP " + status + ": " + oneLine(error.message !== undefined ? String(error.message) : text),
+      typeof error.code === "string" ? error.code : undefined);
   }
   return value;
 }

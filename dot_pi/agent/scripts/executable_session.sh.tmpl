@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# 会話検索の CLI を呼ぶ入口。Pi は PATH からこれを呼ぶ（agy は常設プロンプトの案内どおり node で CLI を直接呼ぶ）。
+# 本体はリポジトリの containers/session-search/client/search/cli.ts（chezmoi は containers/ を配置しないので直接指す）。
+# パスは chezmoi apply の時点のリポジトリの場所。リポジトリを移したら apply し直す。
+exec node {{ printf "%s/containers/session-search/client/search/cli.ts" .chezmoi.sourceDir | quote }} "$@"

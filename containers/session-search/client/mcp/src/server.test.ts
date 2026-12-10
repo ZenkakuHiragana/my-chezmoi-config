@@ -9,10 +9,9 @@ import { connect } from "node:net";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildSearchBody, createMcpServer, dayStart, mergeSearches, pageWithoutCopies, startHttp, targetFromEnv, toFetchResult, toSearchResult, type Hit } from "./server.ts";
-
-// 差し替える前の fetch。HTTP の入口のテストで使う。
-const original = globalThis.fetch;
+import { createServer } from "node:http";
+import type { Hit } from "../../lib/search.ts";
+import { createMcpServer, startHttp, targetFromKeyFile, toFetchResult, toSearchResult } from "./server.ts";
 
 // 2026-12-08T15:30:00Z は Asia/Tokyo で 2026-12-09 00:30。
 const TS = Date.UTC(2026, 11, 8, 15, 30);
@@ -52,33 +51,6 @@ test("題名の 40 字はコードポイントで数え、発言が空なら（�
   assert.equal(toSearchResult({ ...piHit, question: "", timestamp: undefined }).title, "（題名なし）");
 });
 
-test("別の会話 ID に入った同じ発言は 2 件目以降を除き、時刻の無い文書は除かない", () => {
-  const copy = { ...piHit, id: "pi_c9_m1", conversation_id: "c9" };
-  const noTime = { ...piHit, id: "pi_c8_m1", conversation_id: "c8", timestamp: undefined };
-  assert.deepEqual(pageWithoutCopies([piHit, copy, noTime, { ...noTime, id: "pi_c7_m1" }], 0).map((h) => h.id),
-    ["pi_c1_m1", "pi_c8_m1", "pi_c7_m1"]);
-});
-
-test("ページの前にある件もコピーの判定に使い、offset は候補での位置で数える", () => {
-  const a = hit("a", "ca"), aCopy = { ...a, id: "a2", conversation_id: "cb" }, b = hit("b", "cc");
-  assert.deepEqual(pageWithoutCopies([a, aCopy, b], 1).map((h) => h.id), ["b"]);
-});
-
-test("複数検索は順位ごとに交互に拾い、同じ会話とコピーをまとめて、当たった検索語を残す", () => {
-  const a = [hit("x1", "cx"), hit("y1", "cy")];
-  const b = [hit("x2", "cx"), hit("z1", "cz"), { ...hit("y1", "cy2") }];
-  const merged = mergeSearches([a, b], ["qa", "qb"], false);
-  assert.deepEqual(merged.map((m) => [m.hit.id, m.queries]), [["x1", ["qa", "qb"]], ["y1", ["qa", "qb"]], ["z1", ["qb"]]]);
-  // 会話の中では、同じやり取りだけをまとめる。
-  assert.deepEqual(mergeSearches([a, b], ["qa", "qb"], true).map((m) => m.hit.id), ["x1", "x2", "y1", "z1"]);
-});
-
-test("日付は実在する YYYY-MM-DD だけを受け、until はその日を含む", () => {
-  assert.equal(dayStart("2026-12-09", false), Date.UTC(2026, 11, 8, 15));
-  assert.equal(dayStart("2026-12-09", true), Date.UTC(2026, 11, 9, 15));
-  for (const bad of ["2026-02-30", "2026-1-1", "昨日"]) assert.throws(() => dayStart(bad, false), /YYYY-MM-DD/);
-});
-
 test("fetch は全文と、元ログの場所を含む出典の情報を返し、無い項目は省く", () => {
   assert.deepEqual(toFetchResult({ id: "pi_c1_m1", conversation_id: "c1", source: "pi", message_id: "m1", timestamp: TS,
     cwd: "C:\\work", question: "質問\n2 行目", reply: "返答", source_path: "C:\\s.jsonl" }), {
@@ -92,50 +64,47 @@ test("fetch は全文と、元ログの場所を含む出典の情報を返し�
   assert.equal(chat.url, "https://chatgpt.com/c/c2");
 });
 
-test("検索の要求は、検索語があれば文字と意味を半々で混ぜて会話ごとに 1 件、空なら古い順", () => {
-  const body = buildSearchBody("A1", "ruri", { limit: 7, offset: 3, filter: ["f"], inConversation: false });
-  assert.deepEqual([body.limit, body.offset, body.filter, (body as any).distinct], [7, 3, ["f"], "conversation_id"]);
-  assert.deepEqual((body as any).hybrid, { embedder: "ruri", semanticRatio: 0.5 });
-  assert.ok(body.attributesToRetrieve.includes("question"));
-  const browse = buildSearchBody("", undefined, { limit: 5, offset: 0, filter: [], inConversation: true });
-  assert.deepEqual([(browse as any).sort, (browse as any).hybrid, (browse as any).distinct], [["timestamp:asc"], undefined, undefined]);
-});
-
 test("鍵ファイルが無い・空なら起動しない", () => {
-  assert.throws(() => targetFromEnv({}), /MEILISEARCH_API_KEY_FILE/);
+  assert.throws(() => targetFromKeyFile({}), /MEILISEARCH_API_KEY_FILE/);
   const dir = mkdtempSync(join(tmpdir(), "mcp-test-"));
   writeFileSync(join(dir, "empty"), "\n");
-  assert.throws(() => targetFromEnv({ MEILISEARCH_API_KEY_FILE: join(dir, "empty") }), /空/);
+  assert.throws(() => targetFromKeyFile({ MEILISEARCH_API_KEY_FILE: join(dir, "empty") }), /空/);
   writeFileSync(join(dir, "key"), "abc\n");
-  assert.deepEqual(targetFromEnv({ MEILISEARCH_API_KEY_FILE: join(dir, "key") }),
-    { url: "http://meilisearch:7700", index: "conversations", key: "abc" });
+  assert.deepEqual(targetFromKeyFile({ MEILISEARCH_API_KEY_FILE: join(dir, "key") }),
+    { url: "http://meilisearch:7700", index: "conversations", apiKey: "abc" });
 });
 
 test("鍵ファイルのパスが指すファイルが無ければ起動しない", () => {
-  assert.throws(() => targetFromEnv({ MEILISEARCH_API_KEY_FILE: join(tmpdir(), "no-such-key-file-" + process.pid) }), /ENOENT/);
+  assert.throws(() => targetFromKeyFile({ MEILISEARCH_API_KEY_FILE: join(tmpdir(), "no-such-key-file-" + process.pid) }), /ENOENT/);
 });
 
-// Meilisearch の代わりに、要求を記録して決まった応答を返す fetch を差し込み、MCP のクライアントからツールを呼ぶ。
+// Meilisearch の代わりに、要求を記録して決まった応答を返す偽サーバー（127.0.0.1）を立て、MCP のクライアントからツールを呼ぶ。
+// respond が例外を投げたら 500 を返す（要求してはいけない場面の検査に使う）。
 type Call = { method: string; path: string; auth: string; body?: any };
 async function withServer(respond: (path: string, body: any) => [number, unknown], run: (c: Client, calls: Call[]) => Promise<void>) {
   const calls: Call[] = [];
-  const saved = globalThis.fetch;
-  globalThis.fetch = (async (url: string, init: RequestInit) => {
-    const path = String(url).replace("http://m:7700/indexes/conversations", "");
-    const body = init.body === undefined ? undefined : JSON.parse(String(init.body));
-    calls.push({ method: init.method ?? "GET", path, auth: (init.headers as Record<string, string>).Authorization, body });
-    const [status, value] = respond(path, body);
-    return new Response(JSON.stringify(value), { status });
-  }) as typeof fetch;
+  const fake = createServer((request, response) => {
+    let text = "";
+    request.on("data", (chunk) => text += chunk);
+    request.on("end", () => {
+      const path = request.url!.replace("/indexes/conversations", "");
+      const body = text ? JSON.parse(text) : undefined;
+      calls.push({ method: request.method!, path, auth: String(request.headers.authorization), body });
+      let reply: [number, unknown];
+      try { reply = respond(path, body); } catch { reply = [500, { message: "unexpected request" }]; }
+      response.writeHead(reply[0], { "Content-Type": "application/json" }).end(JSON.stringify(reply[1]));
+    });
+  });
+  await new Promise<void>((done) => fake.listen(0, "127.0.0.1", done));
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "0" });
   try {
-    await createMcpServer({ url: "http://m:7700", index: "conversations", key: "k" }).connect(a);
+    await createMcpServer({ url: "http://127.0.0.1:" + (fake.address() as AddressInfo).port, index: "conversations", apiKey: "k" }).connect(a);
     await client.connect(b);
     await run(client, calls);
   } finally {
     await client.close();
-    globalThis.fetch = saved;
+    await new Promise((done) => fake.close(done));
   }
 }
 const meiliStub = (hitsByQuery: Record<string, Hit[]>, docs: Record<string, unknown> = {}) => (path: string, body: any): [number, unknown] => {
@@ -162,6 +131,9 @@ test("search は鍵を付け、埋め込み設定の名前と検索語（前後�
     assert.equal(result.isError, undefined);
     assert.deepEqual(calls.map((c) => c.method + " " + c.path + " " + c.auth), ["GET /settings/embedders Bearer k", "POST /search Bearer k"]);
     assert.deepEqual([calls[1].body.q, calls[1].body.hybrid.embedder, calls[1].body.limit, calls[1].body.offset], ["SSH 鍵", "ruri", 10, 0]);
+    // 見出しに発言の先頭を使うので、question の全文も取る。
+    assert.ok(calls[1].body.attributesToRetrieve.includes("question"));
+    assert.match(structured(result).results[0].title, /Tailscale って/);
     assert.equal(structured(result).results[0].id, "pi_c1_m1");
   });
 });
@@ -264,12 +236,23 @@ test(". や .. の id は Meilisearch に送らない", async () => {
 });
 
 test("Meilisearch に接続できなければ、その理由を返す", async () => {
-  await withServer(() => { throw new TypeError("fetch failed"); }, async (client) => {
+  const closed = createServer();
+  await new Promise<void>((done) => closed.listen(0, "127.0.0.1", done));
+  const url = "http://127.0.0.1:" + (closed.address() as AddressInfo).port;
+  await new Promise((done) => closed.close(done));
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "0" });
+  try {
+    await createMcpServer({ url, index: "conversations", apiKey: "k" }).connect(a);
+    await client.connect(b);
     for (const call of [{ name: "search", arguments: { queries: ["x"] } }, { name: "fetch", arguments: { id: "x" } }]) {
       const result = await client.callTool(call);
-      assert.equal((result.content as any)[0].text, "Meilisearch に接続できません: http://m:7700");
+      assert.equal(result.isError, true);
+      assert.ok(String((result.content as any)[0].text).startsWith("Meilisearch に接続できない (" + url + "): "));
     }
-  });
+  } finally {
+    await client.close();
+  }
 });
 
 test("空白だけの題名は無いものとして、発言の先頭を使う", () => {
@@ -277,13 +260,13 @@ test("空白だけの題名は無いものとして、発言の先頭を使う",
 });
 
 test("HTTP の入口は POST /mcp だけを受け、不正な要求を受けても止まらない", async () => {
-  const http = startHttp({ url: "http://127.0.0.1:1", index: "conversations", key: "k" }, 0);
+  const http = startHttp({ url: "http://127.0.0.1:1", index: "conversations", apiKey: "k" }, 0);
   await new Promise((resolve) => http.once("listening", resolve));
   const port = (http.address() as AddressInfo).port;
   const base = "http://127.0.0.1:" + port;
   try {
-    assert.equal((await original(base + "/")).status, 404);
-    assert.equal((await original(base + "/mcp")).status, 405);
+    assert.equal((await fetch(base + "/")).status, 404);
+    assert.equal((await fetch(base + "/mcp")).status, 405);
     const bad = await new Promise<string>((resolve) => {
       const socket = connect(port, "127.0.0.1", () => socket.write("GET //[ HTTP/1.1\r\nHost: x\r\n\r\n"));
       socket.once("data", (data) => { resolve(String(data).split("\r\n")[0]); socket.end(); });

@@ -1,6 +1,6 @@
 # session-search
 
-会話ログ検索の Meilisearch と、その埋め込みを計算する Ollama 2 台の compose 一式。読み取り専用の MCP サーバーを足す上書きもある。索引を使う側のコードのうち、MCP サーバー、Pi・agy・ChatGPT の取り込み、Meilisearch への接続ライブラリは `client/` にある（`client/README.md`）。
+会話ログ検索の Meilisearch と、その埋め込みを計算する Ollama 2 台の compose 一式。読み取り専用の MCP サーバーを足す上書きもある。索引を使う側のコード（MCP サーバー、検索の CLI `session.sh`、Pi・agy・ChatGPT の取り込み、Meilisearch への接続と検索の手順のライブラリ）は `client/` にある（`client/README.md`）。
 
 ## 構成
 
@@ -12,7 +12,7 @@
 | `compose.key.yaml` | 追跡 | Meilisearch にマスターキーをかける上書き |
 | `compose.mcp.yaml` | 追跡 | 会話索引を読み取りだけで使う MCP サーバー（`mcp`）を足す上書き |
 | `compose.oauth.yaml` | 追跡 | MCP サーバーの前に OAuth の門番（`oauth`）を置く上書き |
-| `client/` | 追跡 | 索引を使う側のコード。`client/mcp/` が MCP サーバーの実装（`search` と `fetch` の 2 ツール）、`client/pi/`・`client/agy/`・`client/chatgpt/` が Pi・agy・ChatGPT の取り込み、`client/lib/` が Meilisearch への接続と一括送信の報告。取り込み全体は `client/README.md` |
+| `client/` | 追跡 | 索引を使う側のコード。`client/mcp/` が MCP サーバーの実装（`search` と `fetch` の 2 ツール）、`client/search/` が検索の CLI（`session.sh` の本体）、`client/pi/`・`client/agy/`・`client/chatgpt/` が Pi・agy・ChatGPT の取り込み、`client/lib/` が Meilisearch への接続、検索の手順、一括送信の報告。取り込み全体は `client/README.md` |
 | `meilisearch-config.toml` | 追跡 | Meilisearch 本体の設定。compose がマウントする |
 | `meilisearch-settings.json` | 追跡 | 会話インデックスの設定（検索項目と埋め込み）の正本 |
 | `apply-settings.sh` | 追跡 | `meilisearch-settings` サービスが実行する、設定を当てるスクリプト |
@@ -81,7 +81,7 @@ EMBED_INDEX_REMOTE=host.docker.internal:11435
 
 ## MCP サーバー
 
-会話索引を読み取りだけで使う MCP サーバー。ツールは `search` と `fetch` で、読める範囲は Pi の `session.sh` の `search` と `show` に揃えてある（複数の検索語、会話の中だけの検索と古い順の閲覧、期間、件数と続き、全文と元ログの場所）。違いは、件数の既定が 10（`session.sh` は 5）、`fetch` は 1 回に 1 件（複数読むときは呼び分ける）、実行中の会話（Pi の `PI_SESSION_ID`、agy の `ANTIGRAVITY_CONVERSATION_ID`）を除く仕組みが無いこと。鍵をかけた構成（`compose.key.yaml`）で使う。MCP の入口には認証が無いので、`127.0.0.1:8765` に届くものは鍵なしで会話を読める。Pi と agy の会話には URL が無いので、`url` は ChatGPT の会話の結果にだけ付く（Pi と agy の結果は引用のリンクにならない）。
+会話索引を読み取りだけで使う MCP サーバー。ツールは `search` と `fetch` で、読める範囲は `session.sh` の `search` と `show` と同じ（複数の検索語、会話の中だけの検索と古い順の閲覧、期間、件数と続き、全文と元ログの場所）。検索の手順は `client/lib/search.ts` を共有する。違いは、件数の既定が 10（`session.sh` は 5）、`fetch` は 1 回に 1 件（複数読むときは呼び分ける）、実行中の会話（Pi の `PI_SESSION_ID`、agy の `ANTIGRAVITY_CONVERSATION_ID`）を除く仕組みが無いこと。鍵をかけた構成（`compose.key.yaml`）で使う。MCP の入口には認証が無いので、`127.0.0.1:8765` に届くものは鍵なしで会話を読める。Pi と agy の会話には URL が無いので、`url` は ChatGPT の会話の結果にだけ付く（Pi と agy の結果は引用のリンクにならない）。
 
 1. 読み取り専用の鍵を作る。コンテナは `node` ユーザーで動くのでファイルは読めるようにし、`secrets/` を他のユーザーから見えなくする。マスターキーはコマンドの引数に出さない。
 
@@ -96,7 +96,7 @@ EMBED_INDEX_REMOTE=host.docker.internal:11435
 
 2. `.env` の `COMPOSE_FILE` に `compose.mcp.yaml` を並べて（`compose.yaml,compose.key.yaml,compose.mcp.yaml`。区切りは `COMPOSE_PATH_SEPARATOR=,`）、`docker compose up -d --build` する。
 
-エンドポイントは `http://127.0.0.1:8765/mcp`（POST だけ）。`client/mcp/` を変えたら `docker compose up -d --build mcp`。鍵を作り直したら `secrets/search_key.txt` を替えて `docker compose up -d --force-recreate mcp`。古い鍵は `GET /keys` で探して `DELETE /keys/<uid>` で消す（マスターキーで）。
+エンドポイントは `http://127.0.0.1:8765/mcp`（POST だけ）。`client/mcp/` か `client/lib/` を変えたら `docker compose up -d --build mcp`（ビルドの範囲は `client/`、入れるファイルは `client/mcp/Dockerfile.dockerignore`）。鍵を作り直したら `secrets/search_key.txt` を替えて `docker compose up -d --force-recreate mcp`。古い鍵は `GET /keys` で探して `DELETE /keys/<uid>` で消す（マスターキーで）。
 
 ## OAuth の門番
 
