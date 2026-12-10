@@ -11,7 +11,7 @@ class EmbedderTest(unittest.TestCase):
     def setUp(self):
         self.fake = base.FakeMeilisearch()
         self.addCleanup(self.fake.close)
-        self.env = {k: v for k, v in os.environ.items() if k not in ('PI_SESSION_ID', 'MEILISEARCH_INDEX')}
+        self.env = {k: v for k, v in os.environ.items() if k not in ('PI_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'MEILISEARCH_INDEX')}
         self.env.update(MEILISEARCH_URL=self.fake.url, TZ='UTC')
         self.bash = shutil.which('bash')
         if not self.bash or not shutil.which('node'):

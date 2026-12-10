@@ -22,7 +22,7 @@ search QUERY [QUERY ...]
   複数クエリでは各検索をサービス設定の取得上限まで取得してから統合する。
   複数クエリの --limit と --offset は統合後の一覧に適用する。
 
-  --conversation ID   指定したやり取りと同じ会話に絞る。会話の ID（Pi の PI_SESSION_ID などの UUID）も渡せる。
+  --conversation ID   指定したやり取りと同じ会話に絞る。会話の ID（Pi の PI_SESSION_ID、agy の ANTIGRAVITY_CONVERSATION_ID などの UUID）も渡せる。
                       QUERY に '' を渡すと、会話を古い順に表示する。
   --since YYYY-MM-DD  この日以降に絞る（ローカル日付）。
   --until YYYY-MM-DD  この日以前に絞る（指定した日を含む）。
@@ -62,6 +62,9 @@ show [--full] [--pick N,N,...] [ID ...]
   MEILISEARCH_URL    Meilisearch の URL（既定: http://127.0.0.1:7700）。
   MEILISEARCH_INDEX  インデックス名（既定: conversations）。
   MEILISEARCH_API_KEY  Meilisearch の API キー。設定してあれば要求に付ける。
+  PI_SESSION_ID、ANTIGRAVITY_CONVERSATION_ID
+                      実行中の会話（Pi のセッション、agy の会話）の ID。Pi と agy が設定する。
+                      設定してあれば、--conversation を付けない検索の結果から除く。両方あれば両方除く。
   意味検索に使う埋め込み設定は、インデックスの設定から読む。
 `;
 const origin = (process.env.MEILISEARCH_URL || "http://127.0.0.1:7700").replace(/\/+$/, "");
@@ -188,8 +191,11 @@ async function search(options, args) {
         const conversation = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(options.conversation) ? options.conversation
             : (await request("GET", "/documents/" + encodeURIComponent(options.conversation) + "?fields=conversation_id")).conversation_id;
         filter.push("conversation_id = " + JSON.stringify(conversation));
-    } else if (process.env.PI_SESSION_ID) {
-        filter.push("conversation_id != " + JSON.stringify(process.env.PI_SESSION_ID));
+    } else {
+        // 実行中の会話は文脈に既にあるので結果から除く。両方あるときはどちらが実行中の会話か区別できないので、両方除く。
+        for (const current of [process.env.PI_SESSION_ID, process.env.ANTIGRAVITY_CONVERSATION_ID]) {
+            if (current) filter.push("conversation_id != " + JSON.stringify(current));
+        }
     }
     // ページによって候補集合を変えると、後から見つかるコピーで先行位置がずれる。
     // 複数検索はサービスの取得可能範囲を固定して統合し、最後にページを切る。

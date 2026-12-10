@@ -112,7 +112,8 @@ class SessionTest(unittest.TestCase):
     def setUp(self):
         self.fake = FakeMeilisearch()
         self.addCleanup(self.fake.close)
-        self.env = {k: v for k, v in os.environ.items() if k not in ("PI_SESSION_ID", "MEILISEARCH_INDEX", "MEILISEARCH_API_KEY")}
+        self.env = {k: v for k, v in os.environ.items()
+                    if k not in ("PI_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID", "MEILISEARCH_INDEX", "MEILISEARCH_API_KEY")}
         self.env.update(MEILISEARCH_URL=self.fake.url, TZ="UTC")
 
     def respond(self, *responses):
@@ -283,6 +284,15 @@ class SessionTest(unittest.TestCase):
         [body] = self.bodies()
         self.assertEqual((body["limit"], body["offset"]), (5, 0))
 
+    def test_running_agy_conversation_is_excluded_too(self):
+        self.respond(found([]), found([]))
+        for env in ({"ANTIGRAVITY_CONVERSATION_ID": "agy-now"}, {"PI_SESSION_ID": "pi-now", "ANTIGRAVITY_CONVERSATION_ID": "agy-now"}):
+            code, _, err = self.run_cli("search", "q", env=env)
+            self.assertEqual((code, err), (0, "session.sh: 該当するやり取りはありません\n"))
+        only_agy, both = self.bodies()
+        self.assertEqual(only_agy["filter"], ['conversation_id != "agy-now"'])
+        self.assertEqual(both["filter"], ['conversation_id != "pi-now"', 'conversation_id != "agy-now"'])
+
     def test_literal_query_and_filter_values(self):
         self.respond(found([]))
         code, _, err = self.run_cli("search", "--", "--help", env={"PI_SESSION_ID": 'session"\\name'})
@@ -320,7 +330,7 @@ class SessionTest(unittest.TestCase):
         code, out, err = self.run_cli(
             "search", "", "--conversation", TARGET, "--limit", "2", "--offset", "2",
             "--since", "2026-11-13", "--until", "2026-11-13",
-            env={"PI_SESSION_ID": CONV})
+            env={"PI_SESSION_ID": CONV, "ANTIGRAVITY_CONVERSATION_ID": CONV})
         self.assertEqual((code, err), (0, ""))
         self.assertIn(f"pi_{CONV}_a", out)
         self.assertIn(f"pi_{CONV}_b", out)  # same-message copies remain
