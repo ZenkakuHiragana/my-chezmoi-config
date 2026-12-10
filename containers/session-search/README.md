@@ -1,6 +1,6 @@
 # session-search
 
-会話ログ検索の Meilisearch と、その埋め込みを計算する Ollama 2 台の compose 一式。読み取り専用の MCP サーバーを足す上書きもある。索引を使う側のコード（MCP サーバー、検索の CLI `session.sh`、Pi・agy・ChatGPT の取り込み、Meilisearch への接続と検索の手順のライブラリ）は `client/` にある（`client/README.md`）。
+会話ログ検索の Meilisearch と、その埋め込みを計算する Ollama 2 台の compose 一式。読み取り専用の MCP サーバーを足す上書きもある。索引を使う側のコード（MCP サーバー、検索の CLI、Pi・agy・ChatGPT の取り込み）は `client/` にある（`client/README.md`）。
 
 ## 構成
 
@@ -12,7 +12,7 @@
 | `compose.key.yaml` | 追跡 | Meilisearch にマスターキーをかける上書き |
 | `compose.mcp.yaml` | 追跡 | 会話索引を読み取りだけで使う MCP サーバー（`mcp`）を足す上書き |
 | `compose.oauth.yaml` | 追跡 | MCP サーバーの前に OAuth の門番（`oauth`）を置く上書き |
-| `client/` | 追跡 | 索引を使う側のコード。`client/mcp/` が MCP サーバーの実装（`search` と `fetch` の 2 ツール）、`client/search/` が検索の CLI（`session.sh` の本体）、`client/pi/`・`client/agy/`・`client/chatgpt/` が Pi・agy・ChatGPT の取り込み、`client/lib/` が Meilisearch への接続、検索の手順、一括送信の報告。取り込み全体は `client/README.md` |
+| `client/` | 追跡 | 索引を使う側のコード（MCP サーバーは `client/mcp/`）。中身は `client/README.md` |
 | `meilisearch-config.toml` | 追跡 | Meilisearch 本体の設定。compose がマウントする |
 | `meilisearch-settings.json` | 追跡 | 会話インデックスの設定（検索項目と埋め込み）の正本 |
 | `apply-settings.sh` | 追跡 | `meilisearch-settings` サービスが実行する、設定を当てるスクリプト |

@@ -10,7 +10,8 @@
 ## 追加のコンテキスト
 
 {{/* 検索の CLI はリポジトリの中（chezmoi が配置しない containers/）にあるので、node で直接呼ぶ。Git Bash を通さない。 */ -}}
-- {{ template "prompt/session-recall.md" (printf "`node %s`" (printf "%s/containers/session-search/client/search/cli.ts" .chezmoi.sourceDir | quote)) }}使い方は `--help` を付けて実行すると表示される（説明の `session.sh` はこのコマンドのこと）。{{ if eq .chezmoi.os "windows" }}サンドボックスの中ではネットワークに届かないので、`BypassSandbox: true` で実行する。{{ end }}
+{{ $searchCli := printf "%s/containers/session-search/client/search/cli.ts" .chezmoi.sourceDir -}}
+- {{ template "prompt/session-recall.md" (printf "`node %s`" (quote $searchCli)) }}使い方は `--help` を付けて実行すると表示される（説明の `session.sh` はこのコマンドのこと）。{{ if eq .chezmoi.os "windows" }}サンドボックスの中ではネットワークに届かないので、`BypassSandbox: true` で実行する。{{ end }}
 
 ## Mermaid による図解
 

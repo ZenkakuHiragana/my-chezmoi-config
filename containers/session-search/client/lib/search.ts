@@ -168,16 +168,10 @@ export interface SearchOutcome {
 }
 
 /**
- * 検索する。複数の検索語は、取れる範囲を全部取ってから統合してページを切る（ページで候補を変えると、後から見つかるコピーで位置がずれる）。
- * 1 つの検索語は先頭から offset + limit 件を取り、コピーを除いてページを切る。会話の中の検索はページ送りを Meilisearch に任せる。
+ * 期間と会話の条件を、Meilisearch の filter にする。会話を指定しないときだけ exclude の会話を除く。
+ * 会話がやり取りの ID で指定されたら、その文書を引いて会話 ID にする（要求を 1 つ送る。無ければ NotFoundError）。
  */
-export async function search(target: Target, options: SearchRequest): Promise<SearchOutcome> {
-  if (!options.queries.length) throw new InputError("検索語を 1 つ以上指定する");
-  if (options.queries.some((query) => !query) && (options.queries.length !== 1 || !options.conversation))
-    throw new InputError("空の検索語は、それ 1 つだけで会話を指定したときだけ使える（会話を古い順に読む）");
-  const queries = [...new Set(options.queries)];
-  const multiple = queries.length > 1;
-  const { limit, offset } = options;
+async function buildFilter(target: Target, options: SearchRequest): Promise<string[]> {
   const filter: string[] = [];
   if (options.since) filter.push("timestamp >= " + dayStart(options.since, false));
   if (options.until) filter.push("timestamp < " + dayStart(options.until, true));
@@ -189,20 +183,52 @@ export async function search(target: Target, options: SearchRequest): Promise<Se
   } else {
     for (const id of options.exclude ?? []) filter.push("conversation_id != " + JSON.stringify(id));
   }
+  return filter;
+}
+
+/** 1 回の検索で取れる件数の上限（索引の設定）。 */
+async function maxTotalHits(target: Target): Promise<number> {
+  const pagination = await request(target, "GET", indexPath(target, "/settings/pagination")) as { maxTotalHits: number };
+  return pagination.maxTotalHits;
+}
+
+/** 検索を 1 つ送り、結果の一覧を返す。 */
+async function searchHits(target: Target, body: ReturnType<typeof buildSearchBody>): Promise<Hit[]> {
+  const found = await request(target, "POST", indexPath(target, "/search"), body) as { hits: Hit[] };
+  return found.hits;
+}
+
+/** 検索する。検索語ごとに候補を取り、統合とコピーの除去をしてからページを切る。 */
+export async function search(target: Target, options: SearchRequest): Promise<SearchOutcome> {
+  if (!options.queries.length) throw new InputError("検索語を 1 つ以上指定する");
+  if (options.queries.some((query) => !query) && (options.queries.length !== 1 || !options.conversation))
+    throw new InputError("空の検索語は、それ 1 つだけで会話を指定したときだけ使える（会話を古い順に読む）");
+  const queries = [...new Set(options.queries)];
+  const multiple = queries.length > 1;
+  const inConversation = !!options.conversation;
+  const { limit, offset } = options;
+  const filter = await buildFilter(target, options);
   const embedder = queries.some(Boolean) ? await embedderName(target) : undefined;
-  const candidateLimit = multiple ? ((await request(target, "GET", indexPath(target, "/settings/pagination"))) as { maxTotalHits: number }).maxTotalHits
-    : options.conversation ? limit : offset + limit;
-  const results = (await Promise.all(queries.map((query) => request(target, "POST", indexPath(target, "/search"), buildSearchBody(query, embedder, {
-    limit: candidateLimit, offset: options.conversation && !multiple ? offset : 0, filter,
-    inConversation: !!options.conversation, withQuestion: !!options.withQuestion,
-  }))))).map((found) => (found as { hits: Hit[] }).hits);
+
+  // 候補の取り方。複数の検索語は取れる範囲を全部取る（ページで候補を変えると、後から見つかるコピーで位置がずれる）。
+  // 会話の中の 1 つの検索語は、ページ送りを Meilisearch に任せる。それ以外は先頭から offset + limit 件を取る。
+  let candidates: { limit: number; offset: number };
+  if (multiple) candidates = { limit: await maxTotalHits(target), offset: 0 };
+  else if (inConversation) candidates = { limit, offset };
+  else candidates = { limit: offset + limit, offset: 0 };
+  const results = await Promise.all(queries.map((query) => searchHits(target,
+    buildSearchBody(query, embedder, { ...candidates, filter, inConversation, withQuestion: !!options.withQuestion }))));
+
+  // ページの切り方。複数の検索語は統合してから切る。1 つの検索語はコピーを除いてから切る（会話の中は切り済み）。
   let entries: SearchOutcome["entries"];
-  if (multiple) entries = mergeSearches(results, queries, !!options.conversation).slice(offset, offset + limit);
-  else if (options.conversation) entries = results[0].map((hit) => ({ hit }));
+  if (multiple) entries = mergeSearches(results, queries, inConversation).slice(offset, offset + limit);
+  else if (inConversation) entries = results[0].map((hit) => ({ hit }));
   else entries = pageWithoutCopies(results[0], offset).map((hit) => ({ hit }));
+
   const outcome: SearchOutcome = { entries, multiple };
-  if (!entries.length) {
-    outcome.empty = !multiple && !options.conversation && results[0].length > offset ? "duplicates" : offset ? "end" : "none";
-  }
+  if (entries.length) return outcome;
+  // 候補はあったのにページが空なら、この範囲はコピーだけ（offset を進めると続きがある）。
+  if (!multiple && !inConversation && results[0].length > offset) outcome.empty = "duplicates";
+  else outcome.empty = offset ? "end" : "none";
   return outcome;
 }

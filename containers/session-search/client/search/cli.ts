@@ -152,37 +152,42 @@ async function showCommand(options: { full?: boolean; pick?: string }, args: str
   }
 }
 
+const SEARCH_OPTIONS = {
+  conversation: { type: "string" }, since: { type: "string" }, until: { type: "string" },
+  limit: { type: "string", default: "5" }, offset: { type: "string", default: "0" },
+} as const;
+const SHOW_OPTIONS = { full: { type: "boolean" }, pick: { type: "string" } } as const;
+
+function parseCommand(args: string[], options: typeof SEARCH_OPTIONS | typeof SHOW_OPTIONS) {
+  try {
+    return parseArgs({ args, options: { ...options, help: { type: "boolean", short: "h" } }, allowPositionals: true });
+  } catch (error) {
+    return usage((error as Error).message);
+  }
+}
+
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
   if (command === "--help" || command === "-h") {
     process.stdout.write(help);
     return;
   }
-  const schema = command === "search" ? {
-    conversation: { type: "string" }, since: { type: "string" }, until: { type: "string" },
-    limit: { type: "string", default: "5" }, offset: { type: "string", default: "0" },
-  } as const : command === "show" ? { full: { type: "boolean" }, pick: { type: "string" } } as const : usage("search か show を指定してください");
-  let parsed;
-  try {
-    parsed = parseArgs({ args, options: { ...schema, help: { type: "boolean", short: "h" } }, allowPositionals: true });
-  } catch (error) {
-    usage((error as Error).message);
-  }
-  if (parsed!.values.help) {
+  if (command !== "search" && command !== "show") usage("search か show を指定してください");
+  const { values, positionals } = parseCommand(args, command === "search" ? SEARCH_OPTIONS : SHOW_OPTIONS);
+  if (values.help) {
     process.stdout.write(help);
     return;
   }
-  for (const [name, value] of Object.entries(parsed!.values)) {
+  for (const [name, value] of Object.entries(values)) {
     if (value === "") usage("--" + name + " に値が必要です");
   }
-  if (command === "search") await searchCommand(parsed!.values as SearchOptions, parsed!.positionals);
-  else await showCommand(parsed!.values as { full?: boolean; pick?: string }, parsed!.positionals);
+  if (command === "search") await searchCommand(values as SearchOptions, positionals);
+  else await showCommand(values as { full?: boolean; pick?: string }, positionals);
 }
 
 main().catch((error) => {
-  // 指定の誤りは終了コード 2 で --help を案内する。文書が無いことと、それ以外の失敗は 1。
-  if (error instanceof NotFoundError) report(error.message);
-  else if (error instanceof InputError) report(error.message + "。--help を参照してください。");
-  else report(error instanceof Error ? error.message : String(error));
-  process.exitCode = error instanceof UsageError || (error instanceof InputError && !(error instanceof NotFoundError)) ? 2 : 1;
+  // 検索の指定の誤り（文書が無いことを除く）は、引数の誤りと同じく --help を案内して終了コード 2。それ以外は 1。
+  if (error instanceof InputError && !(error instanceof NotFoundError)) error = new UsageError(error.message + "。--help を参照してください。");
+  report(error instanceof Error ? error.message : String(error));
+  process.exitCode = error instanceof UsageError ? 2 : 1;
 });

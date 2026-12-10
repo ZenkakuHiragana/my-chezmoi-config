@@ -1,20 +1,32 @@
-# 会話を Meilisearch に取り込む
+# 会話検索の索引を使う側のコード
 
-Pi のセッション、agy（Antigravity CLI）の会話、ChatGPT の会話を、Meilisearch の1つのインデックス（既定 `conversations`）へ取り込む。検索は `session.sh`（本体は `client/search/cli.ts`）と、読み取り専用の MCP サーバー（`containers/session-search/README.md` の「MCP サーバー」）で行う。検索の手順（候補の取り方、統合、コピーの除き方、ページの切り方）は `client/lib/search.ts` にあり、両方が使う。
+Pi・agy・ChatGPT の会話を Meilisearch の1つのインデックス（既定 `conversations`）に取り込み、`session.sh` と MCP サーバーで検索する。インデックスの設定は1つ上の `meilisearch-settings.json` で、compose が当てる（「インデックスの設定」）。
 
-| 担当 | 場所 | 仕事 |
+| フォルダ | 中身 | 誰がどう使うか |
 |---|---|---|
-| インデックスの設定 | `containers/session-search/` の `meilisearch-settings.json` と compose のサービス `meilisearch-settings` | 検索項目と埋め込みの設定を当てる |
-| Pi | `containers/session-search/client/pi/`（拡張の `index.ts`・`cli.ts`）と、Pi の設定 `dot_pi/agent/modify_settings.json` の `extensions` | 応答が終わるたびに今のセッションを送る。`cli.ts` で全セッションをまとめて送る |
-| agy | `containers/session-search/client/agy/`（`hook.ts`・`cli.ts`）と、agy の全体設定のフック `dot_gemini/config/hooks.json.tmpl` | agy のループが終わるたび（`Stop`）にその会話を送る。`cli.ts` でメインの会話をまとめて送る |
-| 検索 | `containers/session-search/client/search/cli.ts`（`session.sh`）と `client/mcp/`（MCP サーバー）。手順は `client/lib/search.ts` | Pi は `~/.pi/agent/scripts/session.sh`（`dot_pi/agent/scripts/executable_session.sh.tmpl`）から、agy は常設プロンプトの案内どおり `node` で `cli.ts` を直接呼ぶ |
-| ChatGPT | `containers/session-search/client/chatgpt/import_chatgpt_meilisearch.py` | `chatgpt-local-backup-v0.4.0.user.js` が出力した ZIP、またはそれを展開したフォルダを送る |
+| `lib/` | Meilisearch への接続（`meilisearch.ts`）、検索の手順（`search.ts`）、一括送信の報告（`batches.ts`） | `chatgpt/` 以外のフォルダのコードが読み込む |
+| `search/` | 検索の CLI `cli.ts`（`session.sh` の本体） | Pi は `~/.pi/agent/scripts/session.sh`（正本は `dot_pi/agent/scripts/executable_session.sh.tmpl`）から、agy は `node` で直接呼ぶ |
+| `mcp/` | 読み取り専用の MCP サーバー | Meilisearch と同じホストの compose（`compose.mcp.yaml`）。`containers/session-search/README.md` の「MCP サーバー」 |
+| `pi/` | Pi の取り込み（拡張 `index.ts` と一括送信 `cli.ts`） | Pi の設定の `extensions`（`dot_pi/agent/modify_settings.json`） |
+| `agy/` | agy の取り込み（フック `hook.ts` と一括送信 `cli.ts`） | agy の全体設定のフック（`dot_gemini/config/hooks.json.tmpl`） |
+| `chatgpt/` | ChatGPT の取り込み（Python）。入力は `scripts/chatgpt-local-backup-v0.4.0.user.js` が出す ZIP か、それを展開したフォルダ | 手で実行する（「ChatGPT」） |
 
-Meilisearch への接続（送信、タスクの待機と状態の照会、`lib/meilisearch.ts`）と、まとめて送ったあとの報告（`lib/batches.ts`）は `containers/session-search/client/lib/` にあり、Pi と agy の取り込みと、検索（`session.sh` と MCP サーバー）が使う。ChatGPT の取り込みは Python で書いてあり、接続（`client/chatgpt/meilisearch_conversations.py`）を自分で持つ。`containers/**` は chezmoi が配置しないので、`client/` の下のコードはリポジトリの中で直接動かす（コミット前の変更もすぐ効く）。Pi は設定の `extensions` で `client/pi/` を、agy は全体設定のフックで `client/agy/hook.ts` を指す。`~/.pi/agent/scripts/session.sh` は `client/search/cli.ts` を node で呼ぶだけの入口（`dot_pi/agent/scripts/executable_session.sh.tmpl`）。TypeScript をそのまま動かすので、型除去が既定で有効な Node（22.18 以降か 23.6 以降）が要る。Meilisearch への要求は 1 つにつき 60 秒で打ち切り、3xx の転送は追わない。
+動かし方の決まり:
+
+- chezmoi は `containers/` を配置しない。ここのコードはリポジトリの中で直接動かすので、コミット前の変更もすぐ効く。
+- TypeScript は Node の型除去でそのまま動かす。Node 22.18 以降か 23.6 以降が要る。
+- ChatGPT の取り込みだけは Python で、Meilisearch への接続も自分で持つ。
+- Meilisearch への要求は1つにつき60秒で打ち切る。3xx の転送は追わない。
 
 送る側は埋め込みを知らない。文書を送ると、Meilisearch が設定に従って Ollama に埋め込みを計算させる。
 
-接続先は、拡張・Pi の CLI・agy のフックと CLI・ChatGPT の取り込み・`session.sh` が共通で環境変数 `MEILISEARCH_URL`（既定 `http://127.0.0.1:7700`）と `MEILISEARCH_INDEX`（既定 `conversations`）を読む。鍵をかけた Meilisearch につなぐときは、環境変数 `MEILISEARCH_API_KEY` に鍵を設定する。compose の `.env` はこれらのプロセスには渡らない。インデックス名を変えるときは、compose 側（`.env` か、compose を起動するシェル）と、Pi などを起動する環境の両方で `MEILISEARCH_INDEX` を設定する。Meilisearch・Ollama の構成は `containers/session-search/README.md` を参照。
+接続先の環境変数（MCP サーバー以外が共通で読む。MCP サーバーは compose から受け取り、鍵はファイルで読む）:
+
+- `MEILISEARCH_URL`（既定 `http://127.0.0.1:7700`）と `MEILISEARCH_INDEX`（既定 `conversations`）。
+- 鍵をかけた Meilisearch には `MEILISEARCH_API_KEY` に鍵を設定する。
+- compose の `.env` はこれらのプロセスには渡らない。インデックス名を変えるときは、compose 側（`.env` か、compose を起動するシェル）と、Pi などを起動する環境の両方で `MEILISEARCH_INDEX` を設定する。
+
+Meilisearch・Ollama の構成は `containers/session-search/README.md` を参照。
 
 ## インデックスの設定
 
