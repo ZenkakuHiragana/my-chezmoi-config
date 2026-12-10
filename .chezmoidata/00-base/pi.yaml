@@ -45,22 +45,23 @@ pi:
         "**/NUL": "Windows で特殊なデバイス名 NUL が実ファイルとして作成される事故を防ぐため。"
       outsideDefault: deny
   settings:
-    steeringMode: all
-    showHardwareCursor: false
-    enableSkillCommands: false
-    transport: auto
-    markdown:
-      mermaid: streaming
-    doubleEscapeAction: tree
-    treeFilterMode: default
-    tuiMode: fullscreen
-    fullscreenScrollbar: auto
-    hideThinkingBlock: true
-    shellCommandPrefix: 'export PATH="$HOME/.pi/agent/scripts:$PATH:$HOME/.local/bin"'
-    defaultTools:
-      - bash
     codemode:
       mode: only
+    defaultTools:
+      - bash
+    doubleEscapeAction: tree
+    enableSkillCommands: false
+    fullscreenScrollbar: auto
+    hideThinkingBlock: true
+    markdown:
+      mermaid: streaming
+    radiusIntroShown: true
+    shellCommandPrefix: 'export PATH="$HOME/.pi/agent/scripts:$PATH:$HOME/.local/bin"'
+    showHardwareCursor: false
+    steeringMode: all
+    transport: auto
+    treeFilterMode: default
+    tuiMode: fullscreen
     packages:
       - npm:pi-context-view
       - npm:@valdo766hi/pi-fast
