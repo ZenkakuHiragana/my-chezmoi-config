@@ -1,11 +1,11 @@
 # 会話検索の索引を使う側のコード
 
-Pi・agy・ChatGPT の会話を Meilisearch の1つのインデックス（既定 `conversations`）に取り込み、`session.sh` と MCP サーバーで検索する。インデックスの設定は1つ上の `meilisearch-settings.json` で、compose が当てる（「インデックスの設定」）。
+Pi・agy・ChatGPT の会話を Meilisearch の1つのインデックス（既定 `conversations`）に取り込み、検索の CLI（`session-search`）と MCP サーバーで検索する。インデックスの設定は1つ上の `meilisearch-settings.json` で、compose が当てる（「インデックスの設定」）。
 
 | フォルダ | 中身 | 誰がどう使うか |
 |---|---|---|
 | `lib/` | Meilisearch への接続（`meilisearch.ts`）、検索の手順（`search.ts`）、一括送信の報告（`batches.ts`） | `chatgpt/` 以外のフォルダのコードが読み込む |
-| `search/` | 検索の CLI `cli.ts`（`session.sh` の本体） | Pi は `~/.pi/agent/scripts/session.sh`（正本は `dot_pi/agent/scripts/executable_session.sh.tmpl`）から、agy は `node` で直接呼ぶ |
+| `search/` | 検索の CLI `cli.ts`（`session-search` の本体） | Pi と agy が PATH の `session-search` で呼ぶ。入口は `~/.local/bin/session-search`（bash 用）と、Windows の `session-search.ps1`（PowerShell 用）。正本は `dot_local/bin/` |
 | `mcp/` | 読み取り専用の MCP サーバー | Meilisearch と同じホストの compose（`compose.mcp.yaml`）。`containers/session-search/README.md` の「MCP サーバー」 |
 | `pi/` | Pi の取り込み（拡張 `index.ts` と一括送信 `cli.ts`） | Pi の設定の `extensions`（`dot_pi/agent/modify_settings.json`） |
 | `agy/` | agy の取り込み（フック `hook.ts` と一括送信 `cli.ts`） | agy の全体設定のフック（`dot_gemini/config/hooks.json.tmpl`） |
@@ -41,7 +41,7 @@ Meilisearch・Ollama の構成は `containers/session-search/README.md` を参�
 
 ### 埋め込み
 
-Ruri v3 の使い方に合わせ、文書は「検索文書: 」、検索クエリは「検索クエリ: 」を先頭に付けて埋め込む。Meilisearch の通常の `documentTemplate` ではクエリに接頭辞を付けられないため、実験機能 `multimodal` の `indexingFragments` と `searchFragments` を使う。文書と検索文で別の Ollama を呼ぶために、実験機能 `compositeEmbedders` の `composite` も使う。検索では組み込みの hybrid 検索をそのまま使える。`session.sh` は、使う埋め込み設定の名前（今は `ruri`）をインデックスの設定から読む。
+Ruri v3 の使い方に合わせ、文書は「検索文書: 」、検索クエリは「検索クエリ: 」を先頭に付けて埋め込む。Meilisearch の通常の `documentTemplate` ではクエリに接頭辞を付けられないため、実験機能 `multimodal` の `indexingFragments` と `searchFragments` を使う。文書と検索文で別の Ollama を呼ぶために、実験機能 `compositeEmbedders` の `composite` も使う。検索では組み込みの hybrid 検索をそのまま使える。検索の CLI と MCP サーバーは、使う埋め込み設定の名前（今は `ruri`）をインデックスの設定から読む。
 
 埋め込むのは返答の先頭12,000字と、質問の先頭2,000字。返答が長くても質問が埋め込みから消えないよう、別々に切り詰める。合計14,000字は、Ruri の上限8,192トークンに収めるための値である。測定したコードや記号の多い文章は1文字あたり約0.50〜0.54トークンで、14,000字なら約7,600トークンになる。base64 のようにこれより密な文字列が多いと上限を超えることがあり、その場合はその会話の文書がすべて失敗する。切り詰めは埋め込みだけで、文字検索は全文が対象になる。
 
@@ -78,7 +78,7 @@ agy の会話一覧 `~/.gemini/antigravity-cli/conversation_summaries.db` の `c
   - ステップの無い会話（`step_count` が 0。記録も作られない）
 - 送るはずの会話に記録が無いことと、会話一覧に無い会話 ID は失敗にする。agy が記録や一覧の書き方を変えたことを知らせるため。ただし、一覧の値の意味（`app_data_dir` の値など）が変わると、失敗にならずに全部が `skipped` になる。
 - `title` と `cwd` は会話一覧から取る（`cwd` は `workspace_uris` の先頭。file URI ならパスにする）。
-- 検索の `session.sh` は、agy がコマンドの環境に設定する `ANTIGRAVITY_CONVERSATION_ID`（実行中の会話の ID）の会話を結果から除く（Pi の `PI_SESSION_ID` と同じ）。MCP サーバーには除く仕組みが無い。
+- 検索の CLI は、agy がコマンドの環境に設定する `ANTIGRAVITY_CONVERSATION_ID`（実行中の会話の ID）の会話を結果から除く（Pi の `PI_SESSION_ID` と同じ）。MCP サーバーには除く仕組みが無い。
 - 会話一覧は WAL 形式の SQLite なので、agy が動いていないときに読むと、読むだけでも `conversation_summaries.db-shm` と `-wal` が残る。agy 自身が開いても作るファイルで、害は無い。
 
 ### ループが終わるたびに送る

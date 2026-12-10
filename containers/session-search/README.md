@@ -77,11 +77,11 @@ EMBED_INDEX_REMOTE=host.docker.internal:11435
 
 1. `secrets/master_key.txt` に鍵を書く。
 2. `.env` の `COMPOSE_FILE` に `compose.key.yaml` を並べて（区切りは `COMPOSE_PATH_SEPARATOR=,`）`docker compose up -d` する。
-3. Pi、`session.sh`、取り込みを起動する環境で、`MEILISEARCH_API_KEY` に同じ鍵を設定する。
+3. Pi、agy、取り込みを起動する環境で、`MEILISEARCH_API_KEY` に同じ鍵を設定する。
 
 ## MCP サーバー
 
-会話索引を読み取りだけで使う MCP サーバー。ツールは `search` と `fetch` で、読める範囲は `session.sh` の `search` と `show` と同じ（複数の検索語、会話の中だけの検索と古い順の閲覧、期間、件数と続き、全文と元ログの場所）。検索の手順は `client/lib/search.ts` を共有する。違いは、件数の既定が 10（`session.sh` は 5）、`fetch` は 1 回に 1 件（複数読むときは呼び分ける）、実行中の会話（Pi の `PI_SESSION_ID`、agy の `ANTIGRAVITY_CONVERSATION_ID`）を除く仕組みが無いこと。鍵をかけた構成（`compose.key.yaml`）で使う。MCP の入口には認証が無いので、`127.0.0.1:8765` に届くものは鍵なしで会話を読める。Pi と agy の会話には URL が無いので、`url` は ChatGPT の会話の結果にだけ付く（Pi と agy の結果は引用のリンクにならない）。
+会話索引を読み取りだけで使う MCP サーバー。ツールは `search` と `fetch` で、読める範囲は検索の CLI（`session-search`）の `search` と `show` と同じ（複数の検索語、会話の中だけの検索と古い順の閲覧、期間、件数と続き、全文と元ログの場所）。検索の手順は `client/lib/search.ts` を共有する。違いは、件数の既定が 10（検索の CLI は 5）、`fetch` は 1 回に 1 件（複数読むときは呼び分ける）、実行中の会話（Pi の `PI_SESSION_ID`、agy の `ANTIGRAVITY_CONVERSATION_ID`）を除く仕組みが無いこと。鍵をかけた構成（`compose.key.yaml`）で使う。MCP の入口には認証が無いので、`127.0.0.1:8765` に届くものは鍵なしで会話を読める。Pi と agy の会話には URL が無いので、`url` は ChatGPT の会話の結果にだけ付く（Pi と agy の結果は引用のリンクにならない）。
 
 1. 読み取り専用の鍵を作る。コンテナは `node` ユーザーで動くのでファイルは読めるようにし、`secrets/` を他のユーザーから見えなくする。マスターキーはコマンドの引数に出さない。
 

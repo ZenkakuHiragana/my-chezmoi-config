@@ -1,5 +1,5 @@
 # 会話索引を読み取りだけで使う MCP サーバー。TypeScript は node の型除去でそのまま動かす。
-# ビルドの範囲（context）は containers/session-search/client/。検索の手順を session.sh と共有する lib/ を一緒に入れる。
+# ビルドの範囲（context）は containers/session-search/client/。検索の手順を検索の CLI と共有する lib/ を一緒に入れる。
 # 入れるファイルは同じフォルダの Dockerfile.dockerignore で決める。
 FROM node:26.14.0-alpine
 WORKDIR /app

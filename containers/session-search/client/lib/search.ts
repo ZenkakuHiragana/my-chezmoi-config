@@ -1,4 +1,4 @@
-// 会話検索の索引を読み取りだけで検索する手順。session.sh（../search/cli.ts）と MCP サーバー（../mcp/src/server.ts）が使う。
+// 会話検索の索引を読み取りだけで検索する手順。検索の CLI（../search/cli.ts）と MCP サーバー（../mcp/src/server.ts）が使う。
 // 何を取り、どう並べ、どれを除くかをここで決める。結果の見せ方とメッセージの文の仕上げは呼び出し側が決める。
 // 使う Meilisearch の権限は search（POST /search）、settings.get（GET /settings/…）、documents.get（GET /documents/…）だけ。
 import { MeiliError, request, type Target } from "./meilisearch.ts";

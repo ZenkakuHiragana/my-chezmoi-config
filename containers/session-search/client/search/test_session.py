@@ -1,4 +1,4 @@
-"""Offline tests for session.sh (the search CLI cli.ts that ~/.pi/agent/scripts/session.sh runs).
+"""Offline tests for session-search (the search CLI cli.ts that the ~/.local/bin/session-search entry points run).
 Run with: python -m unittest discover -s containers/session-search/client/search -p "test_session*.py"
 
 A fake Meilisearch (a local HTTP server) records each request and answers from a
@@ -255,7 +255,7 @@ class SessionTest(unittest.TestCase):
         code, out, err = self.run_cli(
             "search", "q", "--since", "2026-11-13", "--until", "2026-11-13", "--limit", "7",
             "--offset", "10", env={"TZ": "Asia/Tokyo"})
-        self.assertEqual((code, out, err), (0, "", "session.sh: 取得できる検索結果はここまでです\n"))
+        self.assertEqual((code, out, err), (0, "", "session-search: 取得できる検索結果はここまでです\n"))
         [body] = self.bodies()
         # the whole local day of 2026-11-13 in Tokyo; no PI_SESSION_ID, so nothing is excluded
         self.assertEqual(body["filter"], ["timestamp >= 1794495600000", "timestamp < 1794582000000"])
@@ -283,7 +283,7 @@ class SessionTest(unittest.TestCase):
     def test_empty_semantic_result_is_success_without_diagnostic(self):
         self.respond(found([], semanticHitCount=0))
         code, out, err = self.run_cli("search", "q")
-        self.assertEqual((code, out, err), (0, "", "session.sh: 該当するやり取りはありません\n"))
+        self.assertEqual((code, out, err), (0, "", "session-search: 該当するやり取りはありません\n"))
         self.assertEqual(len(self.fake.requests), 1)
         [body] = self.bodies()
         self.assertEqual((body["limit"], body["offset"]), (5, 0))
@@ -292,7 +292,7 @@ class SessionTest(unittest.TestCase):
         self.respond(found([]), found([]))
         for env in ({"ANTIGRAVITY_CONVERSATION_ID": "agy-now"}, {"PI_SESSION_ID": "pi-now", "ANTIGRAVITY_CONVERSATION_ID": "agy-now"}):
             code, _, err = self.run_cli("search", "q", env=env)
-            self.assertEqual((code, err), (0, "session.sh: 該当するやり取りはありません\n"))
+            self.assertEqual((code, err), (0, "session-search: 該当するやり取りはありません\n"))
         only_agy, both = self.bodies()
         self.assertEqual(only_agy["filter"], ['conversation_id != "agy-now"'])
         self.assertEqual(both["filter"], ['conversation_id != "pi-now"', 'conversation_id != "agy-now"'])
@@ -357,7 +357,7 @@ class SessionTest(unittest.TestCase):
                 self.fake.requests.clear()
                 self.respond({"conversation_id": CONV}, found([]))
                 code, out, err = self.run_cli("search", "", "--conversation", TARGET, "--offset", str(offset))
-                self.assertEqual((code, out, err), (0, "", "session.sh: " + message + "\n"))
+                self.assertEqual((code, out, err), (0, "", "session-search: " + message + "\n"))
                 self.assertEqual(len(self.fake.requests), 2)
 
     def test_conversation_search_with_a_query(self):
@@ -381,11 +381,11 @@ class SessionTest(unittest.TestCase):
     def test_failures(self):
         self.respond((404, {"message": f"Document `{TARGET}` not found.", "code": "document_not_found"}))
         code, out, err = self.run_cli("search", "", "--conversation", TARGET)
-        self.assertEqual((code, out, err), (1, "", f"session.sh: 見つかりません: {TARGET}\n"))
+        self.assertEqual((code, out, err), (1, "", f"session-search: 見つかりません: {TARGET}\n"))
         url = closed_port_url()
         code, out, err = self.run_cli("search", "q", env={"MEILISEARCH_URL": url})
         self.assertEqual((code, out), (1, ""))
-        self.assertTrue(err.startswith(f"session.sh: Meilisearch に接続できない ({url}): "), err)
+        self.assertTrue(err.startswith(f"session-search: Meilisearch に接続できない ({url}): "), err)
 
     def test_show(self):
         self.respond(document(
@@ -418,7 +418,7 @@ class SessionTest(unittest.TestCase):
         code, out, err = self.run_cli("show", stdin=search_output)
         self.assertEqual(code, 1)  # one ID could not be read; the other is still shown
         self.assertTrue(out.startswith("===== chatgpt_c_b  "))
-        self.assertEqual(err, "session.sh: 見つかりません: pi_s_a\n")
+        self.assertEqual(err, "session-search: 見つかりません: pi_s_a\n")
         self.assertEqual(
             [r[1] for r in self.fake.requests],
             ["/indexes/conversations/documents/pi_s_a", "/indexes/conversations/documents/chatgpt_c_b"])
@@ -444,7 +444,7 @@ class SessionTest(unittest.TestCase):
         self.respond((500, {"message": "internal"}))
         code, out, err = self.run_cli(command=f"set -o pipefail; node '{script}' search q --limit 1 | node '{script}' show")
         self.assertEqual((code, out), (1, ""))
-        self.assertEqual(err.splitlines(), ["session.sh: HTTP 500: internal"])
+        self.assertEqual(err.splitlines(), ["session-search: HTTP 500: internal"])
         self.respond(found([]))
         code, out, err = self.run_cli(command=f"node '{script}' search q | node '{script}' show")
         self.assertEqual((code, out), (0, ""))
@@ -533,7 +533,7 @@ class SessionTest(unittest.TestCase):
                 code, out, err = self.run_cli("search", "alpha", "beta", "--limit", "2", "--offset", str(offset))
                 self.assertEqual(code, 0, err)
                 self.assertEqual([block[0].split()[0] for block in self.search_blocks(out)], expected)
-                self.assertEqual(err, "" if expected else "session.sh: 取得できる検索結果はここまでです\n")
+                self.assertEqual(err, "" if expected else "session-search: 取得できる検索結果はここまでです\n")
                 gets, _ = self.assert_multi_requests(["alpha", "beta"], max_hits=4)
                 self.assertEqual(len(gets), 1)
 
@@ -594,12 +594,12 @@ class SessionTest(unittest.TestCase):
         copy = hit("pi_b_1", "m1", conversation_id="b")
         self.respond_queries(alpha=found([a]), beta=found([copy]))
         code, out, err = self.run_cli("search", "alpha", "beta", "--offset", "2", "--limit", "1")
-        self.assertEqual((code, out, err), (0, "", "session.sh: 取得できる検索結果はここまでです\n"))
+        self.assertEqual((code, out, err), (0, "", "session-search: 取得できる検索結果はここまでです\n"))
         self.assert_multi_requests(["alpha", "beta"])
         self.fake.requests.clear()
         self.respond_queries(alpha=found([]), beta=found([]))
         code, out, err = self.run_cli("search", "alpha", "beta")
-        self.assertEqual((code, out, err), (0, "", "session.sh: 該当するやり取りはありません\n"))
+        self.assertEqual((code, out, err), (0, "", "session-search: 該当するやり取りはありません\n"))
         self.assert_multi_requests(["alpha", "beta"])
 
     def test_multi_empty_query_is_usage_error_without_http(self):

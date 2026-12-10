@@ -1,0 +1,14 @@
+<#
+会話検索の CLI を呼ぶ入口（PowerShell 用）。Windows の agy が PATH から呼ぶ。bash からは同じ名前の session-search（拡張子なし）が呼ばれる。
+本体はリポジトリの containers/session-search/client/search/cli.ts（chezmoi は containers/ を配置しないので直接指す）。
+パスは chezmoi apply の時点のリポジトリの場所。リポジトリを移したら apply し直す。
+引数は node を直接呼んだときと同じ形で渡す。PowerShell は --pick 2,5 の 2,5 を配列にし、スクリプトの $args から渡すと 2 と 5 に分かれるので、
+配列はコンマでつなぎ直す（node を直接呼ぶと 2,5 のまま渡る）。
+スクリプトへのパイプ入力は中の node に自動では渡らないので、入力があるときだけ流す（session-search search ... | session-search show）。
+説明はこのブロックの中だけに書き、コードの行は ASCII だけにする。Windows PowerShell 5.1 は BOM の無いファイルを ANSI（日本語の Windows では cp932）で読み、
+UTF-8 の日本語の後ろの改行が食われることがある。ブロックの外の 1 行コメントに日本語を書くと、次のコードの行がコメントに入って何もせずに終わる。
+#>
+$cli = {{ printf "%s/containers/session-search/client/search/cli.ts" .chezmoi.sourceDir | squote }}
+$argv = @(foreach ($a in $args) { if ($a -is [array]) { $a -join ',' } else { $a } })
+if ($MyInvocation.ExpectingInput) { $input | & node $cli @argv } else { & node $cli @argv }
+exit $LASTEXITCODE

@@ -8,7 +8,7 @@
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 
-/** 送り先。session.sh と同じ環境変数で決める。 */
+/** 送り先。検索の CLI（session-search）と同じ環境変数で決める。 */
 export interface Target {
   url: string;
   index: string;

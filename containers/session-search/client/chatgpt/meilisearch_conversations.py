@@ -100,7 +100,7 @@ CONNECTION_ERRORS = (URLError, ConnectionError, TimeoutError, HTTPException)
 
 
 def add_common_args(parser: argparse.ArgumentParser) -> None:
-    # 既定の接続先は session.sh と、Pi・agy の取り込み（containers/session-search/client/lib/meilisearch.ts の targetFromEnv）と同じ環境変数で決める。
+    # 既定の接続先は検索の CLI（session-search）と、Pi・agy の取り込み（containers/session-search/client/lib/meilisearch.ts の targetFromEnv）と同じ環境変数で決める。
     parser.add_argument('--meili-url', default=os.environ.get('MEILISEARCH_URL') or DEFAULT_MEILI_URL,
                         help=f'Meilisearch の URL（既定は環境変数 MEILISEARCH_URL、なければ {DEFAULT_MEILI_URL}）')
     parser.add_argument('--index', default=os.environ.get('MEILISEARCH_INDEX') or DEFAULT_INDEX,

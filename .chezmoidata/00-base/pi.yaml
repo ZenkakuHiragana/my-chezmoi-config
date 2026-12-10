@@ -56,7 +56,7 @@ pi:
     tuiMode: fullscreen
     fullscreenScrollbar: auto
     hideThinkingBlock: true
-    shellCommandPrefix: 'export PATH="$HOME/.pi/agent/scripts:$PATH"'
+    shellCommandPrefix: 'export PATH="$HOME/.pi/agent/scripts:$PATH:$HOME/.local/bin"'
     defaultTools:
       - bash
     codemode:

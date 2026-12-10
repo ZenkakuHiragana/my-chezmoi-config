@@ -52,7 +52,7 @@ describe("aborting", () => {
 });
 
 describe("targetFromEnv", () => {
-  it("reads the same variables as session.sh, with the same defaults", () => {
+  it("reads the same variables as session-search, with the same defaults", () => {
     assert.deepEqual(targetFromEnv({}), { url: "http://127.0.0.1:7700", index: "conversations", apiKey: undefined });
     assert.deepEqual(targetFromEnv({ MEILISEARCH_URL: "http://h:7700//", MEILISEARCH_INDEX: "i", MEILISEARCH_API_KEY: "k" }),
       { url: "http://h:7700", index: "i", apiKey: "k" });

@@ -339,7 +339,7 @@ class SettingsFileTests(unittest.TestCase):
     def test_settings_contract(self):
         path = Path(__file__).resolve().parents[2] / 'meilisearch-settings.json'
         settings = json.loads(path.read_text(encoding='utf-8'))
-        # Any other setting (displayedAttributes, for example) would change what session.sh receives.
+        # Any other setting (displayedAttributes, for example) would change what session-search receives.
         self.assertEqual(set(settings), {'searchableAttributes', 'filterableAttributes', 'sortableAttributes', 'localizedAttributes', 'embedders'})
         self.assertEqual(settings['searchableAttributes'], ['question', 'reply', 'title'])  # the order ranks matches
         self.assertTrue({'source', 'cwd', 'conversation_id', 'project', 'timestamp'} <= set(settings['filterableAttributes']))

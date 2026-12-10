@@ -1,5 +1,5 @@
 // 会話索引（Meilisearch）を読み取りだけで使う MCP サーバー。
-// ツールは search と fetch の 2 つ。検索の手順は session.sh（../../search/cli.ts）と同じ ../../lib/search.ts を使い、ここは結果の形だけを決める。
+// ツールは search と fetch の 2 つ。検索の手順は検索の CLI（../../search/cli.ts）と同じ ../../lib/search.ts を使い、ここは結果の形だけを決める。
 // Meilisearch へは search（POST /search）、settings.get（GET /settings/embedders、/settings/pagination）、documents.get（GET /documents）だけを使う。
 // 鍵はこの 3 つの権限で作る（README の「MCP サーバー」）。
 import { readFileSync } from "node:fs";

@@ -1,4 +1,4 @@
-"""session.sh が意味検索の埋め込み設定名をインデックスの設定から読むことを検査する。"""
+"""session-search が意味検索の埋め込み設定名をインデックスの設定から読むことを検査する。"""
 import os
 import shutil
 import subprocess

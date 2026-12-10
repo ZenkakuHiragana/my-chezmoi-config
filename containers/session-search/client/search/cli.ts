@@ -1,4 +1,4 @@
-// 会話検索の索引を検索・表示する CLI（session.sh）。Pi は ~/.pi/agent/scripts/session.sh（これを node で呼ぶだけの入口）から、agy は node で直接呼ぶ。
+// 会話検索の索引を検索・表示する CLI（session-search）。Pi と agy は PATH の入口 ~/.local/bin/session-search（bash 用）か session-search.ps1（PowerShell 用）からこれを呼ぶ。
 // 検索の手順は ../lib/search.ts を MCP サーバーと共有する。ここは引数、出力の形、メッセージだけを決める。
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
@@ -6,9 +6,9 @@ import { targetFromEnv } from "../lib/meilisearch.ts";
 import { getDocument, InputError, NotFoundError, search, type Doc } from "../lib/search.ts";
 
 const help = String.raw`使い方:
-  session.sh search QUERY [QUERY ...] [オプション]
-  session.sh show [--full] [--pick N,N,...] [ID ...]
-  session.sh --help
+  session-search search QUERY [QUERY ...] [オプション]
+  session-search show [--full] [--pick N,N,...] [ID ...]
+  session-search --help
 
 過去の会話を検索・表示する。
 
@@ -46,14 +46,16 @@ show [--full] [--pick N,N,...] [ID ...]
                       ID 引数とは併用不可。範囲外は取得前にエラーにする。
 
 例:
-  session.sh search '検索語' --limit 3
-  session.sh show ID
-  session.sh search '' --conversation ID --offset 10 --limit 5
-  session.sh search '検索語' --limit 1 | session.sh show
-  mkdir -p /tmp/pi
-  session.sh search '認知負荷' '認知的負荷' --limit 15 | tee /tmp/pi/session-search.txt
+  session-search search '検索語' --limit 3
+  session-search show ID
+  session-search search '' --conversation ID --offset 10 --limit 5
+  session-search search '検索語' --limit 1 | session-search show
+  session-search search '認知負荷' '認知的負荷' --limit 15 | tee FILE
   # 保存した一覧を見て、存在する番号を選ぶ（例: 2番と5番）
-  session.sh show --pick 2,5 < /tmp/pi/session-search.txt
+  cat FILE | session-search show --pick 2,5
+
+  FILE は一覧を保存する一時ファイルのパス。例は bash と PowerShell のどちらでも動く。ただし Windows PowerShell 5.1 は空の引数 '' を渡せないので、
+  QUERY に '' を渡す例は動かない。
 
 -h, --help            この説明を表示する。サブコマンドの直後でも指定できる。
 
@@ -69,7 +71,7 @@ show [--full] [--pick N,N,...] [ID ...]
 
 class UsageError extends Error {}
 const usage = (message: string): never => { throw new UsageError(message + "。--help を参照してください。"); };
-const report = (message: string) => process.stderr.write("session.sh: " + message + "\n");
+const report = (message: string) => process.stderr.write("session-search: " + message + "\n");
 const oneLine = (text: string) => text.replace(/[\u0000-\u001f\u007f]+/g, " ");
 const target = targetFromEnv();
 
