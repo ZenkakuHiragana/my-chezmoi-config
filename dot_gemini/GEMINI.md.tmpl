@@ -10,7 +10,7 @@
 ## 追加のコンテキスト
 
 {{ if eq .chezmoi.os "windows" -}}
-- {{ template "prompt/session-recall.md" "`& \"$env:ProgramFiles\\Git\\bin\\bash.exe\" \"$HOME\\.pi\\agent\\scripts\\session.sh\"`" }}使い方は `--help` を付けて実行すると表示される。
+- {{ template "prompt/session-recall.md" "`& \"$env:ProgramFiles\\Git\\bin\\bash.exe\" \"$HOME\\.pi\\agent\\scripts\\session.sh\"`" }}使い方は `--help` を付けて実行すると表示される。サンドボックスの中では bash が起動せずネットワークにも届かないので、`BypassSandbox: true` で実行する。
 {{- else -}}
 - {{ template "prompt/session-recall.md" "`~/.pi/agent/scripts/session.sh`" }}使い方は `--help` を付けて実行すると表示される。
 {{- end }}
