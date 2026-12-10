@@ -1,6 +1,6 @@
 # containers
 
-このリポジトリで管理するコンテナ用の設定。chezmoi は配備しない（`.chezmoiignore` の `containers/**`）。
+このリポジトリで管理するコンテナ用の設定と、そのサービスを使う側のコード（ホストで動くものも含む）。chezmoi は配備しない（`.chezmoiignore` の `containers/**`）。ホストで動くコードは、使う側の設定（chezmoi のテンプレート）からリポジトリの中のパスを直接指して動かす。
 
 ## 構成の決まり
 

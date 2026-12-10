@@ -1,6 +1,6 @@
 # session-search
 
-会話ログ検索の Meilisearch と、その埋め込みを計算する Ollama 2 台の compose 一式。読み取り専用の MCP サーバーを足す上書きもある。
+会話ログ検索の Meilisearch と、その埋め込みを計算する Ollama 2 台の compose 一式。読み取り専用の MCP サーバーを足す上書きもある。索引を使う側のコードのうち、MCP サーバー、agy の取り込み、Meilisearch への接続ライブラリは `client/` にある（Pi と ChatGPT の取り込みは別の場所。`client/README.md`）。
 
 ## 構成
 
@@ -12,7 +12,7 @@
 | `compose.key.yaml` | 追跡 | Meilisearch にマスターキーをかける上書き |
 | `compose.mcp.yaml` | 追跡 | 会話索引を読み取りだけで使う MCP サーバー（`mcp`）を足す上書き |
 | `compose.oauth.yaml` | 追跡 | MCP サーバーの前に OAuth の門番（`oauth`）を置く上書き |
-| `client/` | 追跡 | 索引を使う側のコード。`client/mcp/` が MCP サーバーの実装（`search` と `fetch` の 2 ツール）。会話の取り込みの説明は `client/README.md` |
+| `client/` | 追跡 | 索引を使う側のコード。`client/mcp/` が MCP サーバーの実装（`search` と `fetch` の 2 ツール）、`client/agy/` が agy の取り込み、`client/lib/` が Meilisearch への接続。取り込み全体は `client/README.md` |
 | `meilisearch-config.toml` | 追跡 | Meilisearch 本体の設定。compose がマウントする |
 | `meilisearch-settings.json` | 追跡 | 会話インデックスの設定（検索項目と埋め込み）の正本 |
 | `apply-settings.sh` | 追跡 | `meilisearch-settings` サービスが実行する、設定を当てるスクリプト |
@@ -81,7 +81,7 @@ EMBED_INDEX_REMOTE=host.docker.internal:11435
 
 ## MCP サーバー
 
-会話索引を読み取りだけで使う MCP サーバー。ツールは `search` と `fetch` で、読める範囲は Pi の `session.sh` の `search` と `show` に揃えてある（複数の検索語、会話の中だけの検索と古い順の閲覧、期間、件数と続き、全文と元ログの場所）。違いは、件数の既定が 10（`session.sh` は 5）、`fetch` は 1 回に 1 件（複数読むときは呼び分ける）、実行中の会話（Pi の `PI_SESSION_ID`、agy の `ANTIGRAVITY_CONVERSATION_ID`）を除く仕組みが無いこと。鍵をかけた構成（`compose.key.yaml`）で使う。MCP の入口には認証が無いので、`127.0.0.1:8765` に届くものは鍵なしで会話を読める。Pi の会話には URL が無いので、`url` は ChatGPT の会話の結果にだけ付く（Pi の結果は引用のリンクにならない）。
+会話索引を読み取りだけで使う MCP サーバー。ツールは `search` と `fetch` で、読める範囲は Pi の `session.sh` の `search` と `show` に揃えてある（複数の検索語、会話の中だけの検索と古い順の閲覧、期間、件数と続き、全文と元ログの場所）。違いは、件数の既定が 10（`session.sh` は 5）、`fetch` は 1 回に 1 件（複数読むときは呼び分ける）、実行中の会話（Pi の `PI_SESSION_ID`、agy の `ANTIGRAVITY_CONVERSATION_ID`）を除く仕組みが無いこと。鍵をかけた構成（`compose.key.yaml`）で使う。MCP の入口には認証が無いので、`127.0.0.1:8765` に届くものは鍵なしで会話を読める。Pi と agy の会話には URL が無いので、`url` は ChatGPT の会話の結果にだけ付く（Pi と agy の結果は引用のリンクにならない）。
 
 1. 読み取り専用の鍵を作る。コンテナは `node` ユーザーで動くのでファイルは読めるようにし、`secrets/` を他のユーザーから見えなくする。マスターキーはコマンドの引数に出さない。
 

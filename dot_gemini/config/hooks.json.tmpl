@@ -1,0 +1,5 @@
+{{- /* agy の全体設定のフック。agy のループが終わるたび（Stop）に、その会話を会話検索の Meilisearch へ送る（containers/session-search/client/README.md の「agy」）。 */ -}}
+{{- /* containers/** は配置しないので、リポジトリの中のスクリプトを直接動かす。 */ -}}
+{{- $hook := printf "%s/containers/session-search/client/agy/hook.ts" .chezmoi.sourceDir -}}
+{{- $stop := dict "type" "command" "command" (printf "node %s" ($hook | quote)) "timeout" 10 -}}
+{{- dict "session-search" (dict "Stop" (list $stop)) | toPrettyJson }}

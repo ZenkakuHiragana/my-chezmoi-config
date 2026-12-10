@@ -1,16 +1,19 @@
 # 会話を Meilisearch に取り込む
 
-Pi のセッションと ChatGPT の会話を、Meilisearch の1つのインデックス（既定 `conversations`）へ取り込む。検索は `session.sh` と、読み取り専用の MCP サーバー（`containers/session-search/README.md` の「MCP サーバー」）で行う。
+Pi のセッション、agy（Antigravity CLI）の会話、ChatGPT の会話を、Meilisearch の1つのインデックス（既定 `conversations`）へ取り込む。検索は `session.sh` と、読み取り専用の MCP サーバー（`containers/session-search/README.md` の「MCP サーバー」）で行う。
 
 | 担当 | 場所 | 仕事 |
 |---|---|---|
 | インデックスの設定 | `containers/session-search/` の `meilisearch-settings.json` と compose のサービス `meilisearch-settings` | 検索項目と埋め込みの設定を当てる |
 | Pi | 拡張 `dot_pi/agent/extensions/pi-session-index/` | 応答が終わるたびに今のセッションを送る。`cli.ts` で全セッションをまとめて送る |
+| agy | `containers/session-search/client/agy/`（`hook.ts`・`cli.ts`）と、agy の全体設定のフック `dot_gemini/config/hooks.json.tmpl` | agy のループが終わるたび（`Stop`）にその会話を送る。`cli.ts` でメインの会話をまとめて送る |
 | ChatGPT | `scripts/import_chatgpt_meilisearch.py` | `chatgpt-local-backup-v0.4.0.user.js` が出力した ZIP、またはそれを展開したフォルダを送る |
+
+Meilisearch への接続（送信、タスクの待機と状態の照会）は `containers/session-search/client/lib/` にあり、agy の取り込みが使う。Pi の拡張は同じ内容の写し（`meilisearch.ts`）を持ち、MCP サーバー（`client/mcp/`）と `session.sh` は検索のための接続をそれぞれ自分で持つ。`containers/**` は chezmoi が配置しないので、`client/` の下のコードはリポジトリの中で直接動かす（コミット前の変更もすぐ効く）。
 
 送る側は埋め込みを知らない。文書を送ると、Meilisearch が設定に従って Ollama に埋め込みを計算させる。
 
-接続先は、拡張・Pi の CLI・ChatGPT の取り込み・`session.sh` が共通で環境変数 `MEILISEARCH_URL`（既定 `http://127.0.0.1:7700`）と `MEILISEARCH_INDEX`（既定 `conversations`）を読む。鍵をかけた Meilisearch につなぐときは、環境変数 `MEILISEARCH_API_KEY` に鍵を設定する。compose の `.env` はこれらのプロセスには渡らない。インデックス名を変えるときは、compose 側（`.env` か、compose を起動するシェル）と、Pi などを起動する環境の両方で `MEILISEARCH_INDEX` を設定する。Meilisearch・Ollama の構成は `containers/session-search/README.md` を参照。
+接続先は、拡張・Pi の CLI・agy のフックと CLI・ChatGPT の取り込み・`session.sh` が共通で環境変数 `MEILISEARCH_URL`（既定 `http://127.0.0.1:7700`）と `MEILISEARCH_INDEX`（既定 `conversations`）を読む。鍵をかけた Meilisearch につなぐときは、環境変数 `MEILISEARCH_API_KEY` に鍵を設定する。compose の `.env` はこれらのプロセスには渡らない。インデックス名を変えるときは、compose 側（`.env` か、compose を起動するシェル）と、Pi などを起動する環境の両方で `MEILISEARCH_INDEX` を設定する。Meilisearch・Ollama の構成は `containers/session-search/README.md` を参照。
 
 ## インデックスの設定
 
@@ -21,7 +24,7 @@ Pi のセッションと ChatGPT の会話を、Meilisearch の1つのインデ�
 
 失敗すると、このサービスは 0 以外の終了コードで終わり、理由をログに出す（`docker compose logs meilisearch-settings`）。設定が同じなら埋め込みは作り直されないので、毎回当ててよい。Meilisearch 側で同じ項目を手で変えても、次の `docker compose up` で戻る。
 
-主キーは、文書を送る側（拡張・CLI・ChatGPT の取り込み）が送信の URL に `?primaryKey=id` を付けて決める。インデックスに主キーがまだないときだけ効く。文書には `id` を含む項目が3つ（`id`、`conversation_id`、`message_id`）あり、主キーの推定に任せると失敗する。設定より先に文書が届いてインデックスができた場合も、後から設定を当てるときに埋め込みが作られる。ただし、そのときモデルが登録されていないと、設定のタスクが失敗する。モデルを登録してから `docker compose up meilisearch-settings` で当て直す。
+主キーは、文書を送る側（拡張・CLI・agy のフックと CLI・ChatGPT の取り込み）が送信の URL に `?primaryKey=id` を付けて決める。インデックスに主キーがまだないときだけ効く。文書には `id` を含む項目が3つ（`id`、`conversation_id`、`message_id`）あり、主キーの推定に任せると失敗する。設定より先に文書が届いてインデックスができた場合も、後から設定を当てるときに埋め込みが作られる。ただし、そのときモデルが登録されていないと、設定のタスクが失敗する。モデルを登録してから `docker compose up meilisearch-settings` で当て直す。
 
 ### 埋め込み
 
@@ -49,6 +52,44 @@ node ~/.pi/agent/extensions/pi-session-index/cli.ts [セッション.jsonl ...]
 - 引数を省くと `<Pi のフォルダ>/sessions/<作業フォルダ>/<セッション>.jsonl` をすべて読む。Pi のフォルダは環境変数 `PI_CODING_AGENT_DIR`、なければ `~/.pi/agent`。引数には任意の場所のセッションファイルを指定できる。セッションの見出し行がないファイルは、失敗ではなくスキップとして数える。
 - セッションごとに送信し、失敗しても次を続ける。送信後、最後のタスクが終わるのを待って全タスクの状態を調べ、成功以外は失敗として報告する。未完了のタスクを待ち直すことはしない。
 - `sent <会話> task=<番号> docs=<件数>`、`wait task=<番号> sessions=<件数>`、`ok <会話> docs=<件数>` を標準出力に、失敗は `failed <会話> [task=<番号>]: <理由>` を標準エラーに出す。最後に要約の JSON（`conversations`、`documents`、`skipped`、`failed`）を出す。失敗がなければ終了コード 0、あれば 1。
+
+## agy
+
+agy の会話一覧 `~/.gemini/antigravity-cli/conversation_summaries.db` の `conversation_summaries` 表と、会話ごとの記録 `~/.gemini/antigravity-cli/brain/<会話ID>/.system_generated/logs/transcript_full.jsonl` を読む。
+
+- 会話の本体は `conversations/<会話ID>.db` で、agy はこれで会話を再開する。中身は protobuf なので読まず、agy が本体から書き出す記録を読む。その代わり、記録が本体のステップの一部を欠くことと、巻き戻した枝の古い行を残していることを受け入れる（「文書」節）。
+- 同じフォルダの `transcript.jsonl` は、長い項目を切り詰めた版なので読まない。
+- 送るのは、agy CLI のメインの会話でステップのあるものだけ。次の会話は送らず、`skipped` に数える。
+  - サブエージェントの会話（会話一覧の `parent_conversation_id` が空でない）
+  - Antigravity のデスクトップ版の会話（同じ一覧に載る。`app_data_dir` が `antigravity-cli` でない）
+  - ステップの無い会話（`step_count` が 0。記録も作られない）
+- 送るはずの会話に記録が無いことと、会話一覧に無い会話 ID は失敗にする。agy が記録や一覧の書き方を変えたことを知らせるため。ただし、一覧の値の意味（`app_data_dir` の値など）が変わると、失敗にならずに全部が `skipped` になる。
+- `title` と `cwd` は会話一覧から取る（`cwd` は `workspace_uris` の先頭。file URI ならパスにする）。
+- 検索の `session.sh` は、agy がコマンドの環境に設定する `ANTIGRAVITY_CONVERSATION_ID`（実行中の会話の ID）の会話を結果から除く（Pi の `PI_SESSION_ID` と同じ）。MCP サーバーには除く仕組みが無い。
+- 会話一覧は WAL 形式の SQLite なので、agy が動いていないときに読むと、読むだけでも `conversation_summaries.db-shm` と `-wal` が残る。agy 自身が開いても作るファイルで、害は無い。
+
+### ループが終わるたびに送る
+
+agy の全体設定のフック（`~/.gemini/config/hooks.json`）が、agy のループが終わるたび（`Stop`）にリポジトリの `containers/session-search/client/agy/hook.ts` を起動する。止めるときは、`dot_gemini/config/hooks.json.tmpl` の `session-search` に `"enabled": false` を足して `chezmoi apply` する（`hooks.md` の Hook Spec Fields）。
+
+- フックは agy のループを止めるので、`hook.ts` は会話 ID を受け取ると、送信を切り離した子プロセスに任せてすぐ `{}` を返す。
+- 子プロセスはその会話の文書をすべて送り、Meilisearch の処理が終わるのを最大60秒待つ。それでも処理中なら、何も書かずに待つのをやめる。そのため、60秒を過ぎてから失敗したタスクは記録されない。子プロセスは送信と60秒の待ちを合わせた時間より長くは残らないが、同時に動く子プロセスの数は抑えない。
+- `Stop` は、バックグラウンドのタスクを待つ間など、1つのユーザー発言の途中でも起きる（観測）。そのときはその時点までの返答を送り、次の `Stop` で置き換わる。
+- サブエージェントのループが終わったときも起動されるが、何も送らない。
+- 失敗は画面に出せない（agy の `Stop` フックの出力では表示できない）。代わりに `~/.gemini/antigravity-cli/session-search-hook.log` へ「時刻 failed <会話 ID、または会話一覧のパス> [task=<番号>]: <理由>」を1行追記する。成功しても前の失敗の行は消えず、ファイルを消す仕組みも無いので、要らなくなったら手で消す。成功や待機中であることは書かないので、ログが空でもフックが動いているとは限らない。
+- フック自身の失敗（入力が読めない、子プロセスを起動できない）は、標準エラーに理由を出して終了コード 1 で終わる。agy はこれを記録して続ける（`hooks.md` の Error Handling）。agy がフックを読み込んだかは、agy のログ（`~/.gemini/antigravity-cli/log/cli-*.log`）の `loaded <件数> named hooks from <件数> hooks.json file(s)` の行で分かる。
+- 毎回会話全体を送るので、失敗した分は、その会話で次にループが終わったときか、まとめて送るときに送られる。
+- 同じ会話の送信が重なると、先に読んだ内容が後から届いて上書きすることがある。その会話で次にループが終わったときか、まとめて送るときに直る。
+
+### まとめて送る
+
+```text
+node containers/session-search/client/agy/cli.ts
+```
+
+- 会話一覧の会話をすべて調べ、上の条件に当たる会話を送る。引数は取らない。
+- リポジトリの作業ディレクトリで実行する（どこからでも絶対パスで実行できる）。
+- 出力、報告、終了コードは Pi の `cli.ts` と同じ形（ラベルは会話 ID、`wait` 行の件数は `conversations=`）。会話一覧が読めなければ、その失敗を1件報告する。
 
 ## ChatGPT
 
@@ -88,23 +129,26 @@ Python 3.10 以上の標準ライブラリだけを使う。リポジトリの�
 
 ## 文書
 
-1文書は、ユーザー発言1つと、それに答える AI の本文を連結したもの。Pi の文書の形は拡張の `documents.ts` だけが決める。ツール出力、思考、ツール呼び出し、拡張機能が差し込んだ発言（Pi の `custom_message`）は含めない。
+1文書は、ユーザー発言1つと、それに答える AI の本文を連結したもの。Pi の文書の形は拡張の `documents.ts` だけが、agy の文書の形は `client/agy/documents.ts` だけが決める。ツール出力、思考、ツール呼び出し、拡張機能が差し込んだ発言（Pi の `custom_message`）、agy のシステムの発言と圧縮の要約は含めない。
 
 | 項目 | 内容 |
 |---|---|
-| `id` | `pi_<セッションID>_<発言ID>` または `chatgpt_<会話ID>_<発言ID>` |
-| `source` | `pi` または `chatgpt` |
-| `conversation_id`, `message_id` | セッションまたは会話の ID と、ユーザー発言の ID |
+| `id` | `pi_<セッションID>_<発言ID>`、`agy_<会話ID>_<step 番号>`、または `chatgpt_<会話ID>_<発言ID>` |
+| `source` | `pi`、`agy`、または `chatgpt` |
+| `conversation_id`, `message_id` | セッションまたは会話の ID と、ユーザー発言の ID。agy の発言には ID が無いので `<会話ID>_<step 番号>` とする。検索側は `source`・`message_id`・`timestamp` が同じ文書を同じ発言のコピーとみなすが、step 番号は会話をまたぐと重なるので、会話 ID を含める |
 | `timestamp` | ユーザー発言の時刻（Unix エポックからのミリ秒）。記録がなければ省く |
 | `question`, `reply` | ユーザー発言と、AI の本文（複数の応答を空行で連結） |
-| `title` | Pi はセッション名、ChatGPT は会話タイトル。なければ省く |
-| `cwd` | Pi の作業フォルダ。記録された文字列のまま |
+| `title` | Pi はセッション名、agy は会話一覧の題名、ChatGPT は会話タイトル。なければ省く |
+| `cwd` | Pi の作業フォルダ（記録された文字列のまま）。agy は会話一覧の先頭の作業フォルダ（file URI ならパスにしたもの） |
 | `project` | ChatGPT の ZIP に記録されたプロジェクト名。展開済みフォルダでは省く |
 | `source_path`, `source_member` | 元のファイルの絶対パスと、ZIP 内のパス（ZIP のときだけ） |
 
 - Pi の返答は、各 AI 発言から親をたどって最も近いユーザー発言のものとする。分岐して使われなかった枝の返答も同じ文書に入る。
+- agy の返答は、記録を `step_index` 順に並べたとき、直前にあるユーザー発言（`USER_INPUT`）のものとする。記録の行は `step_index` 順に書かれるとは限らない（前後の行の入れ替わりが複数の会話にある）。巻き戻すと、同じ `step_index` が別の種類の行で書き直されることもある（観測は1会話）。そこで、種類を問わず `step_index` ごとに後に書かれた行を使う。巻き戻した後にまだ書き直されていない古い行は残り、その位置の直前のユーザー発言の返答に入る。古い行にユーザー発言があれば、それも返答付きの別の文書として残る。質問は `<USER_REQUEST>` の中身だけで、スラッシュコマンドの展開などは含めない。
 - ChatGPT は抽出スクリプトの Markdown と同じ規則で、表示中の分岐を選び、本文を取り出す。`current_node` がないか `mapping` に見つからなければ、`create_time` が最も新しい末端の発言を使う。`create_time` が数値でない場合（これまでのエクスポートでは見つかっていない）は、選ぶ末端が抽出スクリプトと異なることがある。ツール宛ての発言、ツールの出力、思考は読取モジュールの `visible()` で除く。画像は含めない。
-- Pi のセッションファイルは、改行で終わっていない最後の行（Pi が書き込み中の行）だけは読めなくてもよい。それ以外の行が読めなければ、そのセッションを失敗にする。
+- Pi のセッションファイルと agy の記録は、改行で終わっていない最後の行（書き込み中の行）だけは読めなくてもよい。それ以外の行が読めなければ、そのセッションを失敗にする。
+- agy の記録で、ユーザー発言が `<USER_REQUEST>` で包まれていない、ユーザー発言が1つも無い、文書に使う種類（`USER_INPUT` と `PLANNER_RESPONSE`）の行の `step_index` が整数でない、のどれかに当たれば、その会話を失敗にする（agy の形式が変わったことを知らせる）。他の種類の行は読み飛ばす。
+- agy の記録には、会話の本体にあるステップが欠けていることがある。欠けたまま文書にする。2026-12-10 の一括取り込みの時点では、メインの会話 28 件で、会話一覧のステップ数の合計 5,595 に対して、記録にある `step_index` は 5,427 種類。差のうち 145 は1会話（先頭の 144 と途中の 1。その会話の文書は2件しかできない）で、残りは 16 会話に数件ずつ散る。agy 1.5.22 で、取り消し・中断したステップが記録から漏れる不具合が直っている。
 - ChatGPT の `mapping` がない会話は失敗にする（抽出スクリプトは空の Markdown を作る）。
 - 返答のないユーザー発言は文書にしない。分岐の切り替えなどで消えた発言の文書は削除しない。
 - Pi の分岐（fork）したセッションは親の発言をコピーして持つので、同じやり取りが別の `id` で二重に入る。
@@ -116,6 +160,7 @@ Python 3.10 以上の標準ライブラリだけを使う。リポジトリの�
 python -B -m unittest discover -s scripts -p test_import_meilisearch.py -v
 python -B -m unittest discover -s scripts -p test_chatgpt_export.py -v
 node --test 'dot_pi/agent/extensions/pi-session-index/*.test.ts'
+node --test 'containers/session-search/client/lib/*.test.ts' 'containers/session-search/client/agy/*.test.ts'
 ```
 
 外部サーバーには接続しない。一時ファイルは Windows では `~/AppData/Local/Temp/pi/`、それ以外では `/tmp/pi/` 以下に置く。

@@ -322,8 +322,8 @@ function errorResult(tool: string, error: unknown) {
   return { content: [{ type: "text" as const, text: message }], isError: true };
 }
 
-const DATA = "索引は、Pi（コーディングエージェント）のセッションと ChatGPT の会話を、ユーザーの発言 1 つとそのターンの返答を 1 件として収めたもの。"
-  + "出典（source）は pi か chatgpt。日時は日本時間。";
+const DATA = "索引は、Pi（コーディングエージェント）のセッション、agy（Antigravity CLI）の会話、ChatGPT の会話を、ユーザーの発言 1 つとそのターンの返答を 1 件として収めたもの。"
+  + "出典（source）は pi、agy、chatgpt のどれか。日時は日本時間。";
 
 export function createMcpServer(target: Target): McpServer {
   const server = new McpServer({ name: "session-search", version: "0.2.0" });
@@ -333,7 +333,7 @@ export function createMcpServer(target: Target): McpServer {
       + "検索語を複数渡すと、それぞれ検索して順位ごとに交互に拾い、同じ会話・同じ発言のコピーを 1 件にまとめる（matched_queries にどの検索語に当たったか）。"
       + "conversation を渡すとその会話の中だけを検索し、検索語を空文字 1 つにするとその会話のやり取りを古い順に返す（前後の経緯を読むときに使う）。"
       + "続きは offset に前回の offset と limit の和を渡す。結果が空のときは note に理由がある。"
-      + "各結果の title は日時と題名、text は出典（pi は作業フォルダ、chatgpt はプロジェクト）と、一致箇所の周りの発言（Q）と返答（A）の抜粋。全文は fetch で読む。",
+      + "各結果の title は日時と題名、text は出典（pi と agy は作業フォルダ、chatgpt はプロジェクト）と、一致箇所の周りの発言（Q）と返答（A）の抜粋。全文は fetch で読む。",
     inputSchema: {
       queries: z.array(z.string().trim()).min(1).describe("検索語の一覧。日本語でも英語でもよい。言い換えを並べると取りこぼしが減る。会話を古い順に読むときは [\"\"]"),
       conversation: z.string().trim().min(1).optional().describe("この会話の中だけを見る。search や fetch の結果の id（やり取りの ID）か、metadata.conversation_id"),
