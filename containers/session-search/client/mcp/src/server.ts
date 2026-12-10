@@ -43,7 +43,7 @@ const fetchResultSchema = z.object({
 export type SearchResults = z.infer<typeof searchResultsSchema>;
 export type FetchResult = z.infer<typeof fetchResultSchema>;
 
-/** 索引の 1 件。1 つのやり取り（ユーザー発言 1 つと、そのターンの返答）。項目は scripts/import_meilisearch.md を参照。 */
+/** 索引の 1 件。1 つのやり取り（ユーザー発言 1 つと、そのターンの返答）。項目は containers/session-search/client/README.md を参照。 */
 export interface Doc {
   id: string;
   conversation_id: string;

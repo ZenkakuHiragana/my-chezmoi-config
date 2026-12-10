@@ -2,7 +2,7 @@
 # 読ませ方と鍵の作り方は README の「MCP サーバー」を参照。
 services:
   mcp:
-    build: ./mcp
+    build: ./client/mcp
     restart: unless-stopped
     depends_on:
       - meilisearch

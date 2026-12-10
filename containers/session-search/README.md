@@ -12,7 +12,7 @@
 | `compose.key.yaml` | 追跡 | Meilisearch にマスターキーをかける上書き |
 | `compose.mcp.yaml` | 追跡 | 会話索引を読み取りだけで使う MCP サーバー（`mcp`）を足す上書き |
 | `compose.oauth.yaml` | 追跡 | MCP サーバーの前に OAuth の門番（`oauth`）を置く上書き |
-| `mcp/` | 追跡 | MCP サーバーの実装（`search` と `fetch` の 2 ツール） |
+| `client/` | 追跡 | 索引を使う側のコード。`client/mcp/` が MCP サーバーの実装（`search` と `fetch` の 2 ツール）。会話の取り込みの説明は `client/README.md` |
 | `meilisearch-config.toml` | 追跡 | Meilisearch 本体の設定。compose がマウントする |
 | `meilisearch-settings.json` | 追跡 | 会話インデックスの設定（検索項目と埋め込み）の正本 |
 | `apply-settings.sh` | 追跡 | `meilisearch-settings` サービスが実行する、設定を当てるスクリプト |
@@ -36,7 +36,7 @@ docker compose up -d
 docker compose down            # -v を付けると Ollama に登録したモデルと、門番の登録・トークンが消える
 ```
 
-`docker compose up` のたびに、サービス `meilisearch-settings` が `meilisearch-settings.json` をインデックス（環境変数 `MEILISEARCH_INDEX`、既定 `conversations`）に当てて終わる。インデックスがなければ作る。`.env` に書いた `MEILISEARCH_INDEX` は compose にだけ効く。結果は `docker compose logs meilisearch-settings` で見られる。会話の取り込みは `scripts/import_meilisearch.md` を参照。
+`docker compose up` のたびに、サービス `meilisearch-settings` が `meilisearch-settings.json` をインデックス（環境変数 `MEILISEARCH_INDEX`、既定 `conversations`）に当てて終わる。インデックスがなければ作る。`.env` に書いた `MEILISEARCH_INDEX` は compose にだけ効く。結果は `docker compose logs meilisearch-settings` で見られる。会話の取り込みは `client/README.md` を参照。
 
 ## モデルの登録（初回だけ）
 
@@ -96,7 +96,7 @@ EMBED_INDEX_REMOTE=host.docker.internal:11435
 
 2. `.env` の `COMPOSE_FILE` に `compose.mcp.yaml` を並べて（`compose.yaml,compose.key.yaml,compose.mcp.yaml`。区切りは `COMPOSE_PATH_SEPARATOR=,`）、`docker compose up -d --build` する。
 
-エンドポイントは `http://127.0.0.1:8765/mcp`（POST だけ）。`mcp/` を変えたら `docker compose up -d --build mcp`。鍵を作り直したら `secrets/search_key.txt` を替えて `docker compose up -d --force-recreate mcp`。古い鍵は `GET /keys` で探して `DELETE /keys/<uid>` で消す（マスターキーで）。
+エンドポイントは `http://127.0.0.1:8765/mcp`（POST だけ）。`client/mcp/` を変えたら `docker compose up -d --build mcp`。鍵を作り直したら `secrets/search_key.txt` を替えて `docker compose up -d --force-recreate mcp`。古い鍵は `GET /keys` で探して `DELETE /keys/<uid>` で消す（マスターキーで）。
 
 ## OAuth の門番
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Meilisearch の会話インデックスを検索・表示する。引数解析・HTTP・整形は Node.js の標準機能を使う。
 # 検索の手順（複数検索の統合、会話の指定、期間、ページ送り）や、show で読める項目を変えたら、
-# 同じことをする MCP サーバー（containers/session-search/mcp/src/server.ts）も揃える。
+# 同じことをする MCP サーバー（containers/session-search/client/mcp/src/server.ts）も揃える。
 exec node -e "$(cat <<'JS'
 const { parseArgs } = require("node:util");
 const { readFileSync } = require("node:fs");
