@@ -7,7 +7,7 @@ Pi のセッション、agy（Antigravity CLI）の会話、ChatGPT の会話を
 | インデックスの設定 | `containers/session-search/` の `meilisearch-settings.json` と compose のサービス `meilisearch-settings` | 検索項目と埋め込みの設定を当てる |
 | Pi | `containers/session-search/client/pi/`（拡張の `index.ts`・`cli.ts`）と、Pi の設定 `dot_pi/agent/modify_settings.json` の `extensions` | 応答が終わるたびに今のセッションを送る。`cli.ts` で全セッションをまとめて送る |
 | agy | `containers/session-search/client/agy/`（`hook.ts`・`cli.ts`）と、agy の全体設定のフック `dot_gemini/config/hooks.json.tmpl` | agy のループが終わるたび（`Stop`）にその会話を送る。`cli.ts` でメインの会話をまとめて送る |
-| ChatGPT | `scripts/import_chatgpt_meilisearch.py` | `chatgpt-local-backup-v0.4.0.user.js` が出力した ZIP、またはそれを展開したフォルダを送る |
+| ChatGPT | `containers/session-search/client/chatgpt/import_chatgpt_meilisearch.py` | `chatgpt-local-backup-v0.4.0.user.js` が出力した ZIP、またはそれを展開したフォルダを送る |
 
 Meilisearch への接続（送信、タスクの待機と状態の照会、`lib/meilisearch.ts`）と、まとめて送ったあとの報告（`lib/batches.ts`）は `containers/session-search/client/lib/` にあり、Pi と agy の取り込みが使う。MCP サーバー（`client/mcp/`）と `session.sh` は検索のための接続をそれぞれ自分で持つ。`containers/**` は chezmoi が配置しないので、`client/` の下のコードはリポジトリの中で直接動かす（コミット前の変更もすぐ効く）。Pi は設定の `extensions` で `client/pi/` を、agy は全体設定のフックで `client/agy/hook.ts` を指す。
 
@@ -94,7 +94,7 @@ node containers/session-search/client/agy/cli.ts
 ## ChatGPT
 
 ```text
-python -B scripts/import_chatgpt_meilisearch.py <バックアップのZIP> <展開済みフォルダ>
+python -B containers/session-search/client/chatgpt/import_chatgpt_meilisearch.py <バックアップのZIP> <展開済みフォルダ>
 ```
 
 Python 3.10 以上の標準ライブラリだけを使う。リポジトリの作業ディレクトリで実行する。`<バックアップのZIP>` は抽出スクリプトが保存した ZIP、`<展開済みフォルダ>` はそれを展開したフォルダのパスに置き換える。どちらか一方だけでもよい。
@@ -157,9 +157,9 @@ Python 3.10 以上の標準ライブラリだけを使う。リポジトリの�
 ## 検査
 
 ```text
-python -B -m unittest discover -s scripts -p test_import_meilisearch.py -v
-python -B -m unittest discover -s scripts -p test_chatgpt_export.py -v
+python -B -m unittest discover -s containers/session-search/client/chatgpt -p 'test_*.py' -v
 node --test 'containers/session-search/client/*/*.test.ts'
+node --test scripts/test_chatgpt_backup.cjs
 ```
 
 外部サーバーには接続しない。一時ファイルは Windows では `~/AppData/Local/Temp/pi/`、それ以外では `/tmp/pi/` 以下に置く。

@@ -3,7 +3,7 @@
 
 送信と報告をここで決める。会話の読取りと文書化は import_chatgpt_meilisearch.py と
 chatgpt_export.py が担当する。インデックスの設定は containers/session-search/ の compose が当てる。
-Pi のセッションは Pi の取り込み（containers/session-search/client/pi）が同じインデックスへ送る。
+Pi と agy の会話は、それぞれの取り込み（containers/session-search/client/pi、client/agy）が同じインデックスへ送る。
 """
 
 from __future__ import annotations

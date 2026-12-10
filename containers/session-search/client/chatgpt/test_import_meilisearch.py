@@ -337,7 +337,7 @@ class SettingsFileTests(unittest.TestCase):
     """The index settings the compose service applies. Changing the indexing embedder's url, request or response re-embeds every document."""
 
     def test_settings_contract(self):
-        path = Path(__file__).resolve().parents[1] / 'containers' / 'session-search' / 'meilisearch-settings.json'
+        path = Path(__file__).resolve().parents[2] / 'meilisearch-settings.json'
         settings = json.loads(path.read_text(encoding='utf-8'))
         # Any other setting (displayedAttributes, for example) would change what session.sh receives.
         self.assertEqual(set(settings), {'searchableAttributes', 'filterableAttributes', 'sortableAttributes', 'localizedAttributes', 'embedders'})

@@ -282,7 +282,8 @@ with tempfile.TemporaryDirectory(dir=root) as work:
     print(json.dumps({'messages': messages, 'documents': documents}, ensure_ascii=True))
 `;
   const readArchive = entries => {
-    const py = spawnSync('python', ['-B', '-c', python, path.resolve(__dirname)], {input:JSON.stringify(Object.fromEntries(entries)),encoding:'utf8'});
+    // 取り込みの読み取りモジュールは containers/session-search/client/chatgpt にある。
+    const py = spawnSync('python', ['-B', '-c', python, path.resolve(__dirname, '..', 'containers', 'session-search', 'client', 'chatgpt')], {input:JSON.stringify(Object.fromEntries(entries)),encoding:'utf8'});
     assert.equal(py.status, 0, `python failed: ${py.error || py.stderr}`);
     return JSON.parse(py.stdout);
   };
