@@ -281,3 +281,74 @@ test("HTTP の入口は POST /mcp だけを受け、不正な要求を受けて�
     await new Promise((resolve) => http.close(resolve));
   }
 });
+
+test("検索語を省略すると、会話なしは全会話を新しい順、会話ありはその会話を古い順に返す", async () => {
+  await withServer(meiliStub({ "": [piHit] }), async (client, calls) => {
+    const all = await client.callTool({ name: "search", arguments: {} });
+    assert.equal(all.isError, undefined);
+    assert.deepEqual(calls.map((c) => c.path), ["/search"]);
+    assert.equal(calls[0].body.q, "");
+    assert.equal(calls[0].body.hybrid, undefined);
+    assert.deepEqual(calls[0].body.sort, ["timestamp:desc"]);
+    assert.equal(structured(all).results[0].id, "pi_c1_m1");
+  });
+  const uuid = "01a258a4-553b-72fe-a493-a3ab09498396";
+  await withServer(meiliStub({ "": [] }), async (client, calls) => {
+    await client.callTool({ name: "search", arguments: { conversation: uuid } });
+    assert.deepEqual(calls[0].body.filter, ['conversation_id = "' + uuid + '"']);
+    assert.deepEqual(calls[0].body.sort, ["timestamp:asc"]);
+  });
+});
+
+test("sort は検索語ありでも指定を受け付け、relevance では日時順にしない", async () => {
+  await withServer(meiliStub({ SSH: [piHit] }), async (client, calls) => {
+    const result = await client.callTool({ name: "search", arguments: { queries: ["SSH"], sort: "relevance" } });
+    assert.equal(result.isError, undefined);
+    const search = calls.find((c) => c.path === "/search")!;
+    assert.ok(search.body.hybrid);
+    assert.equal(search.body.sort, undefined);
+  });
+  await withServer(meiliStub({ SSH: [piHit] }), async (client) => {
+    const bad = await client.callTool({ name: "search", arguments: { queries: ["SSH"], sort: "random" } }).catch((e: unknown) => e);
+    assert.ok(bad instanceof Error || (bad as any).isError === true);
+  });
+});
+
+test("fetch は context・before・after を指定したときだけ before と after を付ける", async () => {
+  const at = (i: number) => TS + i * 60000;
+  const turns = [0, 1, 2].map((i) => hit("t" + i, "conv", { timestamp: at(i) }));
+  const doc = { id: "t1", conversation_id: "conv", source: "pi", message_id: "t1", timestamp: at(1), question: "Q1", reply: "A1" };
+  const stub = meiliStub({}, { t1: doc });
+  await withServer((path, body) => {
+    if (path !== "/search") return stub(path, body);
+    const prev = body.sort[0] === "timestamp:desc";
+    assert.deepEqual(body.filter, ['conversation_id = "conv"', (prev ? "timestamp <= " : "timestamp >= ") + at(1)]);
+    return [200, { hits: prev ? [turns[1], turns[0]] : turns.slice(1) }];
+  }, async (client) => {
+    const plain = await client.callTool({ name: "fetch", arguments: { id: "t1" } });
+    assert.equal("before" in structured(plain), false);
+    assert.equal("after" in structured(plain), false);
+
+    const around = await client.callTool({ name: "fetch", arguments: { id: "t1", context: 1 } });
+    assert.equal(around.isError, undefined);
+    assert.deepEqual(structured(around).before.map((r: any) => r.id), ["t0"]);
+    assert.deepEqual(structured(around).after.map((r: any) => r.id), ["t2"]);
+    assert.equal(structured(around).text, "Q:\nQ1\n\nA:\nA1");
+
+    const onlyBefore = await client.callTool({ name: "fetch", arguments: { id: "t1", before: 1 } });
+    assert.deepEqual(structured(onlyBefore).before.map((r: any) => r.id), ["t0"]);
+    assert.deepEqual(structured(onlyBefore).after, []);
+
+    const zero = await client.callTool({ name: "fetch", arguments: { id: "t1", after: 0 } });
+    assert.deepEqual(structured(zero).before, []);
+    assert.deepEqual(structured(zero).after, []);
+  });
+});
+
+test("fetch で context と before・after を併用すると、理由を返す", async () => {
+  const doc = { id: "t1", conversation_id: "conv", source: "pi", message_id: "t1", timestamp: TS, question: "Q1", reply: "A1" };
+  await withServer(meiliStub({ "": [] }, { t1: doc }), async (client) => {
+    const result = await client.callTool({ name: "fetch", arguments: { id: "t1", context: 1, before: 1 } });
+    assert.equal(result.isError, true);
+  });
+});

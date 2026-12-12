@@ -83,7 +83,7 @@ describe("talking to Meilisearch", () => {
   });
 
   it("checks the request before asking Meilisearch", async () => {
-    await assert.rejects(search(fake.target, { queries: [], limit: 1, offset: 0 }), InputError);
+    await assert.rejects(search(fake.target, { queries: [], sort: "relevance", limit: 1, offset: 0 }), InputError);
     await assert.rejects(search(fake.target, { queries: [""], limit: 1, offset: 0 }), /空の検索語/);
     await assert.rejects(search(fake.target, { queries: ["x"], since: "2026-13-01", limit: 1, offset: 0 }), /YYYY-MM-DD/);
     assert.deepEqual(fake.requests, []);

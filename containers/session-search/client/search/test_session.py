@@ -23,7 +23,7 @@ CONV = "01a149fd-cca5-760f-b33a-e1ce473155c1"
 TARGET = f"pi_{CONV}_5d77358b"
 DAY = 1794528000000  # 2026-11-13 00:00 UTC
 SHOW_FIELDS = {
-    "id", "source", "message_id", "timestamp", "title", "cwd", "project", "question", "reply",
+    "id", "source", "conversation_id", "message_id", "timestamp", "title", "cwd", "project", "question", "reply",
     "source_path", "source_member"}
 
 
@@ -163,7 +163,8 @@ class SessionTest(unittest.TestCase):
                 code, out, err = self.run_cli(*args)
                 self.assertEqual((code, err), (0, ""))
                 self.assertTrue(out.startswith("使い方:"))
-                self.assertIn("search QUERY", out)
+                self.assertIn("search [QUERY ...]", out)
+                self.assertIn("--sort relevance|newest|oldest", out)
                 self.assertIn("show [--full]", out)
                 self.assertIn("ID は検索結果", out)
                 self.assertIn("「取得できる検索結果はここまでです」が末尾を示す", out)
@@ -172,7 +173,9 @@ class SessionTest(unittest.TestCase):
 
     def test_usage_errors(self):
         for args in [
-            (), ("list",), ("search",), ("search", ""), ("search", "q", "--source", "pi"),
+            (), ("list",), ("search", ""), ("search", "q", "--source", "pi"),
+            ("search", "q", "--sort", "random"), ("search", "q", "--sort"), ("search", "--sort", "relevance"),
+            ("search", "", "--sort", "relevance", "--conversation", TARGET),
             ("search", "q", "--limit", "0"), ("search", "q", "--offset", "x"), ("search", "q", "--since", "2026-02-30"),
             ("search", "q", "--limit"), ("search", "q", "--conversation", ""),
             ("search", "q", "--conversation", "--since", "2026-01-01"), ("show", "--all"), ("toString",)]:
@@ -214,6 +217,47 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(body["cropMarker"], "…")
         self.assertNotIn("showPerformanceDetails", body)
         self.assertNotIn("retrieveVectors", body)
+
+    def test_search_without_query_is_newest_first_across_conversations(self):
+        self.respond(found([hit("pi_a_1", "a", timestamp=DAY + 2)]))
+        code, out, err = self.run_cli("search", "--limit", "2", env={"PI_SESSION_ID": "now"})
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(out.startswith("pi_a_1  [1]  "), out)
+        self.assertNotIn("検索: ", out)  # no query: nothing to attribute
+        [body] = self.bodies()
+        self.assertEqual(body["q"], "")
+        self.assertEqual(body["sort"], ["timestamp:desc"])
+        self.assertNotIn("hybrid", body)
+        self.assertEqual(body["distinct"], "conversation_id")
+        self.assertEqual(body["filter"], ['conversation_id != "now"'])
+
+    def test_search_without_query_in_a_conversation_is_oldest_first(self):
+        self.respond({"conversation_id": CONV}, found([hit(f"pi_{CONV}_a", "a")]))
+        code, out, err = self.run_cli("search", "--conversation", TARGET)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(f"pi_{CONV}_a", out)
+        self.assertEqual(len(self.fake.requests), 2)
+        body = self.bodies()[1]
+        self.assertEqual(body["q"], "")
+        self.assertEqual(body["sort"], ["timestamp:asc"])
+        self.assertNotIn("distinct", body)
+
+    def test_sort_option_sets_the_order_of_a_query(self):
+        for sort, first in [("newest", "pi_b"), ("oldest", "pi_a"), ("relevance", "pi_a")]:
+            with self.subTest(sort=sort):
+                self.fake.requests.clear()
+                self.respond(found([hit("pi_a", "a"), hit("pi_b", "b", DAY + 1)]))
+                code, out, err = self.run_cli("search", "q", "--sort", sort, "--limit", "1")
+                self.assertEqual((code, err), (0, ""))
+                self.assertTrue(out.startswith(first), out)
+                self.assertIn("hybrid", self.bodies()[-1])
+
+    def test_show_before(self):
+        center = document(TARGET, conversation_id=CONV)
+        self.respond(center, found([center, document("pi_prior", timestamp=DAY - 1)]))
+        code, out, err = self.run_cli("show", TARGET, "--before", "1")
+        self.assertEqual((code, err), (0, ""))
+        self.assertLess(out.index("pi_prior"), out.index(TARGET))
 
     def test_copies_are_removed_across_pages_without_saved_state(self):
         first = hit("pi_first_m", "m")

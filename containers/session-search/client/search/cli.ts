@@ -3,18 +3,19 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { targetFromEnv } from "../lib/meilisearch.ts";
-import { getDocument, InputError, NotFoundError, search, type Doc } from "../lib/search.ts";
+import { getDocument, InputError, NotFoundError, search, surrounding, type Doc } from "../lib/search.ts";
 
 const help = String.raw`使い方:
-  session-search search QUERY [QUERY ...] [オプション]
-  session-search show [--full] [--pick N,N,...] [ID ...]
+  session-search search [QUERY ...] [オプション]
+  session-search show [--full] [--pick N,N,...] [--context N | --before N --after N] [ID ...]
   session-search --help
 
 過去の会話を検索・表示する。
 
-search QUERY [QUERY ...]
+search [QUERY ...]
   QUERY に合うやり取りの ID、日時、出典、題名や作業フォルダ、
   発言・返答の抜粋を表示する。
+  QUERY を省略すると、会話ごとに直近のやり取りを新しい順に表示する（--conversation 指定時は古い順）。
   空白を含む QUERY は引用符で囲む。同じ引数は一つにまとめ、異なるクエリを独立検索する。
   複数クエリは順位ごとに引数順で交互に拾い、同じ会話・コピーをまとめる。
   --conversation 時は同じ ID だけをまとめる。検索語は「検索: [...]」に示す。
@@ -25,6 +26,9 @@ search QUERY [QUERY ...]
                       QUERY に '' を渡すと、会話を古い順に表示する。
   --since YYYY-MM-DD  この日以降に絞る（ローカル日付）。
   --until YYYY-MM-DD  この日以前に絞る（指定した日を含む）。
+  --sort relevance|newest|oldest
+                      並び順。既定は検索語ありで relevance、検索語なしで newest（--conversation 指定時は oldest）。
+                      日時順は、サービスの取得上限内の候補を日時で並べ替える。relevance には検索語が必要。
   --limit N           表示する最大件数（既定: 5）。
   --offset N          先頭から飛ばす件数（既定: 0）。
                       続きは、前回の --offset と --limit の和を指定する。
@@ -36,9 +40,12 @@ search QUERY [QUERY ...]
   [番号] は今回表示された一覧内の位置（1始まり）。ページごとに1へ戻る。
   --conversation にも show にも、この ID をそのまま渡せる。
 
-show [--full] [--pick N,N,...] [ID ...]
+show [--full] [--pick N,N,...] [--context N | --before N --after N] [ID ...]
   指定したやり取りの発言・返答と、元の記録の場所を表示する。
   ID を省略すると、標準入力から検索結果または1行1件の ID を読む。
+  --context N         同じ会話の前後 N 件ずつも表示する。--before、--after とは併用不可。
+  --before N          直前の N 件も表示する。
+  --after N           直後の N 件も表示する。
   --full              長い本文を省略せずに表示する。
   --pick N,N,...      標準入力の一覧から、指定した位置の項目だけを読む。
                       例: --pick 2,5,8。指定順に表示し、重複番号は一度だけ読む。
@@ -47,6 +54,7 @@ show [--full] [--pick N,N,...] [ID ...]
 
 例:
   session-search search '検索語' --limit 3
+  session-search search --sort newest --limit 10
   session-search show ID
   session-search search '' --conversation ID --offset 10 --limit 5
   session-search search '検索語' --limit 1 | session-search show
@@ -100,11 +108,17 @@ const EMPTY_MESSAGES = {
   none: "該当するやり取りはありません",
 };
 
-type SearchOptions = { conversation?: string; since?: string; until?: string; limit: string; offset: string };
+type SearchOptions = { conversation?: string; since?: string; until?: string; sort?: string; limit: string; offset: string };
+
+const SORTS = ["relevance", "newest", "oldest"] as const;
+type Sort = (typeof SORTS)[number];
 
 async function searchCommand(options: SearchOptions, queries: string[]): Promise<void> {
+  if (options.sort !== undefined && !(SORTS as readonly string[]).includes(options.sort))
+    usage("--sort は relevance、newest、oldest のいずれかです");
+  const sort = options.sort as Sort | undefined;
   const outcome = await search(target, {
-    queries, conversation: options.conversation, since: options.since, until: options.until,
+    queries, conversation: options.conversation, since: options.since, until: options.until, sort,
     limit: integer(options.limit, 1, "--limit"), offset: integer(options.offset, 0, "--offset"),
     // 実行中の会話は文脈に既にあるので結果から除く。両方あるときはどちらが実行中の会話か区別できないので、両方除く。
     exclude: [process.env.PI_SESSION_ID, process.env.ANTIGRAVITY_CONVERSATION_ID].filter((id): id is string => !!id),
@@ -116,10 +130,18 @@ async function searchCommand(options: SearchOptions, queries: string[]): Promise
   if (outcome.empty) report(EMPTY_MESSAGES[outcome.empty]);
 }
 
-async function showCommand(options: { full?: boolean; pick?: string }, args: string[]): Promise<void> {
+type ShowOptions = { full?: boolean; pick?: string; context?: string; before?: string; after?: string };
+
+async function showCommand(options: ShowOptions, args: string[]): Promise<void> {
   if (options.pick !== undefined && args.length) usage("--pick と ID 引数は併用できません");
   if (options.pick !== undefined && !/^[1-9]\d*(,[1-9]\d*)*$/.test(options.pick))
     usage("--pick は1始まりの整数をカンマで区切って指定してください");
+  if (options.context && (options.before || options.after)) usage("--context と --before・--after は併用できません");
+  const range = {
+    context: options.context ? integer(options.context, 0, "--context") : undefined,
+    before: options.before ? integer(options.before, 0, "--before") : undefined,
+    after: options.after ? integer(options.after, 0, "--after") : undefined,
+  };
   let ids = args.length ? args : readFileSync(0, "utf8").split(/\r?\n/)
     .filter((line) => /^\S/.test(line)).map((line) => line.split(/\s/)[0]);
   if (options.pick !== undefined) {
@@ -134,18 +156,21 @@ async function showCommand(options: { full?: boolean; pick?: string }, args: str
     return chars.length <= n ? text : chars.slice(0, n).join("")
       + "\n…（以下 " + (chars.length - n) + " 字を省略。全文は --full）";
   };
-  const fields = "id,source,message_id,timestamp,title,cwd,project,question,reply,source_path,source_member";
+  const fields = "id,source,conversation_id,message_id,timestamp,title,cwd,project,question,reply,source_path,source_member";
   let separator = "";
   for (const id of ids) {
     try {
-      const doc = await getDocument(target, id, fields);
-      process.stdout.write(separator + [
-        "===== " + header(doc),
-        "元ログ: " + doc.source_path + (doc.source_member ? " の " + doc.source_member : "")
-          + "（発言 ID " + doc.message_id + "）",
-        "--- Q", cut(doc.question ?? "", 2000), "--- A", cut(doc.reply ?? "", 4000),
-      ].join("\n") + "\n");
-      separator = "\n";
+      const center = await getDocument(target, id, fields);
+      const { before, after } = await surrounding(target, center, range);
+      for (const doc of [...before, center, ...after]) {
+        process.stdout.write(separator + [
+          "===== " + header(doc),
+          "元ログ: " + doc.source_path + (doc.source_member ? " の " + doc.source_member : "")
+            + "（発言 ID " + doc.message_id + "）",
+          "--- Q", cut(doc.question ?? "", 2000), "--- A", cut(doc.reply ?? "", 4000),
+        ].join("\n") + "\n");
+        separator = "\n";
+      }
     } catch (error) {
       // 「見つかりません」は id を含む。それ以外は、どの id で失敗したかを前に付ける。
       report(error instanceof NotFoundError ? error.message : id + ": " + (error instanceof Error ? error.message : String(error)));
@@ -155,10 +180,10 @@ async function showCommand(options: { full?: boolean; pick?: string }, args: str
 }
 
 const SEARCH_OPTIONS = {
-  conversation: { type: "string" }, since: { type: "string" }, until: { type: "string" },
+  conversation: { type: "string" }, since: { type: "string" }, until: { type: "string" }, sort: { type: "string" },
   limit: { type: "string", default: "5" }, offset: { type: "string", default: "0" },
 } as const;
-const SHOW_OPTIONS = { full: { type: "boolean" }, pick: { type: "string" } } as const;
+const SHOW_OPTIONS = { context: { type: "string" }, before: { type: "string" }, after: { type: "string" }, full: { type: "boolean" }, pick: { type: "string" } } as const;
 
 function parseCommand(args: string[], options: typeof SEARCH_OPTIONS | typeof SHOW_OPTIONS) {
   try {
@@ -184,7 +209,7 @@ async function main(): Promise<void> {
     if (value === "") usage("--" + name + " に値が必要です");
   }
   if (command === "search") await searchCommand(values as SearchOptions, positionals);
-  else await showCommand(values as { full?: boolean; pick?: string }, positionals);
+  else await showCommand(values as ShowOptions, positionals);
 }
 
 main().catch((error) => {

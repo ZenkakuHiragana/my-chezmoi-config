@@ -107,9 +107,9 @@ export function dayStart(text: string, nextDay: boolean): number {
   return date.getTime();
 }
 
-/** 1 つの検索語の要求。検索語があれば文字と意味を半々で混ぜ、空なら古い順。会話を指定しないときは会話ごとに 1 件。 */
+/** 1 つの検索語の要求。検索語があれば文字と意味を半々で混ぜ、空なら日時順。会話を指定しないときは会話ごとに 1 件。 */
 export function buildSearchBody(query: string, embedder: string | undefined,
-  options: { limit: number; offset: number; filter: string[]; inConversation: boolean; withQuestion: boolean }) {
+  options: { limit: number; offset: number; filter: string[]; inConversation: boolean; withQuestion: boolean; newest?: boolean }) {
   return {
     q: query,
     limit: options.limit,
@@ -119,7 +119,7 @@ export function buildSearchBody(query: string, embedder: string | undefined,
       ...(options.withQuestion ? ["question"] : [])],
     attributesToCrop: ["question:20", "reply:40"],
     cropMarker: "…",
-    ...(query ? { hybrid: { embedder, semanticRatio: 0.5 } } : { sort: ["timestamp:asc"] }),
+    ...(query ? { hybrid: { embedder, semanticRatio: 0.5 } } : { sort: [options.newest ? "timestamp:desc" : "timestamp:asc"] }),
     ...(options.inConversation ? {} : { distinct: "conversation_id" }),
   };
 }
@@ -144,7 +144,8 @@ export async function getDocument(target: Target, id: string, fields: string): P
 }
 
 export interface SearchRequest {
-  /** 検索語。空文字 1 つだけなら、conversation の会話を古い順に読む。 */
+  sort?: "newest" | "oldest" | "relevance";
+  /** 検索語。[] なら履歴。空文字 1 つだけなら、conversation の会話を古い順に読む。 */
   queries: string[];
   /** この会話の中だけを見る。会話の ID（UUID）か、やり取りの ID。 */
   conversation?: string;
@@ -200,10 +201,14 @@ async function searchHits(target: Target, body: ReturnType<typeof buildSearchBod
 
 /** 検索する。検索語ごとに候補を取り、統合とコピーの除去をしてからページを切る。 */
 export async function search(target: Target, options: SearchRequest): Promise<SearchOutcome> {
-  if (!options.queries.length) throw new InputError("検索語を 1 つ以上指定する");
   if (options.queries.some((query) => !query) && (options.queries.length !== 1 || !options.conversation))
     throw new InputError("空の検索語は、それ 1 つだけで会話を指定したときだけ使える（会話を古い順に読む）");
-  const queries = [...new Set(options.queries)];
+  const queries = options.queries.length ? [...new Set(options.queries)] : [""];
+  const hasQuery = !!queries[0];
+  if (!hasQuery && options.sort === "relevance") throw new InputError("sort relevance には検索語が必要です");
+  const newest = options.sort ? options.sort === "newest" : !options.conversation;
+  // ハイブリッド検索では日時より関連度が優先される。候補を統合後、ページを切る前に並べる。
+  const byDate = hasQuery && (options.sort === "oldest" || options.sort === "newest");
   const multiple = queries.length > 1;
   const inConversation = !!options.conversation;
   const { limit, offset } = options;
@@ -213,22 +218,65 @@ export async function search(target: Target, options: SearchRequest): Promise<Se
   // 候補の取り方。複数の検索語は取れる範囲を全部取る（ページで候補を変えると、後から見つかるコピーで位置がずれる）。
   // 会話の中の 1 つの検索語は、ページ送りを Meilisearch に任せる。それ以外は先頭から offset + limit 件を取る。
   let candidates: { limit: number; offset: number };
-  if (multiple) candidates = { limit: await maxTotalHits(target), offset: 0 };
+  if (multiple || byDate) candidates = { limit: await maxTotalHits(target), offset: 0 };
   else if (inConversation) candidates = { limit, offset };
   else candidates = { limit: offset + limit, offset: 0 };
   const results = await Promise.all(queries.map((query) => searchHits(target,
-    buildSearchBody(query, embedder, { ...candidates, filter, inConversation, withQuestion: !!options.withQuestion }))));
+    buildSearchBody(query, embedder, { ...candidates, filter, inConversation, newest, withQuestion: !!options.withQuestion }))));
 
   // ページの切り方。複数の検索語は統合してから切る。1 つの検索語はコピーを除いてから切る（会話の中は切り済み）。
   let entries: SearchOutcome["entries"];
-  if (multiple) entries = mergeSearches(results, queries, inConversation).slice(offset, offset + limit);
+  if (multiple || byDate) {
+    entries = mergeSearches(results, queries, inConversation);
+    if (byDate) entries.sort(({ hit: a }, { hit: b }) => {
+      if (a.timestamp == null || b.timestamp == null) return Number(a.timestamp == null) - Number(b.timestamp == null);
+      return newest ? b.timestamp - a.timestamp : a.timestamp - b.timestamp;
+    });
+    entries = entries.slice(offset, offset + limit);
+  }
   else if (inConversation) entries = results[0].map((hit) => ({ hit }));
   else entries = pageWithoutCopies(results[0], offset).map((hit) => ({ hit }));
 
   const outcome: SearchOutcome = { entries, multiple };
   if (entries.length) return outcome;
   // 候補はあったのにページが空なら、この範囲はコピーだけ（offset を進めると続きがある）。
-  if (!multiple && !inConversation && results[0].length > offset) outcome.empty = "duplicates";
+  if (!multiple && !byDate && !inConversation && results[0].length > offset) outcome.empty = "duplicates";
   else outcome.empty = offset ? "end" : "none";
   return outcome;
+}
+
+/** 同じ会話を対象の時刻から両方向へたどる。同時刻の発言は索引の順に対象 ID で分ける。 */
+export async function surrounding(target: Target, doc: Doc, options: { before?: number; after?: number; context?: number }) {
+  const { context, before, after } = options;
+  if (context !== undefined && (before !== undefined || after !== undefined))
+    throw new InputError("context と before・after は併用できません");
+  async function side(previous: boolean, count: number): Promise<Doc[]> {
+    if (!Number.isSafeInteger(count) || count < 0) throw new InputError("前後の件数は非負の整数で指定してください");
+    if (!count) return [];
+    if (!doc.conversation_id || doc.timestamp == null) throw new InputError("会話 ID または日時がないため前後を取得できません");
+    const filter = ["conversation_id = " + JSON.stringify(doc.conversation_id),
+      "timestamp " + (previous ? "<= " : ">= ") + doc.timestamp];
+    // 同時刻の発言を含めて取得し、対象の反対側にある発言を除く。
+    let limit = count + 1;
+    for (;;) {
+      const result = await request(target, "POST", indexPath(target, "/search"), {
+        q: "", filter, limit, offset: 0, sort: [previous ? "timestamp:desc" : "timestamp:asc"],
+        attributesToRetrieve: ["id", "source", "conversation_id", "message_id", "timestamp", "title",
+          "cwd", "project", "question", "reply", "source_path", "source_member"],
+      }) as { hits: Doc[] };
+      const hits = result.hits;
+      const anchor = hits.findIndex(hit => hit.id === doc.id);
+      const neighbors = previous
+        ? [...hits.slice(0, anchor).reverse(), ...hits.slice(anchor + 1).filter(hit => hit.timestamp !== doc.timestamp)]
+        : hits.slice(anchor + 1);
+      if (anchor >= 0 && (neighbors.length >= count || hits.length < limit)) {
+        const selected = neighbors.slice(0, count);
+        return previous ? selected.reverse() : selected;
+      }
+      if (hits.length < limit) throw new InputError("取得範囲内に対象の発言がありません");
+      limit *= 2;
+    }
+  }
+  const [left, right] = await Promise.all([side(true, before ?? context ?? 0), side(false, after ?? context ?? 0)]);
+  return { before: left, after: right };
 }

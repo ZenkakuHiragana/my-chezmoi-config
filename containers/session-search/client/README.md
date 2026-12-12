@@ -28,6 +28,19 @@ Pi・agy・ChatGPT の会話を Meilisearch の1つのインデックス（既�
 
 Meilisearch・Ollama の構成は `containers/session-search/README.md` を参照。
 
+## 最近の会話と前後のやり取りを読む
+
+| 目的 | CLI（`session-search` に続ける引数） | MCP のツールと引数 |
+|---|---|---|
+| 最近の会話を新しい順に、会話ごとに1件見る | `search` | `search {}` |
+| 指定した会話を古い順に読む | `search --conversation ID` | `search {"conversation":"ID"}` |
+| 会話の末尾から読む | `search --conversation ID --sort newest` | `search {"conversation":"ID","sort":"newest"}` |
+| 指定したやり取りと前後2件ずつを読む | `show ID --context 2` | `fetch {"id":"ID","context":2}` |
+
+検索語があるときは関連度順（`relevance`）が既定。`newest`（新しい順）か `oldest`（古い順）を指定すると、検索サービスの取得上限内で、関連度で選ばれた候補を統合してから日時順に並べる。全履歴を日時順にたどるには検索語を省略する。
+
+前後の件数を別々に指定するには `context` の代わりに `before` と `after` を使う。片方だけならその側だけを取得する。MCP の `fetch` は指定時だけ対象の本文に加えて `before` と `after` の配列を古い順で返す。
+
 ## インデックスの設定
 
 設定の正本は `containers/session-search/meilisearch-settings.json`。`docker compose up -d` のたびに、サービス `meilisearch-settings` が次を行って終わる。
