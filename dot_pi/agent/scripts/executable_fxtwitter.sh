@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FxTwitter の読み取り API を一ページずつ呼び、応答 JSON をそのまま返す。
+# FxTwitter の読み取り API。検索サービスの障害時は Web で投稿 ID を探す。
 set -u
 export LC_ALL=C
 
@@ -27,7 +27,13 @@ USER は @ 省略可の英数字・_ 1〜15 文字、または id: と数字列�
 記事単体の /i/article/ URL や外部記事本文は取得できない。
 N は 1〜100。オプションは対象の後に各々一回まで指定できる。
 
-成功時は API の JSON 本文をそのまま出力する。get の status に text、
+search は FxTwitter が HTTP 5xx を返すと、「site:x.com QUERY」を web_search.sh に
+渡して候補を探し、get で本文を確認する。上位12件から最大5投稿。
+結果は source (fxtwitter/web)、warnings、results。verified は本文取得の成否。
+Web では --feed と --cursor は未適用。指定時には warnings に明記。
+--count は最大5件で上限超過も警告。候補なしは空配列、検索失敗は終了1。
+
+search 以外の成功時は API の JSON 本文をそのまま出力する。get の status に text、
 media、quote、article 等が含まれる場合がある。get の status.quote.id が
 利用可能なら get に渡して引用先を取得できる。利用不能な引用先は追跡できる
 とは限らない。記事の内容・全文の存在は保証されない。
@@ -35,7 +41,7 @@ replies は status、thread、replies、cursor を返す会話取得であり、
 quotes はその投稿を引用した投稿の一覧。user-posts は記事専用一覧ではない。
 検索や一覧の網羅性は保証されず、画像・動画は自動ダウンロードしない。
 
-一回の呼び出しは一ページ。続きがあれば JSON の cursor.bottom を、
+API 経由では一回の呼び出しは一ページ。続きがあれば JSON の cursor.bottom を、
 同じ操作・対象・他のオプションを変えずに --cursor に引用して渡す。
 省略時の API 既定は feed=latest、ranking=likes、count は search=30、
 quotes/user-posts=20。既定値は明示されない限り送信しない。
@@ -189,10 +195,55 @@ if [[ $status =~ ^[0-9]{3}$ && $status != 000 ]]; then
 fi
 [ "$curl_result" -eq 0 ] || fail "通信に失敗しました (curl 終了コード: $curl_result)"
 [ "$http_status" != '未取得' ] || fail 'HTTP status を取得できませんでした'
+if [[ $operation == search && $http_status == 5?? ]]; then
+    limit=5
+    ((seen_count)) && limit=$count
+    warnings=("FxTwitter HTTP $http_status のため Web 検索。最新順は保証されません。")
+    ((seen_feed)) && warnings+=("--feed は未適用です。")
+    ((seen_cursor)) && warnings+=("--cursor は未適用です。次ページではなく既出の投稿を含み得ます。")
+    ((limit > 5)) && warnings+=("--count は Web 検索の上限5件に制限しました。")
+    set -o pipefail
+    # ミラーには接続しない。検索結果の URL 行から ID だけを拾い、既存の get に渡す。
+    ids=$(web_search.sh --max-results 12 "site:x.com $target" | node -e '
+        const ids = new Set();
+        for (const line of require("fs").readFileSync(0, "utf8").split(/\r?\n/)) {
+            const m = /^URL:\s*https?:\/\/[^/\s]+\/(?:\w{1,15}|i\/web)\/status\/(\d{2,20})(?:[?#/]|$)/i.exec(line.trim());
+            if (m) ids.add(m[1]);
+        }
+        console.log([...ids].slice(0, Math.min(5, Number(process.argv[1]))).join("\n"));
+    ' "$limit") || fail 'Web 検索にも失敗しました'
+    while IFS= read -r id; do
+        [ -n "$id" ] || continue
+        body=$(bash "$0" get "$id") || body=''
+        printf '%s' "$body" | node -e '
+            const id = process.argv[1];
+            const status = JSON.parse(require("fs").readFileSync(0, "utf8") || "{}").status;
+            const verified = status?.id === id && typeof status.text === "string";
+            const result = verified ? {...status, verified} :
+                {id, url:"https://x.com/i/web/status/"+id, verified:false};
+            console.log(JSON.stringify(result));
+        ' "$id" || exit 1
+    done <<< "$ids" | node -e '
+        const lines = require("fs").readFileSync(0,"utf8").trim();
+        const results = lines ? lines.split("\n").map(line => JSON.parse(line)) : [];
+        console.log(JSON.stringify({code:200, source:"web", warnings:process.argv.slice(1),
+            results, cursor:{top:null,bottom:null}}));
+    ' "${warnings[@]}"
+    exit $?
+fi
 [[ $http_status == 2[0-9][0-9] ]] || fail 'API が HTTP エラーを返しました'
 # JSON.parse は余分な JSON 値を含まない一つの JSON を要求する。
 node -e 'const fs = require("fs");
 const value = JSON.parse(fs.readFileSync(0, "utf8"));
 if (value === null || typeof value !== "object" || Array.isArray(value) ||
     typeof value.code !== "number" || !(value.code >= 200 && value.code < 300)) process.exit(1);' < "$temp_dir/body" >/dev/null 2>&1 || fail 'JSON 応答または API code が不正です'
+if [[ $operation == search ]]; then
+    node -e '
+        const response = JSON.parse(require("fs").readFileSync(0,"utf8"));
+        if (!Array.isArray(response.results)) process.exit(1);
+        const results = response.results.map(post => ({...post, verified:typeof post.text === "string"}));
+        console.log(JSON.stringify({...response, source:"fxtwitter", warnings:[], results}));
+    ' < "$temp_dir/body" || fail '検索結果の形式または出力が不正です'
+    exit 0
+fi
 cat -- "$temp_dir/body" 2>/dev/null || fail '標準出力への書き込みに失敗しました'

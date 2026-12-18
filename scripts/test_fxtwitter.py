@@ -24,6 +24,7 @@ BODY = '{ "code": 200, "results": [], "cursor": {"top": null, "bottom": null}, "
 # whitespace, quotes and newlines in a query argument are preserved exactly.
 FAKE_CURL = r'''#!/usr/bin/env bash
 printf '%s\0' "$@" >> "$FAKE_CURL_LOG"
+if [[ ${!#} == */2/search ]]; then FAKE_CURL_STATUS=${SEARCH_STATUS:-$FAKE_CURL_STATUS}; fi
 output=''
 writeout=''
 fail_mode=''
@@ -121,6 +122,42 @@ class FxTwitterTest(unittest.TestCase):
             [self.bash, str(SCRIPT), *args], env=env, cwd=ROOT,
             stdout=stdout, stderr=subprocess.PIPE, timeout=15,
         )
+
+    def test_search_fallback(self):
+        with self.bash_env.open("a", encoding="utf-8", newline="\n") as f:
+            f.write('web_search.sh() { [[ $3 == "site:x.com test" && $# == 3 ]] || return 2; '
+                    'printf "%s\\n" "$FAKE_WEB"; return "$WEB_EXIT"; }\n')
+        self.env.update(FAKE_WEB=f"URL: https://teapaw.org/u/status/{ID}\n"
+                        f"URL: https://x.com/u/status/{ID}?s=1\nnot URL: https://x.com/u/status/123",
+                        WEB_EXIT="0", SEARCH_STATUS="503")
+        post = dict(id=ID, url=f"https://x.com/u/status/{ID}", text="本文")
+        body = json.dumps({"code": 200, "status": post})
+        r = self.run_cli("search", "test", "--feed", "media", "--cursor", "secret", "--count", "20", body=body)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = json.loads(r.stdout)
+        self.assertEqual(data["source"], "web")
+        self.assertEqual(data["results"], [dict(post, verified=True)])
+        self.assertIsNone(data["cursor"]["bottom"])
+        for flag in ("--feed", "--cursor", "--count"):
+            self.assertIn(flag, " ".join(data["warnings"]))
+        self.assertNotIn(b"secret", r.stdout)
+        for kwargs in ({"status": 503}, {"body": body.replace(ID, "123")}):
+            r = self.run_cli("search", "test", **kwargs)
+            self.assertEqual(json.loads(r.stdout)["results"], [
+                dict(id=ID, verified=False, url=f"https://x.com/i/web/status/{ID}")])
+        self.env["FAKE_WEB"] += "\nURL: https://x.com/u/status/123"
+        data = json.loads(self.run_cli("search", "test", "--count", "1", body=body).stdout)
+        self.assertEqual(data["results"], [dict(post, verified=True)])
+        self.assertEqual(len(data["warnings"]), 1)
+        self.env["FAKE_WEB"] = ""
+        self.assertEqual(json.loads(self.run_cli("search", "test").stdout)["results"], [])
+        self.env["WEB_EXIT"] = "1"
+        self.assertNotEqual(self.run_cli("search", "test").returncode, 0)
+
+    def assert_api_search(self, result):
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), dict(json.loads(BODY), source="fxtwitter", warnings=[]))
+        self.assertEqual(result.stderr, b"")
 
     def curl_args(self):
         if not self.log.exists():
@@ -240,7 +277,7 @@ class FxTwitterTest(unittest.TestCase):
         for args, path, params in cases:
             with self.subTest(args=args):
                 result = self.run_cli(*args)
-                self.assert_success(result)
+                (self.assert_api_search if args[0] == "search" else self.assert_success)(result)
                 actual_path, actual_params = self.request()
                 self.assertEqual(actual_path, path)
                 self.assertCountEqual(actual_params, params)
@@ -254,7 +291,7 @@ class FxTwitterTest(unittest.TestCase):
             (("user-posts", "example"), "/2/profile/example/statuses", []),
         ]:
             with self.subTest(args=args):
-                self.assert_success(self.run_cli(*args))
+                (self.assert_api_search if args[0] == "search" else self.assert_success)(self.run_cli(*args))
                 actual_path, actual_params = self.request()
                 self.assertEqual(actual_path, path)
                 self.assertCountEqual(actual_params, params)
@@ -299,7 +336,7 @@ class FxTwitterTest(unittest.TestCase):
 
     def test_invalid_inputs_options_and_counts(self):
         cases = [
-            (), ("post", "hello"), ("unknown",), ("search",), ("get",),
+            (), ("find", "test"), ("post", "hello"), ("unknown",), ("search",), ("get",),
             ("search", ""), ("search", "topic", "extra"),
             ("search", "--feed", "latest"), ("search", "x", "--feed"),
             ("search", "x", "--feed", "bad"), ("search", "x", "--feed", "top", "--feed", "latest"),
@@ -321,10 +358,10 @@ class FxTwitterTest(unittest.TestCase):
         for command, target in (("search", "x"), ("quotes", ID), ("user-posts", "example")):
             for count in ("1", "100"):
                 with self.subTest(command=command, count=count):
-                    self.assert_success(self.run_cli(command, target, "--count", count))
+                    (self.assert_api_search if command == "search" else self.assert_success)(self.run_cli(command, target, "--count", count))
                     self.assertIn(("count", count), self.request()[1])
         for feed in ("latest", "top", "media"):
-            self.assert_success(self.run_cli("search", "x", "--feed", feed))
+            self.assert_api_search(self.run_cli("search", "x", "--feed", feed))
             self.assertIn(("feed", feed), self.request()[1])
         for rank in ("likes", "recency"):
             self.assert_success(self.run_cli("replies", ID, "--ranking", rank))
@@ -343,7 +380,7 @@ class FxTwitterTest(unittest.TestCase):
         secret = "secret-query-xyz"
         cursor = "secret-cursor-abc"
         body = json.dumps({"code": 404, "message": secret + cursor})
-        for status in (301, 400, 404, 500):
+        for status in (301, 400, 404, 429):
             with self.subTest(status=status):
                 result = self.run_cli("search", secret, "--cursor", cursor, body=body, status=status)
                 self.assert_runtime_error(result, "search", status)
