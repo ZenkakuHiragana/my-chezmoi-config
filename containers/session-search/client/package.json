@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "type": "module",
+  "pi": {
+    "extensions": [
+      "./pi/index.ts",
+      "./tsuzuki/index.ts"
+    ]
+  }
+}

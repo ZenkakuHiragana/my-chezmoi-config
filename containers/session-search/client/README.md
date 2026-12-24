@@ -7,7 +7,8 @@ Pi・agy・ChatGPT の会話を Meilisearch の1つのインデックス（既�
 | `lib/` | Meilisearch への接続（`meilisearch.ts`）、検索の手順（`search.ts`）、一括送信の報告（`batches.ts`） | `chatgpt/` 以外のフォルダのコードが読み込む |
 | `search/` | 検索の CLI `cli.ts`（`session-search` の本体） | Pi と agy が PATH の `session-search` で呼ぶ。入口は `~/.local/bin/session-search`（bash 用）と、Windows の `session-search.ps1`（PowerShell 用）。正本は `dot_local/bin/` |
 | `mcp/` | 読み取り専用の MCP サーバー | Meilisearch と同じホストの compose（`compose.mcp.yaml`）。`containers/session-search/README.md` の「MCP サーバー」 |
-| `pi/` | Pi の取り込み（拡張 `index.ts` と一括送信 `cli.ts`） | Pi の設定の `extensions`（`dot_pi/agent/modify_settings.json`） |
+| `pi/` | Pi の取り込み（拡張 `index.ts` と一括送信 `cli.ts`） | Pi が自動検出（下記） |
+| `tsuzuki/` | 設計相談を再開する Pi 拡張（試作） | `/tsuzuki` で開始したときだけ、同じ作業場所の過去の記録を回答前に照合する |
 | `agy/` | agy の取り込み（フック `hook.ts` と一括送信 `cli.ts`） | agy の全体設定のフック（`dot_gemini/config/hooks.json.tmpl`） |
 | `chatgpt/` | ChatGPT の取り込み（Python）。入力は `scripts/chatgpt-local-backup-v0.4.0.user.js` が出す ZIP か、それを展開したフォルダ | 手で実行する（「ChatGPT」） |
 
@@ -40,6 +41,30 @@ Meilisearch・Ollama の構成は `containers/session-search/README.md` を参�
 検索語があるときは関連度順（`relevance`）が既定。`newest`（新しい順）か `oldest`（古い順）を指定すると、検索サービスの取得上限内で、関連度で選ばれた候補を統合してから日時順に並べる。全履歴を日時順にたどるには検索語を省略する。
 
 前後の件数を別々に指定するには `context` の代わりに `before` と `after` を使う。片方だけならその側だけを取得する。MCP の `fetch` は指定時だけ対象の本文に加えて `before` と `after` の配列を古い順で返す。
+
+## Pi 拡張の読み込み
+
+chezmoi は `~/.pi/agent/extensions/session-search` からこの `client/` へのシンボリックリンクを配置する。Pi はリンク先の `package.json` の `pi.extensions` から取り込みと相談再開の両方を読み込む。拡張を追加するときもここに入口を列挙する。実装の変更は再展開せずに `/reload` で反映できる。
+
+旧方式からの移行時は `~/.pi/agent/settings.json` の `extensions` に残っているこのリポジトリの `client/pi` と `client/tsuzuki` の個別登録を取り除く。
+
+## Pi で過去の設計相談を続ける（試作）
+
+過去に相談した作業ディレクトリで、通常どおり `pi` を起動する。
+
+最初の問いだけにコマンドを付ける。続く発言でも毎回照合する。
+
+```text
+/tsuzuki Pi のセッションを Meilisearch に索引付けする話の続きをやろう。
+で、その案には何が残っていたんだっけ？
+/tsuzuki off
+```
+
+- `off`、セッション切り替え、ツリー移動、再読み込みで解除する。別の話を始めるなら解除するか、待機中に新しい話題で起動し直す。`--no-session` には対応しない。確認したバージョンは Pi 1.10.0。
+- `session-search` と同じ接続設定を使う。対象は同じ作業ディレクトリの Pi。元の JSONL が現在のセッション保存フォルダにない場合は原典を開けない。通常の索引登録は別の拡張が行う。この拡張は索引を更新しない。
+- **費用と送信先**：質問と仮案を検索サービスへ送り、過去の発言・返答の抜粋を現在のモデルに送る。補助推論はツールなしで最大2回（仮案と選別）。料金は Pi の使用量にも計上する。前処理の待ち時間は最大45秒。通常回答の時間・費用は別。過去の内容をそのモデルに送ってよい場合だけ使う。
+- **確認範囲**：本人の発言と会話全体を別々に検索し、会話内の一致箇所、直近の続き、以前提示した出典を候補にする。仮案の各文でもう一度検索し、候補のうち最大3件を、選んだ理由と次の応答付きで主担当に渡す。分岐した過去の質問からは、その質問を含む最後に記録された経路を一つだけ読む。別の経路や後日の訂正が漏れることがある。ツールの生出力や実験ファイルは自動で読まない。
+- **表示と記録**：ステータスの「提示」は前後の発言を含む件数で、回答に反映された件数ではない。検索不能・選別失敗・原典欠落などはステータスに示し、通常回答は続行する。ログの `tsuzuki-sources` に今回の質問（`for`）、候補（`candidates`）、選別（`selected`）、提示（`shown`）、省略あり（`shortened`）の ID、問題（`gaps`）、補助推論の回数・トークン数・前処理の所要時間を残す。ID は `session-search show --full ID` でも引けるが、索引の回答は複数の枝を含み得る。注入した引用と仮案そのものはセッションに追記しない。
 
 ## インデックスの設定
 

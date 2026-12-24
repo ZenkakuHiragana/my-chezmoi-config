@@ -125,8 +125,8 @@ export function buildSearchBody(query: string, embedder: string | undefined,
 }
 
 /** 意味検索に使う埋め込み設定の名前。設定の正本は containers/session-search/meilisearch-settings.json。 */
-export async function embedderName(target: Target): Promise<string> {
-  const names = Object.keys((await request(target, "GET", indexPath(target, "/settings/embedders"))) ?? {});
+export async function embedderName(target: Target, signal?: AbortSignal): Promise<string> {
+  const names = Object.keys((await request(target, "GET", indexPath(target, "/settings/embedders"), undefined, signal)) ?? {});
   if (names.length !== 1) throw new Error("索引の埋め込み設定が"
     + (names.length ? "複数あり、どれを使うか決められません: " + names.join(", ") : "ありません"));
   return names[0];

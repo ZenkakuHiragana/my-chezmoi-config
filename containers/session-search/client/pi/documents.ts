@@ -43,7 +43,7 @@ function isObject(value: unknown): value is Entry {
 }
 
 /** 本文のテキストだけを取り出す。思考とツール呼び出しは落とす。 */
-function textOf(content: unknown): string {
+export function textOf(content: unknown): string {
   if (typeof content === "string") return strip(content);
   if (!Array.isArray(content)) return "";
   return content
