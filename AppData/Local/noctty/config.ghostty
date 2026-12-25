@@ -1,0 +1,21 @@
+# Windows / Noctty
+default-profile = pwsh.exe
+font-family = HackGen Console NF
+background-opacity = 0.82
+
+# 全画面でも残るタブバーの代わりに、必要なときだけ一覧を開く。
+window-show-tab-bar = never
+keybind = ctrl+shift+b=toggle_tab_overview
+
+# Win + ` で画面上半分に呼び出す。Noctty の起動中のみ有効。
+quick-terminal-position = top
+quick-terminal-size = 50%
+keybind = global:super+backquote=toggle_quick_terminal
+
+# US 配列の Ctrl+Shift+5 (%) / Ctrl+Shift+' (")。閉じるのはタブ全体ではなく現在のペイン。
+keybind = ctrl+shift+digit_5=new_split:right
+keybind = ctrl+shift+quote=new_split:down
+keybind = ctrl+shift+w=close_surface
+
+# Windows + herdr + Pi で Enter (送信) と Ctrl+J (改行) を区別する。
+keybind = ctrl+j=text:\x0a
