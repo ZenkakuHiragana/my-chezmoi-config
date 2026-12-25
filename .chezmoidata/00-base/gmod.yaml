@@ -1,0 +1,7 @@
+gmod:
+  # 型定義の親ディレクトリの絶対パス。マシンごとに 99-specific に書く。空のマシンには GMOD 用の設定を配置しない。
+  types: ""
+  # それぞれの側で読まないファイル。アドオンに .luarc.client.json / .luarc.server.json があれば、その workspace.ignoreDir を使う。
+  ignore:
+    client: ["lua/**/server", "lua/**/sv_*.lua", "lua/entities/*/init.lua", "lua/weapons/*/init.lua"]
+    server: ["lua/**/client", "lua/**/cl_*.lua"]

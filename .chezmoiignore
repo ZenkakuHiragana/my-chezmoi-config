@@ -9,6 +9,9 @@ packages/**
 scripts/**
 tools/**
 containers/**
+{{- if not .gmod.types }}
+.config/gmod-luals/
+{{- end }}
 {{- if eq .chezmoi.os "windows" }}
 .config/herdr/
 .config/lazygit/

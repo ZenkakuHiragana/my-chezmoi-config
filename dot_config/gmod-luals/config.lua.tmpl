@@ -1,0 +1,46 @@
+-- アドオン1つを client と server のどちらか一方の側から解析する。エディタには依存しない。
+local realm = GMOD_REALM
+assert(realm == 'client' or realm == 'server', 'expected --gmod_realm=client or server')
+local here = CONFIGPATH:gsub('\\', '/'):match('^(.+)/')
+local types = {{ .gmod.types | toJson }}
+
+-- LuaLS は .luarc.client.json と .luarc.server.json を自分では読まないので、
+-- モジュールの探し方と、読まないファイルの一覧だけをここで取り込む。
+local uri = require('workspace').getFirstScope().uri
+local addon = {}
+if uri then
+    local path = require('file-uri').decode(uri) .. '/.luarc.' .. realm .. '.json'
+    local content = require('utility').loadFile(path)
+    if content then
+        local ok, data = pcall(require('jsonc').decode_jsonc, content)
+        if ok and type(data) == 'table' then
+            addon = data
+        else
+            log.warn('Cannot parse ' .. path)
+        end
+    end
+end
+
+-- アドオンが自分で書いた一覧を、既定の一覧より優先する。
+local defaults = {
+    client = { {{ range .gmod.ignore.client }}{{ . | quote }}, {{ end }}},
+    server = { {{ range .gmod.ignore.server }}{{ . | quote }}, {{ end }}},
+}
+local ignore = addon['workspace.ignoreDir'] or defaults[realm]
+-- 型定義は外の場所から読む。アドオン内に残ったリンクを二重に読まない。
+ignore[#ignore + 1] = 'lua/types'
+
+return {
+    ['runtime.version'] = 'LuaJIT',
+    ['runtime.nonstandardSymbol'] = { '/**/', '//', '!', '!=', '&&', '||', 'continue' },
+    ['runtime.special'] = addon['runtime.special'] or { include = 'dofile' },
+    ['runtime.path'] = addon['runtime.path'],
+    ['completion.requireSeparator'] = addon['completion.requireSeparator'],
+    ['runtime.plugin'] = here .. '/realm.lua',
+    ['runtime.pluginArgs'] = { realm },
+    ['workspace.checkThirdParty'] = false,
+    ['workspace.library'] = { types .. '/' .. realm, types .. '/types' },
+    ['workspace.ignoreDir'] = ignore,
+    ['diagnostics.libraryFiles'] = 'Disable',
+    ['diagnostics.ignoredFiles'] = 'Disable',
+}

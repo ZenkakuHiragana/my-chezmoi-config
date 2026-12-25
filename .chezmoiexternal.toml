@@ -1,0 +1,7 @@
+{{ if .gmod.types -}}
+# if SERVER / if CLIENT の中身を見分ける LuaLS プラグイン。正本と回帰テストは splashsweps にある。
+[".config/gmod-luals/realm.lua"]
+type = "file"
+url = "https://raw.githubusercontent.com/ZenkakuHiragana/splatoonsweps/6ea6caa7b53b266eb7252b6ef4438d1dc389cbf7/tools/luals/realm.lua"
+checksum.sha256 = "62484ab854d71d7efec96ee6b4412a625637d181e6343ea15a46e4bef2211bed"
+{{ end -}}
