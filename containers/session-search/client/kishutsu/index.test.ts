@@ -40,6 +40,7 @@ async function setup(t: { after(fn: () => void): void }, quote: string, answer =
         ? [{ type: "toolCall", id: "1", name: "search", arguments: { queries: ["取り下げた案"] } }]
         : [{ type: "text", text: JSON.stringify([{ claim: "ある案", id: past.id, quote, then: "取り下げ", difference: "なし" }]) }] }) };
     } } };
+  await command("on", ctx);
   const done = async () => { for (let i = 0; i < 200 && !/件|なし|できず/.test(states.at(-1) ?? ""); i++) await new Promise(ok => setTimeout(ok, 10)); };
   return { hooks, command, ctx, branch, sent, states, seen, done };
 }
@@ -66,7 +67,7 @@ test("原文にない引用は知らせない", async t => {
   assert.deepEqual([s.sent.length, s.states.at(-1)], [0, "既出: なし"]);
 });
 
-test("短い回答・画面のない実行・中断・off では自動で調べない", async t => {
+test("始めはオフで、オンでも短い回答・画面のない実行・中断では自動で調べない", async t => {
   const short = await setup(t, "", "できたよ");
   short.hooks.agent_settled({}, short.ctx);
   assert.equal(short.seen.length, 0);
@@ -75,7 +76,6 @@ test("短い回答・画面のない実行・中断・off では自動で調べ�
   s.hooks.agent_settled({ aborted: true }, s.ctx);
   await s.command("off", s.ctx);
   s.hooks.agent_settled({}, s.ctx);
-  await s.command("on", s.ctx);
   assert.equal(s.seen.length, 0);
 });
 

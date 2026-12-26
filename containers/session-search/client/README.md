@@ -8,7 +8,7 @@ Pi・agy・ChatGPT の会話を Meilisearch の1つのインデックス（既�
 | `search/` | 検索の CLI `cli.ts`（`session-search` の本体） | Pi と agy が PATH の `session-search` で呼ぶ。入口は `~/.local/bin/session-search`（bash 用）と、Windows の `session-search.ps1`（PowerShell 用）。正本は `dot_local/bin/` |
 | `mcp/` | 読み取り専用の MCP サーバー | Meilisearch と同じホストの compose（`compose.mcp.yaml`）。`containers/session-search/README.md` の「MCP サーバー」 |
 | `pi/` | Pi の取り込み（拡張 `index.ts` と一括送信 `cli.ts`） | Pi が自動検出（下記） |
-| `kishutsu/` | 過去に済んだ話を新しい考えや案として出した回答を見つける Pi 拡張 | 長い回答の後に自動で動く。`/kishutsu` で直前の回答を調べる |
+| `kishutsu/` | 過去に済んだ話を新しい考えや案として出した回答を見つける Pi 拡張 | `/kishutsu` で直前の回答を調べる。`/kishutsu on` で長い回答の後に自動で動く |
 | `agy/` | agy の取り込み（フック `hook.ts` と一括送信 `cli.ts`） | agy の全体設定のフック（`dot_gemini/config/hooks.json.tmpl`） |
 | `chatgpt/` | ChatGPT の取り込み（Python）。入力は `scripts/chatgpt-local-backup-v0.4.0.user.js` が出す ZIP か、それを展開したフォルダ | 手で実行する（「ChatGPT」） |
 
@@ -50,12 +50,14 @@ chezmoi は `~/.pi/agent/extensions/session-search` からこの `client/` へ�
 
 ## 既出の話を見つける（`/kishutsu`）
 
-Pi が600文字以上の回答を終えるたびに、別の推論が裏で過去の会話と照合する。同じ考えや案が見つかると、当時の引用と結末を表示し、回答した AI に取り消しか説明をさせる。待たずに次の発言をしてもよく、検査中に次の回答が終われば順番に調べる。
+直前の回答を、別の推論が裏で過去の会話と照合する。似た考えや案が見つかると、当時の引用と結末を表示し、回答した AI に、それを踏まえて元の発言へ答え直させる。
 
 ```text
-/kishutsu        直前の回答を今すぐ調べる（短い回答でも）
-/kishutsu off    このセッションの自動確認を止める。on で戻す
+/kishutsu        直前の回答を今すぐ調べる
+/kishutsu on     このセッションで、600文字以上の回答を終えるたびに自動で調べる。off で戻す
 ```
+
+普段は動かない。検査を待たずに次の発言をしてもよく、検査中に次の回答が終われば順番に調べる。答え直した回答は自動では調べない。
 
 - **調べる範囲**：索引にある全部の会話（Pi・agy・ChatGPT、全フォルダ）。今のセッションと、フォークで引き継いだ発言は除く。並行する別のセッションの話は対象になる。
 - **送信先と費用**：回答、その前の3往復、過去の会話の抜粋を `openai-codex/gpt-6.3-astra` に送る。今の会話で使っているモデルとは関係ない。考えや案のある回答で1回40秒前後、累計3〜10万トークン。なければ数秒で終わる。

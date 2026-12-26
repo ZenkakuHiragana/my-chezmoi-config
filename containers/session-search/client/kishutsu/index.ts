@@ -1,4 +1,4 @@
-// 過去に済んだ話を新しい成果のように出した回答を、裏で見つけて撤回させる Pi 拡張。
+// 過去に済んだ話を新しい成果のように出した回答を見つけ、当時の経過を踏まえて答え直させる Pi 拡張。
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { targetFromEnv } from "../lib/meilisearch.ts";
 import { textOf } from "../pi/documents.ts";
@@ -35,14 +35,14 @@ function lastAnswer(ctx: ExtensionContext): Answer | undefined {
 
 export function notice(findings: Finding[], answer: string): string {
   const opening = answer.replace(/\s+/g, " ").slice(0, 40);
-  return ["**この話、前にも出てる**（「" + opening + "…」で始まる回答）", ...findings.map(f => [
+  return ["**似た話を前にもしてる**（「" + opening + "…」で始まる回答）", ...findings.map(f => [
     "- " + f.claim, "  - " + f.date + "「" + f.quote.replace(/\s+/g, " ") + "」", "  - 当時: " + f.then,
     "  - 今回だけの点: " + f.difference, "  - " + f.id].join("\n")),
-    "（AIへ: 上の回答を別の検査役が過去の会話と照合した結果。上の ID を session-search show --full で読み、同じ話なら、新しい考えや案として出したことを短く取り消し、当時の結末を踏まえて何が残るかだけを答える。違う話なら、どこが違うかを1文で答える。本人に確認や説明のやり直しを求めない。）"].join("\n");
+    "（AIへ: 上の回答と似た考えや案を、以前にも話したことがあるという知らせ。当時とは文脈が違うこともあり、回答が間違いだという意味ではない。上の ID を session-search show --full で読み、当時の経過と結末を踏まえて、本人の元の発言への回答をもう一度作る。知らせを見ていない人が読んでも、元の発言への答えとして成り立つように書く。謝罪や、既出だったという報告はしない。過去の経緯には、答えの中身に関わるところだけで触れる。）"].join("\n");
 }
 
 export default function kishutsu(pi: ExtensionAPI) {
-  let enabled = true;
+  let enabled = false;
   let session = new AbortController();
   let queue = Promise.resolve();
   // 知らせへの返答は、同じ発言への回答なので自動では調べない（知らせが繰り返されるため）。
@@ -85,13 +85,13 @@ export default function kishutsu(pi: ExtensionAPI) {
     if (answer && answer.asked !== asked && answer.answer.length >= MIN_LENGTH) enqueue(ctx, answer);
   });
   pi.registerCommand("kishutsu", {
-    description: "直前の回答が過去に済んだ話でないかを調べる。off・on でこのセッションの自動確認を切り替える",
+    description: "直前の回答が過去に済んだ話でないかを調べる。on・off でこのセッションの自動確認を切り替える",
     async handler(args, ctx) {
       const option = args.trim();
       if (option === "off" || option === "on") {
         enabled = option === "on";
         if (!enabled) stop();
-        if (ctx.hasUI) ctx.ui.setStatus(KEY, enabled ? undefined : "既出: 自動確認なし");
+        if (ctx.hasUI) ctx.ui.setStatus(KEY, enabled ? "既出: 自動" : undefined);
         return;
       }
       const answer = ctx.isIdle() ? lastAnswer(ctx) : undefined;
