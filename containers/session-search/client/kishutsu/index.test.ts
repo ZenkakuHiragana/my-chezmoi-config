@@ -66,7 +66,7 @@ test("原文にない引用は知らせない", async t => {
   assert.deepEqual([s.sent.length, s.states.at(-1)], [0, "既出: なし"]);
 });
 
-test("短い回答・知らせへの返答・画面のない実行・中断・off では自動で調べない", async t => {
+test("短い回答・画面のない実行・中断・off では自動で調べない", async t => {
   const short = await setup(t, "", "できたよ");
   short.hooks.agent_settled({}, short.ctx);
   assert.equal(short.seen.length, 0);
@@ -76,8 +76,6 @@ test("短い回答・知らせへの返答・画面のない実行・中断・of
   await s.command("off", s.ctx);
   s.hooks.agent_settled({}, s.ctx);
   await s.command("on", s.ctx);
-  s.branch.splice(1, 0, { type: "custom_message", customType: "kishutsu", id: "n", timestamp: "" });
-  s.hooks.agent_settled({}, s.ctx);
   assert.equal(s.seen.length, 0);
 });
 
@@ -94,4 +92,22 @@ test("コマンドは短い回答でも直前の回答を調べる", async t => 
   await s.command("", s.ctx);
   await s.done();
   assert.equal(s.sent.length, 1);
+});
+
+test("次の回答が先に終わっても打ち切らず両方調べ、知らせへの返答は調べない", async t => {
+  const s = await setup(t, "その案はもう試して、効果がなかったので取り下げた");
+  s.hooks.agent_settled({}, s.ctx);
+  s.branch.push({ type: "message", id: "u2", timestamp: new Date(7000).toISOString(), message: { role: "user", content: "次は？" } },
+    { type: "message", id: "a2", timestamp: new Date(8000).toISOString(), message: { role: "assistant", content: [{ type: "text", text: "別の話。" + long }] } });
+  s.hooks.agent_settled({}, s.ctx);
+  for (let i = 0; i < 200 && s.sent.length < 2; i++) await new Promise(ok => setTimeout(ok, 10));
+  assert.equal(s.sent.length, 2);
+  assert.match(s.sent[0].message.content, /「新しい案/);
+  assert.match(s.sent[1].message.content, /「別の話/);
+  assert.match(s.seen[2][0].content, /どうする？/, "直前のやり取りも渡す");
+  s.branch.push({ type: "custom_message", customType: "kishutsu", id: "n", timestamp: "" },
+    { type: "message", id: "a3", timestamp: new Date(9000).toISOString(), message: { role: "assistant", content: [{ type: "text", text: long }] } });
+  s.hooks.agent_settled({}, s.ctx);
+  await new Promise(ok => setTimeout(ok, 50));
+  assert.equal(s.seen.length, 4);
 });
