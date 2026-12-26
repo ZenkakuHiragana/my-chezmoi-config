@@ -33,7 +33,7 @@ async function setup(t: { after(fn: () => void): void }, quote: string, answer =
   const usage = { totalTokens: 1 };
   const ctx = { hasUI: true, isIdle: () => true, ui: { setStatus: (_: string, text?: string) => states.push(text ?? ""), notify: (text: string) => states.push(text) },
     sessionManager: { getBranch: () => branch, getSessionId: () => "now" },
-    modelRegistry: { find: () => ({}), streamSimple: (_: unknown, context: any) => {
+    model: {}, modelRegistry: { streamSimple: (_: unknown, context: any) => {
       seen.push(context.messages.slice());
       const first = context.messages.length === 1;
       return { result: async () => ({ usage, stopReason: first ? "toolUse" : "stop", content: first

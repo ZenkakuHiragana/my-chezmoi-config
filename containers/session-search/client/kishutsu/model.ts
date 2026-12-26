@@ -1,11 +1,9 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { INSTRUCTION, TOOLS, type Call, type Step } from "./inspect.ts";
 
-// 既出の実例で当たり方を確かめたモデル。変えるときは README の「確かめたこと」をやり直す。
-const MODEL = ["openai-codex", "gpt-6.3-astra"] as const;
-
+// 検査には会話中のモデルを使う。モデルを名指しすると、新しいモデルへの乗り換えに追従できない。
 export function stepper(ctx: ExtensionContext, signal: AbortSignal, spent: (answer: { provider: string; model: string; usage: any }) => void): Step {
-  const model = ctx.modelRegistry.find(...MODEL) ?? ctx.model;
+  const model = ctx.model;
   return async (messages, tools) => {
     if (!model) throw new Error("モデル未設定");
     const answer = await ctx.modelRegistry.streamSimple(model, { systemPrompt: INSTRUCTION, messages: messages as any, tools: tools ? TOOLS as any : [] },
