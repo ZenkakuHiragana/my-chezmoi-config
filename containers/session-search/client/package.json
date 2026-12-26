@@ -4,7 +4,7 @@
   "pi": {
     "extensions": [
       "./pi/index.ts",
-      "./tsuzuki/index.ts"
+      "./kishutsu/index.ts"
     ]
   }
 }
