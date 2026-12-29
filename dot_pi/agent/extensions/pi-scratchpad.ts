@@ -8,7 +8,7 @@
  * - session_start: sets the variable, then creates the folder (or keeps the existing one).
  *   On startup, folders under sessions/ other than this session's that are not used for 7 days are removed.
  * - turn_start: marks the folder as used now.
- * - session_shutdown: removes the folder unless the session is only reloaded. If it cannot be
+ * - session_shutdown: removes the folder unless reloading or reopening the same session. If it cannot be
  *   removed, it is left for the cleanup on a later startup. Windows does not send shutdown when the
  *   terminal is closed; that cleanup also covers it.
  *
@@ -67,8 +67,10 @@ export default function piScratchpad(pi: ExtensionAPI): void {
     }
   });
 
-  pi.on("session_shutdown", (event) => {
+  pi.on("session_shutdown", (event, ctx) => {
     if (!folder || event.reason === "reload") return;
+    // /unsend reopens the same JSONL via switchSession, not reload.
+    if (event.reason === "resume" && event.targetSessionFile && event.targetSessionFile === ctx.sessionManager.getSessionFile()) return;
     try {
       rmSync(folder, { recursive: true, force: true });
     } catch {
