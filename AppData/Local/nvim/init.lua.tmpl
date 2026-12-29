@@ -1,1 +1,44 @@
-{{- template "nvim/init.lua" . -}}
+-- Windows の対話 PowerShell が付ける --startuptime だけを対象にする。
+-- TUI が起動する子プロセスでは先頭に --embed が挟まる。
+do
+  local argv = vim.v.argv
+  local i = argv[2] == "--embed" and 3 or 2
+  if argv[i] == "--startuptime" then
+    local log = argv[i + 1]
+    local start = log:match("nvim%-startup[\\/]pwsh%-(%d+)%-%d+%.log$")
+    if start then
+      local function elapsed()
+        local sec, usec = vim.uv.gettimeofday()
+        return sec * 1000 + math.floor(usec / 1000) - tonumber(start)
+      end
+      -- Neovim 本体の全スレッド合計。UI や外部プロセスは含まない。
+      local function cpu_ms()
+        local usage = vim.uv.getrusage()
+        if not usage then return nil end
+        local u, s = usage.utime, usage.stime
+        return (u.sec + s.sec) * 1000 + (u.usec + s.usec) / 1000
+      end
+      local record = {
+        start_unix_ms = tonumber(start), init_ms = elapsed(), init_cpu_ms = cpu_ms(),
+        cwd = vim.uv.cwd(),
+        args = vim.list_slice(argv, i + 2),
+      }
+      vim.api.nvim_create_autocmd("VimEnter", {
+        once = true,
+        callback = function()
+          record.vimenter_ms = elapsed()
+          record.vimenter_cpu_ms = cpu_ms()
+          vim.schedule(function()
+            record.ready_ms = elapsed()
+            record.ready_cpu_ms = cpu_ms()
+            local kind = record.ready_ms >= 1000 and "slow" or "normal"
+            local path = log:sub(1, -5) .. "." .. kind .. ".json"
+            pcall(vim.fn.writefile, { vim.json.encode(record) }, path)
+          end)
+        end,
+      })
+    end
+  end
+end
+
+{{ template "nvim/init.lua" . -}}

@@ -152,3 +152,49 @@ function codex {
         & $command.Source --profile chezmoi @args
     }
 }
+
+# 普段の対話起動だけを測る。標準入力、既存の計測、リモート操作などは素通し。
+if (Test-InteractiveShell) {
+    function nvim {
+        if ($MyInvocation.ExpectingInput) {
+            $input | nvim.exe @args
+            return
+        }
+        if ($args -match '^[-+]' -or $env:NVIM_APPNAME) {
+            nvim.exe @args
+            return
+        }
+
+        $start = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        try {
+            $dir = [IO.Directory]::CreateDirectory("$env:LOCALAPPDATA\nvim-startup").FullName
+            $log = Join-Path $dir "pwsh-$start-$PID.log"
+        } catch {
+            nvim.exe @args
+            return
+        }
+
+        nvim.exe --startuptime $log @args
+
+        # 起動経路でログを走査しない。正常・低速は別枠で、起動できなかった回も期限で掃除する。
+        try {
+            $cutoff = [DateTime]::UtcNow.AddDays(-14)
+            $count = @{ slow = 0; normal = 0 }
+            foreach ($item in (Get-ChildItem -LiteralPath $dir -Filter 'pwsh-*.log' -File | Sort-Object Name -Descending)) {
+                if ($item.Name -notmatch '^pwsh-\d+-\d+\.log$') { continue }
+                $base = Join-Path $dir $item.BaseName
+                $kind = if ([IO.File]::Exists("$base.slow.json")) { 'slow' } else { 'normal' }
+                $meta = "$base.$kind.json"
+                if ($item.LastWriteTimeUtc -ge $cutoff) {
+                    if (-not [IO.File]::Exists($meta)) { continue }
+                    $count[$kind]++
+                    if ($count[$kind] -le 20) { continue }
+                }
+                [IO.File]::Delete($item.FullName)
+                [IO.File]::Delete($meta)
+            }
+        } catch {
+            Write-Verbose "Neovim startup log cleanup: $_"
+        }
+    }
+}
